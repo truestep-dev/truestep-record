@@ -199,6 +199,20 @@ public class RecordingStoreTests : IDisposable
     }
 
     [Fact]
+    public void PurgeOfEverythingDeletesTheTrayLogAndItsRotations()
+    {
+        var store = new RecordingStore(_root);
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(store.TrayLogFile, "x\n");
+        File.WriteAllText(store.TrayLogFile + ".1", "x\n");
+        File.WriteAllText(Path.Combine(_root, "tray-settings.json"), "{}");
+        store.Purge();
+        Assert.False(File.Exists(store.TrayLogFile));
+        Assert.False(File.Exists(store.TrayLogFile + ".1"));
+        Assert.True(File.Exists(Path.Combine(_root, "tray-settings.json"))); // settings are not data
+    }
+
+    [Fact]
     public void TimedPauseEndsByItself()
     {
         var store = new RecordingStore(_root);

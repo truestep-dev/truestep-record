@@ -179,4 +179,61 @@ public class PrivacyFilterTests
         Assert.Equal(@"\\server\share\[number]\[number].xlsx", s.Path);
         Assert.Equal("[number].xlsx", s.Name);
     }
+
+    private static RawEvent Recorder(JsonObject payload) =>
+        new(SourceNames.Recorder, T0, "source_health", new RawSubject("Source") { Name = "Com" }) { Payload = payload };
+
+    [Fact]
+    public void EveryPayloadStringIsRedactedAndCapped()
+    {
+        var p = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "EXCEL.EXE" }, MaxTextLength = 30 });
+        var e = new RawEvent(SourceNames.Com, T0, "sheet_change", new RawSubject("Range"))
+        {
+            App = new RawApp(1, "EXCEL.EXE"),
+            Payload = new JsonObject
+            {
+                ["kind"] = "Excel", ["book"] = "090-1234-5678.xlsx", ["sheet"] = "a.b@example.com", ["address"] = "$A$1:$A$1048576",
+                ["future"] = new JsonObject { ["deep"] = new JsonArray("call 0312345678", new JsonObject { ["x"] = "mail c@example.org" }) },
+                ["formats"] = new JsonArray(new string('f', 50)),
+            },
+        };
+        var payload = p.Apply(F(e))!.Event.Payload!;
+        Assert.Equal("[number].xlsx", (string?)payload["book"]);
+        Assert.Equal("[email]", (string?)payload["sheet"]);
+        Assert.Equal("$A$1:$A$1048576", (string?)payload["address"]);  // a cell address, not a phone number
+        Assert.Equal("call [number]", (string?)payload["future"]!["deep"]![0]);
+        Assert.Equal("mail [email]", (string?)payload["future"]!["deep"]![1]!["x"]);
+        Assert.Equal(new string('f', 30) + "…", (string?)payload["formats"]![0]);
+    }
+
+    [Fact]
+    public void IdentifiersInPayloadsAreKept()
+    {
+        var p = new PrivacyFilter(Opts("app.exe"));
+        var e = new RawEvent(SourceNames.WinEvent, T0, "window_show", new RawSubject("Window"))
+        {
+            App = new RawApp(1, "app.exe"),
+            Payload = new JsonObject { ["kind"] = "Window", ["hwnd"] = "0x0012345678", ["ownerRef"] = "w1", ["textHash"] = "hmac:0123456789abcdef",
+                ["keyboardLayout"] = "0x00000411", ["ownerExe"] = @"C:\Program Files\App\app.exe" },
+        };
+        var payload = p.Apply(F(e))!.Event.Payload!;
+        Assert.Equal("0x0012345678", (string?)payload["hwnd"]);
+        Assert.Equal("hmac:0123456789abcdef", (string?)payload["textHash"]);
+        Assert.Equal("0x00000411", (string?)payload["keyboardLayout"]);
+        Assert.Equal("app.exe", (string?)payload["ownerExe"]);
+    }
+
+    [Theory]
+    [InlineData(@"rot C:\Users\someone\Documents\Q3 report.xlsx: no IConnectionPointContainer", "rot [path]: no IConnectionPointContainer")]
+    [InlineData(@"Access to the path '\\server\share\Tanaka\a.xlsx' is denied.", "Access to the path '[path]' is denied.")]
+    [InlineData(@"The directory name ~\Documents\x is invalid", "The directory name [path]")]
+    [InlineData("could not open file:///C:/Users/someone/a.xlsx", "could not open [path]")]
+    [InlineData("timeout after 2000 ms (C: drive busy)", "timeout after 2000 ms (C: drive busy)")]
+    public void SourceHealthDetailLosesAnythingPathLike(string detail, string expected)
+    {
+        var p = new PrivacyFilter(Opts());
+        var payload = p.Apply(F(Recorder(new JsonObject { ["kind"] = "SourceHealth", ["source"] = "Com", ["state"] = "Degraded", ["detail"] = detail })))!.Event.Payload!;
+        Assert.Equal(expected, (string?)payload["detail"]);
+        Assert.Equal("Degraded", (string?)payload["state"]);
+    }
 }
