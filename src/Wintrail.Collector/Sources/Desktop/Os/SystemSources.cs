@@ -110,18 +110,18 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
         {
             uint f = 0, canHistory = 0, canCloud = 0;
             Span<char> name = stackalloc char[256];
-            lock (formats)
-                while ((f = PInvoke.EnumClipboardFormats(f)) != 0 && formats.Count < 64)
-                {
-                    int n = f >= 0xC000 ? PInvoke.GetClipboardFormatName(f, name) : 0;
-                    var registered = n > 0 ? new string(name[..n]) : null;
-                    if (registered == ClipboardPolicy.CanIncludeInClipboardHistory) canHistory = f;
-                    if (registered == ClipboardPolicy.CanUploadToCloudClipboard) canCloud = f;
-                    formats.Add(DesktopEvents.ClipboardFormatName(f, registered));
-                }
-            List<string> snapshot;
-            lock (formats) snapshot = [.. formats];
-            var decision = ClipboardPolicy.Decide(snapshot, ReadDword(canHistory), ReadDword(canCloud), readText, ownerExe);
+            // all formats (bounded) are looked at for the opt-out markers, which can come after the 64 that are recorded
+            var all = new List<string>();
+            while ((f = PInvoke.EnumClipboardFormats(f)) != 0 && all.Count < ClipboardPolicy.MaxFormatsScanned)
+            {
+                int n = f >= 0xC000 ? PInvoke.GetClipboardFormatName(f, name) : 0;
+                var registered = n > 0 ? new string(name[..n]) : null;
+                if (registered == ClipboardPolicy.CanIncludeInClipboardHistory) canHistory = f;
+                if (registered == ClipboardPolicy.CanUploadToCloudClipboard) canCloud = f;
+                all.Add(DesktopEvents.ClipboardFormatName(f, registered));
+            }
+            lock (formats) formats.AddRange(all.Take(ClipboardPolicy.MaxFormatsRecorded));
+            var decision = ClipboardPolicy.Decide(all, ReadDword(canHistory), ReadDword(canCloud), readText, ownerExe);
             if (decision == ClipboardPolicy.Decision.Skip) return (null, null, true);
             if (decision != ClipboardPolicy.Decision.FormatsAndText) return (null, null, false);
             var h = PInvoke.GetClipboardData(CF_UNICODETEXT);

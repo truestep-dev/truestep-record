@@ -283,6 +283,9 @@ public static class ClipboardPolicy
         CanIncludeInClipboardHistory = "CanIncludeInClipboardHistory", CanUploadToCloudClipboard = "CanUploadToCloudClipboard",
         ViewerIgnore = "Clipboard Viewer Ignore";
 
+    /// <summary>Formats recorded per update, and formats looked at for the opt-out markers.</summary>
+    public const int MaxFormatsRecorded = 64, MaxFormatsScanned = 512;
+
     /// <summary>Text larger than this is not hashed (only the formats are recorded).</summary>
     public const long MaxTextBytes = 1024 * 1024;
 

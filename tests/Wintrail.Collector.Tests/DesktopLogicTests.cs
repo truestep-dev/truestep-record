@@ -502,3 +502,17 @@ public class PathContentTests
         Assert.Null(path[^1].Name);                                                                     // the last step always
     }
 }
+
+/// <summary>Review 2, minor 6: opt-out markers after the 64th format were missed.</summary>
+public class ClipboardMarkerScanTests
+{
+    [Fact]
+    public void MarkersAfterTheRecordedFormatsStillCount()
+    {
+        var names = Enumerable.Range(0, 100).Select(i => $"Private Format {i}").ToList();
+        names.Insert(80, ClipboardPolicy.ExcludeFromMonitor);
+        Assert.True(ClipboardPolicy.MaxFormatsScanned > 80);
+        Assert.Equal(ClipboardPolicy.Decision.Skip, ClipboardPolicy.Decide(names.Take(ClipboardPolicy.MaxFormatsScanned).ToList(), null, null, false, "app.exe"));
+        Assert.Equal(ClipboardPolicy.Decision.FormatsOnly, ClipboardPolicy.Decide(names.Take(ClipboardPolicy.MaxFormatsRecorded).ToList(), null, null, false, "app.exe")); // what the old scan saw
+    }
+}
