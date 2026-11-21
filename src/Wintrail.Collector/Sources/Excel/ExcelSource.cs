@@ -14,8 +14,11 @@ public sealed class ExcelSourceOptions
     public bool Selection { get; init; }
     /// <summary>Subscribe to every known AppEvents member (diagnostics).</summary>
     public bool AllEvents { get; init; }
-    /// <summary>How often to look for new Excel windows.</summary>
-    public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(5);
+    /// <summary>How often to look for new Excel windows (and to retry an attach that failed with a workbook window open).</summary>
+    public TimeSpan PollInterval { get; init; } = TimeSpan.FromMilliseconds(500);
+    /// <summary>How long to wait before retrying an attach that failed because no workbook window existed yet (Excel's
+    /// start screen), unless a workbook window appears earlier — then it is retried at the next poll.</summary>
+    public TimeSpan NoWorkbookRetry { get; init; } = TimeSpan.FromSeconds(5);
     public Action<string> Log { get; init; } = static _ => { };
 }
 
@@ -27,6 +30,12 @@ public sealed class ExcelSourceOptions
 /// </summary>
 public sealed class ExcelSource(ExcelSourceOptions options) : ISource
 {
+    private static bool HasWorkbookWindow(IntPtr xlMain)
+    {
+        var desk = Win32.FindWindowEx(xlMain, IntPtr.Zero, "XLDESK", null);
+        return desk != IntPtr.Zero && Win32.FindWindowEx(desk, IntPtr.Zero, "EXCEL7", null) != IntPtr.Zero;
+    }
+
     internal static int AttachedNow;
 
     public string Name => SourceNames.Com;
@@ -58,6 +67,7 @@ public sealed class ExcelSource(ExcelSourceOptions options) : ISource
         var attachments = new Dictionary<IntPtr, ExcelAttachment>();
         var blocked = new HashSet<IntPtr>(); // fatal attach errors (DISPID contract): never retried
         var lastError = new Dictionary<IntPtr, string>();
+        var lastAttempt = new Dictionary<IntPtr, (DateTime at, bool hadBook)>();
 
         while (!stop.WaitOne(0))
         {
@@ -73,11 +83,19 @@ public sealed class ExcelSource(ExcelSourceOptions options) : ISource
                     options.Log($"excel: attach failed pid={kv.Value.Pid}: {kv.Value.AttachError} ({(kv.Value.Fatal ? "not retrying this window" : "will retry")})");
                 }
                 if (kv.Value.Fatal) blocked.Add(kv.Key);
+                if (kv.Value.AttachError == null) lastAttempt.Remove(kv.Key); // detached normally: re-attach right away
             }
 
             foreach (var h in Win32.FindTopLevel("XLMAIN", visibleOnly: true))
             {
                 if (attachments.ContainsKey(h) || blocked.Contains(h)) continue;
+                // attach as soon as a workbook window exists: events before the attach (typing into the first book
+                // after Ctrl+N on the start screen) are lost. Cheap check: two FindWindowEx calls, no COM.
+                bool hasBook = HasWorkbookWindow(h);
+                var last = lastAttempt.GetValueOrDefault(h);
+                if (!AttachRetry.ShouldAttempt(last.at != default, last.hadBook, hasBook, DateTime.UtcNow - last.at, TimeSpan.FromSeconds(1), options.NoWorkbookRetry))
+                    continue;
+                lastAttempt[h] = (DateTime.UtcNow, hasBook);
                 var a = new ExcelAttachment(h, options, emit, Health, stop);
                 attachments[h] = a;
                 Interlocked.Increment(ref AttachedNow);
@@ -95,5 +113,20 @@ public sealed class ExcelSource(ExcelSourceOptions options) : ISource
             ComLeakTracker.ReportLeaks(sw);
             options.Log("excel: COM references still alive at shutdown:\n" + sw);
         }
+    }
+}
+
+/// <summary>When to try attaching to an Excel window again.</summary>
+internal static class AttachRetry
+{
+    /// <param name="attemptedBefore">an attempt for this window already failed.</param>
+    /// <param name="hadBookAtAttempt">a workbook window (EXCEL7) existed at that attempt.</param>
+    /// <param name="hasBookNow">a workbook window exists now.</param>
+    public static bool ShouldAttempt(bool attemptedBefore, bool hadBookAtAttempt, bool hasBookNow, TimeSpan sinceAttempt,
+        TimeSpan retryWithBook, TimeSpan retryWithoutBook)
+    {
+        if (!attemptedBefore) return true;
+        if (hasBookNow && !hadBookAtAttempt) return true;          // the workbook just appeared: attach now
+        return sinceAttempt >= (hadBookAtAttempt ? retryWithBook : retryWithoutBook);
     }
 }

@@ -144,8 +144,18 @@ interop FlaUI also builds on).
 * **WPF / XAML windows with UIA subscriptions:** their focus / value / name WinEvents (which come through the UIA→MSAA
   bridge and cannot be resolved to an element) are left to the UIA events. Chromium name-change WinEvents are not
   recorded (noise).
-* **Dialogs:** buttons and texts are read from the dialog's direct children only, once per dialog; `owner` is the
-  owning application and `modal` whether the owner window is disabled.
+* **Dialogs:** a top-level window is a dialog (`d…`, `dialog_open` / `dialog_close`) when its class is `#32770` or
+  Office's `NUIDialog`, or when it has an owner and is modal (the owner is disabled, or it has WS_EX_DLGMODALFRAME):
+  MessageBoxes, Office's "Save your changes?" and formula error boxes, WPF `ShowDialog` windows. Dialogs without
+  `EVENT_SYSTEM_DIALOGSTART` are opened on their first window event. Buttons and texts are read once per dialog from its
+  direct children, stepping into a lone container pane at most 3 times (Office dialogs wrap their content in one) —
+  children-only queries, never a subtree search; a container's name is the title when the window has no text.
+  `owner` is the owning application and `modal` whether the owner window is disabled. Office's shadow windows
+  (`MSO_BORDEREFFECT_WINDOW_CLASS`) and Excel's cell tooltips are not reported.
+* **Office command bars:** value and name changes inside the Ribbon, the status bar and the quick-access toolbar
+  (windows below an `MsoCommandBar`; checked before any UIA call, with the `Ribbon` / `Status Bar` path as a second
+  check) are not recorded by default: they follow the selection, the document and the zoom (Ctrl+N in Excel raised ten
+  of them), not the user's input. `--office-command-bars` records them.
 * **Keyboard:** see [privacy.md](privacy.md#keyboard). The hook callbacks only copy the message, key code / position
   and time into a lock-free queue; classification happens on the input thread and the key code goes no further. A key
   is attributed to the element that had the focus *when it was pressed* (a time-ordered focus history), not to the
@@ -183,6 +193,10 @@ closes it. `Wintrail.Com` makes ownership explicit and checks it at build time:
 ### Excel source
 
 * No Office primary interop assemblies: the AppEvents sink is a hand-made `IDispatch` produced by `ComWrappers`.
+* Discovery looks for Excel main windows every 500 ms. An attach that fails on the start screen (no workbook window
+  yet) is retried as soon as a workbook window (`EXCEL7`) appears, so edits right after Ctrl+N are not missed; events
+  before the attach are still lost. If a COM call fails while Excel is busy (`RPC_E_CALL_REJECTED`, e.g. during "Save
+  your changes?"), the event is kept as partial and named after the last workbook seen in that instance.
 * Attach order per Excel main window: ROT (workbook monikers / `!{CLSID}`) → `GetActiveObject` → `OBJID_NATIVEOM` on the
   `EXCEL7` child window. Excel started by automation registers in the ROT immediately; **Excel started normally by the
   user registers late, and `OBJID_NATIVEOM` is the path that works** (it needs an open workbook window).

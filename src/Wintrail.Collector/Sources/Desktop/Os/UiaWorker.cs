@@ -17,8 +17,10 @@ internal sealed class UiaWorker : IDisposable
         public required IUIAutomation Auto;
         /// <summary>Element-scope cache request with a live reference (for the gated value read and parent navigation).</summary>
         public required IUIAutomationCacheRequest Cache;
-        /// <summary>Name + control type only, no live reference (dialog children).</summary>
+        /// <summary>Name + control type only, no live reference.</summary>
         public required IUIAutomationCacheRequest NamesOnly;
+        /// <summary>Name + control type with a live reference (dialog containers are queried further).</summary>
+        public required IUIAutomationCacheRequest NamesLive;
     }
 
     private sealed class Item(Func<Ctx, object?> work)
@@ -70,7 +72,7 @@ internal sealed class UiaWorker : IDisposable
             lock (Uia.InitLock)
             {
                 var auto = Uia.Automation();
-                ctx = new Ctx { Auto = auto, Cache = Uia.ElementCache(auto, live: true), NamesOnly = Uia.NamesCache(auto) };
+                ctx = new Ctx { Auto = auto, Cache = Uia.ElementCache(auto, live: true), NamesOnly = Uia.NamesCache(auto), NamesLive = Uia.NamesCache(auto, live: true) };
             }
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
@@ -188,13 +190,13 @@ internal static class Uia
         return c;
     }
 
-    public static IUIAutomationCacheRequest NamesCache(IUIAutomation auto)
+    public static IUIAutomationCacheRequest NamesCache(IUIAutomation auto, bool live = false)
     {
         var c = auto.CreateCacheRequest();
         c.AddProperty(UiaIds.Name);
         c.AddProperty(UiaIds.ControlType);
         c.TreeScope = TreeScope.TreeScope_Element;
-        c.AutomationElementMode = AutomationElementMode.AutomationElementMode_None;
+        c.AutomationElementMode = live ? AutomationElementMode.AutomationElementMode_Full : AutomationElementMode.AutomationElementMode_None;
         return c;
     }
 
@@ -253,23 +255,33 @@ internal static class Uia
         return PathBuilder.Build(chain, topLevelHwnd);
     }
 
-    /// <summary>Direct children of a dialog (Buttons and Texts) in one FindAll with a names-only cache. Direct
-    /// children are enough for #32770 dialogs; deeper structures (TaskDialog) are not searched (that would be a tree walk).</summary>
-    public static List<DialogChild> DialogChildren(UiaWorker.Ctx c, nint hwnd)
+    /// <summary>
+    /// A dialog's buttons and texts: its direct children (one children-only FindAll with a names cache), stepping into a
+    /// lone container pane at most <see cref="DialogContent.MaxDescent"/> times (Office's NUIDialog). Never a subtree
+    /// search. Also returns the first named container (the title of Office dialogs whose window has no text).
+    /// </summary>
+    public static (List<DialogChild> children, string? containerName) DialogChildren(UiaWorker.Ctx c, nint hwnd)
     {
-        var list = new List<DialogChild>();
-        var root = c.Auto.ElementFromHandle(hwnd);
-        if (root == null) return list;
-        var cond = c.Auto.CreateOrCondition(
-            c.Auto.CreatePropertyCondition(UiaIds.ControlType, UiaIds.ButtonType),
-            c.Auto.CreatePropertyCondition(UiaIds.ControlType, UiaIds.TextType));
-        var all = root.FindAllBuildCache(TreeScope.TreeScope_Children, cond, c.NamesOnly);
-        int n = Math.Min(all?.Length ?? 0, DesktopEvents.MaxDialogItems);
-        for (int i = 0; i < n; i++)
+        var el = c.Auto.ElementFromHandle(hwnd);
+        string? container = null;
+        var all = c.Auto.CreateTrueCondition();
+        for (int depth = 0; el != null && depth <= DialogContent.MaxDescent; depth++)
         {
-            var el = all!.GetElement(i);
-            list.Add(new DialogChild(el.GetCachedPropertyValue(UiaIds.ControlType) is int ct ? ct : 0, el.GetCachedPropertyValue(UiaIds.Name) as string));
+            var found = el.FindAllBuildCache(TreeScope.TreeScope_Children, all, c.NamesLive);
+            int n = Math.Min(found?.Length ?? 0, DesktopEvents.MaxDialogItems);
+            var elements = new List<IUIAutomationElement>(n);
+            var children = new List<DialogChild>(n);
+            for (int i = 0; i < n; i++)
+            {
+                var child = found!.GetElement(i);
+                elements.Add(child);
+                children.Add(new DialogChild(child.GetCachedPropertyValue(UiaIds.ControlType) is int ct ? ct : 0, child.GetCachedPropertyValue(UiaIds.Name) as string));
+            }
+            int next = DialogContent.LoneContainer(children);
+            if (next < 0) return (children, container);
+            if (string.IsNullOrWhiteSpace(container)) container = children[next].Name;
+            el = elements[next];
         }
-        return list;
+        return ([], container);
     }
 }

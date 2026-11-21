@@ -92,6 +92,8 @@ public sealed class RefRegistry : IElementCatalog
     /// <summary>Marks a dialog open; returns false when it already was (dialog_open is reported by several WinEvents).</summary>
     public bool DialogOpened(string dialogRef) { lock (_lock) return _openDialogs.Add(dialogRef); }
 
+    public bool IsDialogOpen(string dialogRef) { lock (_lock) return _openDialogs.Contains(dialogRef); }
+
     /// <summary>Marks a dialog closed; returns false when it was not open (so dialog_close is reported once).</summary>
     public bool DialogClosed(string dialogRef) { lock (_lock) return _openDialogs.Remove(dialogRef); }
 

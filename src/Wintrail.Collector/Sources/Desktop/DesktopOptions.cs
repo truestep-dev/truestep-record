@@ -34,6 +34,10 @@ public sealed class DesktopOptions
     /// prototype run). Off by default.</summary>
     public bool ChromiumNameChanges { get; init; }
 
+    /// <summary>Record value and name changes of Office command bars (Ribbon, status bar). Off by default: they follow
+    /// the selection and the document, not the user's input there.</summary>
+    public bool OfficeCommandBars { get; init; }
+
     /// <summary>Compute element paths (parent navigation, element-scope cache requests only, once per element).</summary>
     public bool ElementPaths { get; init; } = true;
 

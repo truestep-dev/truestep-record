@@ -23,6 +23,8 @@ public static class WinEventMap
     {
         "tooltips_class32", "#32768", "IME", "MSCTFIME UI", "SysShadow", "ForegroundStaging", "Shell_TrayWnd",
         "TaskListThumbnailWnd", "Xaml_WindowedPopupClass", "NotifyIconOverflowWindow", "MultitaskingViewFrame",
+        // Office: the shadow windows around every Office dialog, and Excel's cell tooltips
+        "MSO_BORDEREFFECT_WINDOW_CLASS", "XLToolTip",
     };
 
     /// <param name="ev">WinEvent id.</param>
@@ -55,7 +57,31 @@ public static class WinEventMap
 
     /// <summary>A shown top-level window of class <c>#32770</c> is a dialog: report <c>dialog_open</c> (fused with
     /// EVENT_SYSTEM_DIALOGSTART for the same window).</summary>
-    public static bool IsDialogClass(string? className) => className == "#32770";
+    public static bool IsDialogClass(string? className) => className is "#32770" or "NUIDialog";
+
+    /// <summary>
+    /// A top-level window is a dialog when its class is a dialog class (<c>#32770</c>, Office's <c>NUIDialog</c>), or
+    /// when it has an owner and is modal: the owner is disabled (MessageBox, Office's "Save your changes?", a WPF
+    /// <c>ShowDialog</c> window) or it has the WS_EX_DLGMODALFRAME style. Owned windows that leave their owner enabled
+    /// (tool windows, auto-complete lists) are not dialogs.
+    /// </summary>
+    public static bool IsDialogWindow(string? className, bool hasOwner, bool? ownerDisabled, bool dlgModalFrame) =>
+        IsDialogClass(className) || (hasOwner && (ownerDisabled == true || dlgModalFrame));
+
+    public const int WS_EX_DLGMODALFRAME = 0x0001;
+
+    /// <summary>
+    /// Office command bars (the Ribbon, the status bar, the quick-access toolbar) are hosted in windows of class
+    /// <c>MsoCommandBar</c>. Their controls raise value and name changes whenever the selection, the document or the
+    /// zoom changes (Ctrl+N in Excel: Font, Font Size, Fill Color, Zoom …) — state the application displays, not
+    /// something the user changed there. Language-independent, unlike the "Ribbon" / "Status Bar" names.
+    /// </summary>
+    public static bool IsOfficeCommandBar(IEnumerable<string> ancestorClasses) => ancestorClasses.Any(c => c == "MsoCommandBar");
+
+    /// <summary>The same rule on an element path, for events that arrive without a window (English and Japanese Office).</summary>
+    public static bool IsOfficeCommandBarPath(string? path) =>
+        path != null && (path.Contains("Pane[@Name='Ribbon']", StringComparison.Ordinal) || path.Contains("Pane[@Name='Status Bar']", StringComparison.Ordinal)
+                         || path.Contains("Pane[@Name='リボン']", StringComparison.Ordinal) || path.Contains("Pane[@Name='ステータス バー']", StringComparison.Ordinal));
 }
 
 /// <summary>WTS session notifications and power broadcasts → schema session verbs.</summary>

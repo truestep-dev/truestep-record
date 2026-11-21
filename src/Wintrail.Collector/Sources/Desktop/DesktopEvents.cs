@@ -10,6 +10,34 @@ public sealed record WindowFact(long Hwnd, string? ClassName, string? Title, Raw
 /// <summary>A child of a dialog as UIA reported it (control type id + name). Only direct children are queried.</summary>
 public readonly record struct DialogChild(int ControlTypeId, string? Name);
 
+/// <summary>Where a dialog's buttons and texts are.</summary>
+public static class DialogContent
+{
+    /// <summary>How many lone containers to step into (Office dialogs: Pane → Window → Pane → buttons).</summary>
+    public const int MaxDescent = 3;
+
+    /// <summary>
+    /// A #32770 dialog has its buttons and texts as direct children. Office's NUIDialog and WPF windows wrap them in a
+    /// single container pane: when the children have no button or text and exactly one container (Pane / Window /
+    /// Group / Custom), return its index to query its children next (one more children-only query, not a tree walk);
+    /// otherwise -1.
+    /// </summary>
+    public static int LoneContainer(IReadOnlyList<DialogChild> children)
+    {
+        if (children.Any(c => c.ControlTypeId is UiaIds.ButtonType or UiaIds.TextType)) return -1;
+        int found = -1;
+        for (int i = 0; i < children.Count; i++)
+        {
+            if (children[i].ControlTypeId is UiaIds.PaneType or UiaIds.WindowType or 50026 /*Group*/ or 50025 /*Custom*/)
+            {
+                if (found >= 0) return -1;
+                found = i;
+            }
+        }
+        return found;
+    }
+}
+
 /// <summary>
 /// Builders from captured facts to <see cref="RawEvent"/>s and schema payloads. Pure (no Windows calls), so the mapping
 /// from what the OS reported to what is written is unit-tested on any platform.

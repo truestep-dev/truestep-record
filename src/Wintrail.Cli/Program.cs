@@ -14,7 +14,7 @@ public static class Program
 
         Usage:
           wintrail record [--allow <exe,...>] [--allow-values <exe,...>] [--folder <dir>]... [--read-values] [--duration <s>]
-                          [--value-deny <exe,...>] [--uia-structure <exe,...>] [--no-clipboard-text] [--no-paths]
+                          [--value-deny <exe,...>] [--uia-structure <exe,...>] [--no-clipboard-text] [--no-paths] [--office-command-bars]
                                       start a recording (Windows). Nothing is recorded from an application unless allowed.
           wintrail status             recordings, size, paused or not
           wintrail pause | resume     pause/resume the running recording (events are discarded while paused)
@@ -89,6 +89,7 @@ public static class Program
             UiaStructureApps = new(a.List("--uia-structure"), StringComparer.OrdinalIgnoreCase),
             ClipboardText = !a.Flag("--no-clipboard-text"),
             ElementPaths = !a.Flag("--no-paths"),
+            OfficeCommandBars = a.Flag("--office-command-bars"),
             Folders = privacy.AllowedFolders,
             Hash = privacyFilter.Hash,
             Log = Log,
@@ -217,7 +218,7 @@ public static class Program
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--no-clipboard-text", "--no-paths"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--no-clipboard-text", "--no-paths", "--office-command-bars"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }

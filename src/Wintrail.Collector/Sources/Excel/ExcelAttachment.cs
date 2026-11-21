@@ -88,7 +88,7 @@ internal sealed class ExcelAttachment
             try { connection = EventConnection.Open(app.Borrow(), Iids.DIID_ExcelAppEvents, sinkPtr); }
             catch (COMException ce) { AttachError = $"Advise(AppEvents) hr=0x{ce.HResult:X8} {ce.Message}"; return; }
 
-            _opt.Log($"attached to Excel pid={Pid} via {via} in {attachMs} ms; DISPID check: {dispidCheck}");
+            _opt.Log($"attached to Excel pid={Pid} via {via} in {attachMs} ms; DISPID check: {Describe(dispidCheck)}");
             _health.State = HealthState.Healthy;
             _health.Detail = $"attached to {AttachedCount()} Excel instance(s)";
 
@@ -109,7 +109,8 @@ internal sealed class ExcelAttachment
             // Belt and braces: let finalizable RCWs we never saw (none expected) go before EXCEL.EXE is asked to exit.
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
             if (sink != null)
-                _opt.Log($"detached from Excel pid={Pid}: invocations={sink.Invocations} processed={Processed} errors={ProcessErrors} " +
+                _opt.Log($"detached from Excel pid={Pid}: invocations={sink.Invocations} (ignored={sink.Ignored}: not subscribed) " +
+                    $"processed={Processed} errors={ProcessErrors} byEvent={{{DescribeCounts(sink.CountsByDispId)}}} " +
                     $"droppedQueued={dropped} comLiveOnThread={liveOnThread} comReleaseErrors={ComLeakTracker.ReleaseErrors}" +
                     (AttachError != null ? $" error={AttachError}" : ""));
             Finished = true;
@@ -206,13 +207,21 @@ internal sealed class ExcelAttachment
         {
             ProcessErrors++;
             partial = $"com_0x{ce.HResult:X8}";
+            _opt.Log($"excel pid={Pid}: {name} could not be read: 0x{ce.HResult:X8} {ce.Message} (args {ev.ArgVts})");
+            _health.RecordError($"{name}: 0x{ce.HResult:X8}");
         }
         catch (Exception ex)
         {
             ProcessErrors++;
             partial = ex.GetType().Name;
+            _opt.Log($"excel pid={Pid}: {name} could not be read: {ex.GetType().Name}: {ex.Message} (args {ev.ArgVts})");
+            _health.RecordError($"{name}: {ex.GetType().Name}");
         }
         ComTotalMs += sw.ElapsedMilliseconds;
+        // Excel rejects calls while it is busy (RPC_E_CALL_REJECTED, e.g. "Save your changes?" during BeforeClose): keep
+        // the event and name the workbook from the last one seen in this instance
+        _books.Remember(info.Book, info.Path);
+        if (partial != null && subjectKind is "Workbook" or "Sheet" or "Range") (info.Book, info.Path) = _books.Fill(info.Book, info.Path);
 
         var subject = subjectKind switch
         {
@@ -229,6 +238,22 @@ internal sealed class ExcelAttachment
             Payload = info.ToPayload(),
         });
     }
+
+    private readonly LastWorkbook _books = new();
+
+    internal static string DescribeCounts(IReadOnlyDictionary<int, long> counts) =>
+        string.Join(' ', counts.OrderBy(kv => kv.Key).Select(kv => $"{AppEventIds.Names.GetValueOrDefault(kv.Key, $"0x{kv.Key:X}")}={kv.Value}"));
+
+    /// <summary>The DISPID check result as text ("verified=True typelibFunctions=…  mismatches=[]").</summary>
+    internal static string Describe(object? o) => o switch
+    {
+        null => "null",
+        string s => s,
+        IDictionary<string, object?> d => string.Join(' ', d.Select(kv => $"{kv.Key}={Describe(kv.Value)}")),
+        System.Collections.IEnumerable e => "[" + string.Join(", ", e.Cast<object?>().Select(Describe)) + "]",
+        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+        _ => o.ToString() ?? "",
+    };
 
     /// <summary>What one Excel event says, in the schema's Excel payload terms.</summary>
     private sealed class ExcelInfo
@@ -516,4 +541,23 @@ internal static class Rot
             if (obj != null && visit(name, obj.BorrowObject())) return;
         }
     }
+}
+
+/// <summary>The last workbook (name, path) an event of one Excel instance named: fills the book of an event whose COM
+/// calls failed because Excel was busy. Best effort (with several workbooks open it may name the previous one).</summary>
+internal sealed class LastWorkbook
+{
+    public string? Book { get; private set; }
+    public string? Path { get; private set; }
+
+    public void Remember(string? book, string? path)
+    {
+        if (string.IsNullOrEmpty(book)) return;
+        if (book != Book) Path = null;
+        Book = book;
+        if (path != null) Path = path;
+    }
+
+    public (string? book, string? path) Fill(string? book, string? path) =>
+        string.IsNullOrEmpty(book) ? (Book, path ?? Path) : (book, path);
 }

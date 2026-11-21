@@ -51,6 +51,17 @@ internal static class Win
     public static nint Owner(nint h) => h == 0 ? 0 : (nint)PInvoke.GetWindow((HWND)h, GET_WINDOW_CMD.GW_OWNER);
     public static bool IsTopLevel(nint h) => h != 0 && Root(h) == h;
     public static nint Foreground() => PInvoke.GetForegroundWindow();
+    public static int ExStyle(nint h) => h == 0 ? 0 : PInvoke.GetWindowLong((HWND)h, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+
+    /// <summary>Classes of the window and its parents up to the top level (GetAncestor/GetClassName: no messages).</summary>
+    public static IEnumerable<string> AncestorClasses(nint h)
+    {
+        for (int i = 0; h != 0 && i < 16; i++, h = (nint)PInvoke.GetAncestor((HWND)h, GET_ANCESTOR_FLAGS.GA_PARENT))
+        {
+            if (h == PInvoke.GetDesktopWindow()) yield break;
+            yield return ClassName(h);
+        }
+    }
     public static bool IsWindow(nint h) => PInvoke.IsWindow((HWND)h);
     public static bool IsEnabled(nint h) => PInvoke.IsWindowEnabled((HWND)h);
     public static nint FromPoint(int x, int y) => PInvoke.WindowFromPoint(new System.Drawing.Point(x, y));

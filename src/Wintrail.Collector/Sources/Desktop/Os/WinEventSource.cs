@@ -25,7 +25,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
     private readonly Dictionary<nint, (string cls, string title, int pid)> _known = []; // hook thread only
     private WINEVENTPROC? _proc;
-    private long _raw, _dropped, _filtered, _leftToUia, _backlogShed;
+    private long _raw, _dropped, _filtered, _leftToUia, _backlogShed, _commandBar;
     private readonly int _ownPid = Environment.ProcessId;
     private int _consolePid;
 
@@ -62,7 +62,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
 
     private string Stats(UiaWorker w) =>
         $"raw={Interlocked.Read(ref _raw)} filtered={Interlocked.Read(ref _filtered)} dropped={Interlocked.Read(ref _dropped)} " +
-        $"leftToUiaEvents={Interlocked.Read(ref _leftToUia)} backlogShed={Interlocked.Read(ref _backlogShed)} " +
+        $"leftToUiaEvents={Interlocked.Read(ref _leftToUia)} backlogShed={Interlocked.Read(ref _backlogShed)} officeCommandBar={Interlocked.Read(ref _commandBar)} " +
         $"skippedSlow={context.Ping.Skipped} uia{{{w.Stats()}}}";
 
     // ------------------------------------------------------------------ hook callback (message-loop thread): enqueue only
@@ -164,29 +164,19 @@ public sealed class WinEventSource(DesktopContext context) : ISource
     {
         nint w = f.Root != 0 ? f.Root : f.Hwnd;
         var verb = f.Verb;
-        bool dialog = verb is "dialog_open" or "dialog_close" || context.Refs.IsDialog(w) || WinEventMap.IsDialogClass(f.RootClass);
         nint owner = Win.Owner(w);
         nint ownerRoot = owner != 0 ? Win.Root(owner) : 0;
-        var fact = new WindowFact(w, f.RootClass, f.Title, app, ownerRoot, ownerRoot != 0 && Win.IsWindow(ownerRoot) ? !Win.IsEnabled(ownerRoot) : null);
+        bool? ownerDisabled = ownerRoot != 0 && Win.IsWindow(ownerRoot) ? !Win.IsEnabled(ownerRoot) : null;
+        // a dialog stays a dialog (its owner is enabled again by the time it hides)
+        bool dialog = verb is "dialog_open" or "dialog_close" || context.Refs.IsDialog(w)
+                      || (verb is not ("window_hide" or "window_destroy")
+                          && WinEventMap.IsDialogWindow(f.RootClass, ownerRoot != 0, ownerDisabled, (Win.ExStyle(w) & WinEventMap.WS_EX_DLGMODALFRAME) != 0));
+        if (dialog) context.Refs.TopLevel(w, dialog: true);
+        var fact = new WindowFact(w, f.RootClass, f.Title, app, ownerRoot, ownerDisabled);
 
         if (dialog && verb is "window_show" or "dialog_open")
         {
-            List<DialogChild>? children = null;
-            string? partial = null;
-            var also = new List<string>();
-            long now = Environment.TickCount64;
-            bool recent = _dialogSummarized.TryGetValue(w, out var at) && now - at < 1000;
-            if (!recent)
-            {
-                if (context.Ping.IsSlow(f.Pid, context.Clock())) partial = "target_slow";
-                else if (worker.TryRun(c => Uia.DialogChildren(c, w), out children, out var err)) { also.Add(SourceNames.Uia); if (_dialogSummarized.Count > 1000) _dialogSummarized.Clear(); _dialogSummarized[w] = now; }
-                else partial = err;
-            }
-            var ownerApp = ownerRoot != 0 ? Processes.App(Win.Pid(ownerRoot), ownerRoot) : null;
-            var e = DesktopEvents.Window(SourceNames.WinEvent, f.T, "dialog_open", fact, context.Refs, children, ownerApp);
-            context.Refs.DialogOpened(e.Subject.Ref!);
-            // a report without children (repeat within 1 s) must not make the fused event partial or empty
-            yield return e with { AlsoFrom = also, PartialReason = partial, Payload = recent ? null : e.Payload };
+            yield return DialogOpen(f, w, fact, ownerRoot, worker);
             yield break;
         }
         if (dialog && verb == "dialog_close")
@@ -197,6 +187,10 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         }
 
         var ev = DesktopEvents.Window(SourceNames.WinEvent, f.T, verb, fact, context.Refs);
+        // Office and WPF dialogs raise no DIALOGSTART and may show before their title / owner state is set: open the
+        // dialog on its first window event that identifies it
+        if (dialog && verb is "foreground" or "title_change" && !context.Refs.IsDialogOpen(ev.Subject.Ref!))
+            yield return DialogOpen(f, w, fact, ownerRoot, worker);
         yield return ev;
         if (dialog && verb is "window_hide" or "window_destroy" && context.Refs.DialogClosed(ev.Subject.Ref!))
             yield return DesktopEvents.Window(SourceNames.WinEvent, f.T, "dialog_close", fact, context.Refs);
@@ -208,6 +202,33 @@ public sealed class WinEventSource(DesktopContext context) : ISource
             context.Refs.Forget(w);
             _dialogSummarized.Remove(w);
         }
+    }
+
+    private RawEvent DialogOpen(Fact f, nint w, WindowFact fact, nint ownerRoot, UiaWorker worker)
+    {
+        List<DialogChild>? children = null;
+        string? partial = null, container = null;
+        var also = new List<string>();
+        long now = Environment.TickCount64;
+        bool recent = _dialogSummarized.TryGetValue(w, out var at) && now - at < 1000;
+        if (!recent)
+        {
+            if (context.Ping.IsSlow(f.Pid, context.Clock())) partial = "target_slow";
+            else if (worker.TryRun(c => Uia.DialogChildren(c, w), out var found, out var err))
+            {
+                (children, container) = found;
+                also.Add(SourceNames.Uia);
+                if (_dialogSummarized.Count > 1000) _dialogSummarized.Clear();
+                _dialogSummarized[w] = now;
+            }
+            else partial = err;
+        }
+        if (string.IsNullOrEmpty(fact.Title) && !string.IsNullOrWhiteSpace(container)) fact = fact with { Title = container };
+        var ownerApp = ownerRoot != 0 ? Processes.App(Win.Pid(ownerRoot), ownerRoot) : null;
+        var e = DesktopEvents.Window(SourceNames.WinEvent, f.T, "dialog_open", fact, context.Refs, children, ownerApp);
+        context.Refs.DialogOpened(e.Subject.Ref!);
+        // a report without children (repeat within 1 s) must not make the fused event partial or empty
+        return e with { AlsoFrom = also, PartialReason = partial, Payload = recent ? null : e.Payload };
     }
 
     private RawEvent? ElementEvent(Fact f, RawApp? app, string exe, UiaWorker worker)
@@ -222,6 +243,11 @@ public sealed class WinEventSource(DesktopContext context) : ISource
             return null;
         }
         if (f.Verb == "name_change" && tech == "Chromium" && !_opt.ChromiumNameChanges) { Interlocked.Increment(ref _filtered); return null; }
+        if (f.Verb is "value_change" or "name_change" && !_opt.OfficeCommandBars && WinEventMap.IsOfficeCommandBar(Win.AncestorClasses(f.Hwnd)))
+        {
+            Interlocked.Increment(ref _commandBar); // Ribbon / status bar state, not a user change (checked before any UIA call)
+            return null;
+        }
 
         string? partial = null;
         Resolved? res = null;
@@ -249,6 +275,11 @@ public sealed class WinEventSource(DesktopContext context) : ISource
             string topClass = top == root ? f.RootClass : Win.ClassName(top);
             if (top != 0) topRef = context.Refs.TopLevel(top, topClass);
             subject = DesktopEvents.ElementSubject(info, context.Refs, topRef, exe, topClass, top == root ? f.Title : Win.Text(top));
+            if (f.Verb is "value_change" or "name_change" && !_opt.OfficeCommandBars && WinEventMap.IsOfficeCommandBarPath(subject.Path))
+            {
+                Interlocked.Increment(ref _commandBar);
+                return null;
+            }
         }
         else subject = new RawSubject("Element") { TopLevelRef = topRef, ClassName = f.ClassName.Length > 0 ? f.ClassName : null };
 
