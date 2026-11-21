@@ -2,7 +2,7 @@
 // no clicks, no typing, no focus changes, no DOM modification (test/no-actions.test.ts checks the sources).
 
 import type { ContentPolicy, PageEvent, Verb } from './protocol.ts';
-import { clickVerb, cooldownDelay, DIALOG_EVENT } from './protocol.ts';
+import { clickVerb, cooldownDelay, DIALOG_EVENT, pageShownAt } from './protocol.ts';
 import { actionable, describe, elementKeys, errorMessage, isHidden, isSensitive, LIVE_SELECTOR, liveRole, valueOf } from './describe.ts';
 import { clean } from './redact.ts';
 import { reduceUrl } from './url.ts';
@@ -102,18 +102,26 @@ declare global {
     send('focus', t, { el: desc(target) });
   }
 
-  function checkUrl(): void {
+  function checkUrl(at: number = Date.now()): void {
     const u = reduceUrl(location.href);
     if (u !== null && u !== lastUrl) {
       lastUrl = u;
-      send('navigate', Date.now(), { title: clean(document.title, 300) });
+      send('navigate', at, { title: clean(document.title, 300) });
     }
   }
+
+  /** The first navigate: when the page was shown, not when this script attached. */
+  function firstNavigate(): void {
+    const nav = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+    checkUrl(pageShownAt(Date.now(), performance.now(), nav?.responseEnd));
+  }
+
+  const onUrlChange = () => checkUrl();
 
   function onPageShow(e: PageTransitionEvent): void {
     if (e.persisted) {
       lastUrl = null; // back / forward cache: a page shown again
-      checkUrl();
+      checkUrl(stamp(e));
     }
   }
 
@@ -244,13 +252,13 @@ declare global {
     document.addEventListener('focusin', onFocusIn, opts);
     document.addEventListener(DIALOG_EVENT, onDialog, opts);
     window.addEventListener('pageshow', onPageShow, opts);
-    window.addEventListener('popstate', checkUrl, opts);
-    window.addEventListener('hashchange', checkUrl, opts);
-    (globalThis as { navigation?: EventTarget }).navigation?.addEventListener('navigatesuccess', checkUrl);
+    window.addEventListener('popstate', onUrlChange, opts);
+    window.addEventListener('hashchange', onUrlChange, opts);
+    (globalThis as { navigation?: EventTarget }).navigation?.addEventListener('navigatesuccess', onUrlChange);
     if (document.querySelector(LIVE_SELECTOR)) liveKnown = true;
     observe();
     lastUrl = null;
-    checkUrl();
+    firstNavigate();
     for (const f of Array.from(document.querySelectorAll('[aria-invalid]')).slice(0, 10)) invalid.set(f, f.getAttribute('aria-invalid') !== 'false');
   }
 
@@ -264,9 +272,9 @@ declare global {
     document.removeEventListener('focusin', onFocusIn, opts);
     document.removeEventListener(DIALOG_EVENT, onDialog, opts);
     window.removeEventListener('pageshow', onPageShow, opts);
-    window.removeEventListener('popstate', checkUrl, opts);
-    window.removeEventListener('hashchange', checkUrl, opts);
-    (globalThis as { navigation?: EventTarget }).navigation?.removeEventListener('navigatesuccess', checkUrl);
+    window.removeEventListener('popstate', onUrlChange, opts);
+    window.removeEventListener('hashchange', onUrlChange, opts);
+    (globalThis as { navigation?: EventTarget }).navigation?.removeEventListener('navigatesuccess', onUrlChange);
     observer.disconnect();
     for (const t of liveTimers.values()) clearTimeout(t);
     liveTimers.clear();

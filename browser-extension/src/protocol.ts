@@ -97,3 +97,12 @@ export function clickVerb(detail: number): Verb {
 export function cooldownDelay(now: number, last: number | undefined, cooldown: number): number {
   return last === undefined || now - last >= cooldown ? 0 : cooldown - (now - last);
 }
+
+/** The wall-clock time a page was shown, for the first `navigate` of a content script that attached later (the
+ * script runs at document_idle, or seconds later when injected into an open tab): now minus the page's age plus the
+ * time its document arrived (navigation timing `responseEnd`). A page older than `maxAge` was there before observation
+ * started: then the attach time is used. */
+export function pageShownAt(now: number, perfNow: number, responseEnd: number | undefined, maxAge = 10_000): number {
+  const shown = now - perfNow + Math.max(0, responseEnd ?? 0);
+  return now - shown > maxAge || shown > now ? now : shown;
+}
