@@ -34,7 +34,10 @@ type private Session(args: string) =
         p.StandardInput.WriteLine(msg.ToJsonString())
         p.StandardInput.Flush()
         let rec read () =
-            let line = p.StandardOutput.ReadLine()
+            // bounded: a stuck server fails the test with a message instead of hanging the run
+            let pending = p.StandardOutput.ReadLineAsync()
+            if not (pending.Wait(TimeSpan.FromSeconds 120.)) then failwith $"no answer to {method} within 120 s"
+            let line = pending.Result
             if isNull line then failwith "server closed stdout"
             let node = JsonNode.Parse line
             // skip notifications; every stdout line must be JSON-RPC

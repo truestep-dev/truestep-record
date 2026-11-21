@@ -49,15 +49,30 @@ let ``lines of another major version are skipped and reported`` () =
     File.AppendAllText(home.EventsFile, line + "\n")
     Assert.Contains("(1 unreadable lines skipped)", Observe.events home.Store "" 30L "" 0)
 
+/// Generous bounds: they only matter when something is wrong (a loaded CI host must not make these tests fail).
+let private generousSec = 120
+let private generous = TimeSpan.FromSeconds(float generousSec)
+
+/// Starts wait_for and returns it once it has read the store at least once without a match, so the event appended
+/// next is certainly appended while it waits (no fixed sleep).
+let private startWaiting (store: Store.Store) =
+    task {
+        let polled = TaskCompletionSource()
+        let waiting =
+            Observe.waitForCore (TimeSpan.FromMilliseconds 250.) (fun () -> polled.TrySetResult() |> ignore) store "" "dialog_open" -1L generousSec CancellationToken.None
+        do! polled.Task.WaitAsync generous
+        Assert.False(waiting.IsCompleted)
+        return waiting
+    }
+
 [<Fact>]
 let ``wait_for returns the event once it is appended`` () =
     task {
         use home = new TempHome()
-        let waiting = Observe.waitFor home.Store "" "dialog_open" -1L 10 CancellationToken.None
-        do! Task.Delay 400
+        let! waiting = startWaiting home.Store
         let dialog = (sampleLines ()).[15].Replace("\"seq\":16", "\"seq\":54")
         File.AppendAllText(home.EventsFile, dialog + "\n")
-        let! text = waiting
+        let! text = waiting.WaitAsync generous
         Assert.Contains("#54", text)
         Assert.Contains("dialog+", text)
     }
@@ -87,10 +102,9 @@ let ``the store and events.jsonl give the same answers`` () =
 let ``wait_for sees events committed to the store`` () =
     task {
         use home = new StoreHome()
-        let waiting = Observe.waitFor home.Store "" "dialog_open" -1L 10 CancellationToken.None
-        do! Task.Delay 400
+        let! waiting = startWaiting home.Store
         home.Append [ (sampleLines ()).[15].Replace("\"seq\":16", "\"seq\":54") ]
-        let! text = waiting
+        let! text = waiting.WaitAsync generous
         Assert.Contains("#54", text)
         Assert.Contains("dialog+", text)
     }

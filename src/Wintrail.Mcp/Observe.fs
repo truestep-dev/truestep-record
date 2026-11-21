@@ -63,23 +63,30 @@ let recordings (store: Store) =
                     $"{r.Id}  {r.First.Value:``yyyy-MM-dd HH:mm``} .. {r.Last.Value:``HH:mm``}  {r.Events} events")
         String.Join("\n", lines)
 
-/// Waits until an event matching `kinds` appears after `since` (default: the current end), polling the store.
-let waitFor (store: Store) (recording: string) (kinds: string) (since: int64) (timeoutSec: int) (ct: CancellationToken) =
+/// `waitFor` with its polling made observable (tests): `afterPoll` runs after every unsuccessful read of the store.
+/// The timeout is measured with a monotonic clock (Stopwatch), not wall-clock time.
+let waitForCore (poll: TimeSpan) (afterPoll: unit -> unit) (store: Store) (recording: string) (kinds: string) (since: int64) (timeoutSec: int) (ct: CancellationToken) =
     task {
         match store.Resolve recording with
         | None -> return noRecording store
         | Some id ->
             let start = if since >= 0L then since else store.LastSeq id
-            let deadline = DateTime.UtcNow.AddSeconds(float (max 1 (min timeoutSec 600)))
+            let timeout = TimeSpan.FromSeconds(float (max 1 (min timeoutSec 600)))
+            let clock = Diagnostics.Stopwatch.StartNew()
             let matches = matchesKinds kinds
             let mutable result = None
-            while result.IsNone && DateTime.UtcNow < deadline && not ct.IsCancellationRequested do
+            while result.IsNone && clock.Elapsed < timeout && not ct.IsCancellationRequested do
                 let hits = fst (store.ReadEventsAfter(id, start)) |> List.filter matches
                 if hits.IsEmpty then
-                    do! Task.Delay(250, ct)
+                    afterPoll ()
+                    do! Task.Delay(poll, ct)
                 else
                     result <- Some(TextFormat.render { TextFormat.defaults with since = Some $"#{start}" } hits)
             match result with
             | Some r -> return r
             | None -> return $"NOTHING OBSERVED matching '{kinds}' after #{start} within {timeoutSec}s"
     }
+
+/// Waits until an event matching `kinds` appears after `since` (default: the current end), polling the store.
+let waitFor store recording kinds since timeoutSec ct =
+    waitForCore (TimeSpan.FromMilliseconds 250.) ignore store recording kinds since timeoutSec ct
