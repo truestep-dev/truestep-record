@@ -110,7 +110,7 @@ internal static class ContextCommand
         {
             Privacy = privacy,
             ValueDenyApps = a.List("--value-deny"),
-            Values = store.Values.Read(now) != null,
+            Values = store.ValuesOnForCapture(now),
         });
     }
 

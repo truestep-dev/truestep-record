@@ -283,23 +283,39 @@ let private isBrowser (exe: string) =
 type ValueSpan =
     { onSeq: int64
       from: DateTimeOffset
-      until: DateTimeOffset }
+      until: DateTimeOffset
+      /// No values_off (nor end of recording) was seen: still on, or the recorder ended without closing it.
+      openEnded: bool }
 
+/// Windows paired by id (the markers' `subject.ref`, "v-…"; a marker without a ref closes the latest open window).
+/// A window without its values_off is closed by the end of the recording, else counted for the longest possible
+/// window (60 minutes) and marked `openEnded`.
 let valueWindows (events: Event list) =
     let isStop (e: Event) = match e.payload with Some(Payload.Recording(RecordingState.Stopped, _)) -> e.verb = "recording_state" | _ -> false
-    let rec go (acc: ValueSpan list) (opened: Event option) (es: Event list) =
-        match es with
-        | [] ->
-            match opened with
-            | Some on -> List.rev ({ onSeq = on.seq; from = on.t; until = DateTimeOffset.MaxValue } :: acc)
-            | None -> List.rev acc
-        | e :: rest ->
-            match e.verb, opened with
-            | "values_on", None -> go acc (Some e) rest
-            | "values_off", Some on -> go ({ onSeq = on.seq; from = on.t; until = e.t } :: acc) None rest
-            | _, Some on when isStop e -> go ({ onSeq = on.seq; from = on.t; until = e.t } :: acc) None rest
-            | _ -> go acc opened rest
-    go [] None (events |> List.sortBy (fun e -> e.seq))
+    let spans = ResizeArray<ValueSpan>()
+    let mutable opened: Event list = []
+    let close (on: Event) (t: DateTimeOffset) =
+        spans.Add({ onSeq = on.seq; from = on.t; until = max t on.t; openEnded = false })
+    for e in events |> List.sortBy (fun e -> e.seq) do
+        match e.verb with
+        | "values_on" -> opened <- opened @ [ e ]
+        | "values_off" ->
+            let target =
+                match e.subject.ref with
+                | Some r -> opened |> List.tryFindBack (fun o -> o.subject.ref = Some r)
+                | None -> List.tryLast opened
+            match target with
+            | Some on ->
+                close on e.t
+                opened <- opened |> List.filter (fun o -> not (obj.ReferenceEquals(o, on)))
+            | None -> ()
+        | _ when isStop e ->
+            for on in opened do close on e.t
+            opened <- []
+        | _ -> ()
+    for on in opened do
+        spans.Add({ onSeq = on.seq; from = on.t; until = on.t.AddMinutes 60.; openEnded = true })
+    spans |> Seq.sortBy (fun w -> w.onSeq) |> List.ofSeq
 
 let private inWindows (windows: ValueSpan list) (e: Event) =
     e.verb <> "values_on" && e.verb <> "values_off" && windows |> List.exists (fun w -> e.t >= w.from && e.t < w.until)
@@ -552,7 +568,7 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
         items.Add(item "now.rec" Basis.Observed (tr c.lang $"記録は{word}（以降の操作は記録されていない）" $"The recording is {word} (nothing after that was recorded)") (last |> Option.map (fun e -> [ e.seq ]) |> Option.defaultValue []) (prio c "now" 800))
     | _ -> ()
     match c.windows |> List.tryLast with
-    | Some w when w.until = DateTimeOffset.MaxValue ->
+    | Some w when w.openEnded && w.until > c.endT ->
         items.Add(item "now.values" Basis.Observed (tr c.lang "入力値の記録が有効（ユーザーが期間を決めて許可）" "Value recording is on (permitted by the user for a limited time)") [ w.onSeq ] (prio c "now" 700))
     | _ -> ()
     match capture with

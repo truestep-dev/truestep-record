@@ -25,6 +25,12 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
     /// <summary>The user's time-boxed permission to record typed values (<c>values.json</c>).</summary>
     public ValuePermission Values { get; } = new(root);
 
+    /// <summary>Whether a capture of the window in front may include typed values now: the value window is open in
+    /// this process (granted here, or adopted by the recorder running here), or <c>values.json</c> holds an open window
+    /// and a recorder is running (a window left by a crashed recorder is not honoured).</summary>
+    public bool ValuesOnForCapture(DateTimeOffset now) =>
+        Values.Current(now) != null || (Values.Read(now) != null && RecorderLock.IsHeld(Root));
+
     /// <summary>The one reader of recordings (store + legacy JSONL).</summary>
     public IRecordingReader Reader { get; } = new RecordingReader(root, keys);
 

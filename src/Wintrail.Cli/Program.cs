@@ -211,7 +211,7 @@ public static class Program
             Console.WriteLine($"value recording: on until {w.Until:HH:mm} ({minutes} min). Typed values in the allowed applications are recorded as text; `wintrail values --stop` ends it.");
             return 0;
         }
-        var cur = store.Values.Read(now);
+        var cur = RecorderLock.IsHeld(store.Root) ? store.Values.Read(now) : null; // a crash leftover is not on
         Console.WriteLine(cur is { } c ? $"value recording: on until {c.Until:HH:mm} ({Math.Ceiling(c.Remaining(now).TotalMinutes)} min left)" : "value recording: off");
         return 0;
     }

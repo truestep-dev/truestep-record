@@ -93,8 +93,12 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
 
 * **Off unless you turn it on, every time.** It ends by itself at the chosen time, and early on *Stop*, pause, screen
   lock, sign-out, sleep, a remote or console disconnect, and when the recording stops or restarts. It is never
-  resumed by itself. The state lives in `values.json` in the data directory; a missing, damaged or expired file means
-  off.
+  resumed by itself. The state lives in `values.json` in the data directory: each grant has its own id, and ending it
+  overwrites the file with a tombstone (never a delete), so an ended window cannot come back — a window this process
+  ended, or one that started before the last pause or lock it saw, is never adopted again. A missing, damaged, ended
+  or expired file means off; a window is trusted for at most 60 minutes from its start, and one left by a recorder
+  that crashed is not honoured by captures (only while a recorder runs, or in the process that granted it). Every
+  grant, including a renewal, gets its own `values_on`.
 * **Visible.** The tray icon turns into a red dot with a white ring; menu and tooltip show *Recording typed values (n
   min left)*. The recording carries `values_on` / `values_off` events at the edges, so every reader knows which span
   holds values.

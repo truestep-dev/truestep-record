@@ -162,7 +162,7 @@ internal sealed class TrayApp : ApplicationContext
             Bytes = _stats.Bytes,
             Problems = _recorder.Problems(),
             Error = _recorder.Error,
-            ValuesUntil = _store.Values.Read(DateTimeOffset.Now)?.Until,
+            ValuesUntil = _store.Values.Current(DateTimeOffset.Now)?.Until, // the state the recorder acts on
             Now = DateTimeOffset.Now,
         }, _t);
 
@@ -223,7 +223,14 @@ internal sealed class TrayApp : ApplicationContext
     private void StartValues(int minutes)
     {
         if (_store.IsPaused() || _recorder.Phase != RecorderPhase.Running) return;
-        var w = _store.Values.Start(minutes, DateTimeOffset.Now);
+        Wintrail.Collector.Pipeline.ValueWindow w;
+        try { w = _store.Values.Start(minutes, DateTimeOffset.Now); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Write($"value recording not started: {ex.Message}");
+            MessageBox.Show(_t.Failed(ex.Message), _t.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
         _log.Write($"value recording on until {w.Until:HH:mm}");
         _icon.ShowBalloonTip(5000, _t.AppTitle, _t.ValuesStarted, ToolTipIcon.Info);
         UpdateUi();

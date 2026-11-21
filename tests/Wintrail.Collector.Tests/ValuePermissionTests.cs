@@ -26,17 +26,25 @@ public sealed class ValuePermissionTests : IDisposable
         Assert.Null(p.Read(T0));
         var w = p.Start(15, T0);
         Assert.Equal(T0.AddMinutes(15), w.Until);
+        Assert.Equal(8, w.Id.Length);
         Assert.Equal(w, p.Read(T0.AddMinutes(1)));
         Assert.Null(p.Read(T0.AddMinutes(15)));                       // expired
         Assert.Throws<ArgumentOutOfRangeException>(() => p.Start(0, T0));
         Assert.Throws<ArgumentOutOfRangeException>(() => p.Start(ValuePermission.MaxMinutes + 1, T0));
         File.WriteAllText(p.FilePath!, "{not json");
         Assert.Null(p.Read(T0));                                      // damaged = off
-        File.WriteAllText(p.FilePath!, $"{{\"startedAt\":\"{T0:o}\",\"until\":\"{T0.AddDays(1):o}\"}}");
-        Assert.Null(p.Read(T0));                                      // longer than allowed = off
+        File.WriteAllText(p.FilePath!, $"{{\"id\":\"x\",\"startedAt\":\"{T0:o}\",\"until\":\"{T0.AddDays(1):o}\"}}");
+        Assert.Equal(T0.AddMinutes(60), p.Read(T0)!.Until);          // trusted for 60 min from its start at most
+        Assert.Null(p.Read(T0.AddMinutes(61)));
+        File.WriteAllText(p.FilePath!, $"{{\"id\":\"y\",\"startedAt\":\"{T0.AddMinutes(-90):o}\",\"until\":\"{T0.AddMinutes(30):o}\"}}");
+        Assert.Null(p.Read(T0));                                      // started more than 60 min ago
         p.Start(5, T0);
-        p.Stop();
-        Assert.Null(p.Read(T0));
+        p.End(T0.AddMinutes(1));
+        Assert.Null(p.Read(T0.AddMinutes(2)));
+        Assert.True(File.Exists(p.FilePath));                        // never deleted: a tombstone
+        var tomb = p.ReadState()!;
+        Assert.True(tomb.Ended);
+        Assert.Equal(T0.AddMinutes(1), tomb.EndedAt);
         p.Stop();                                                     // twice is fine
     }
 
@@ -72,10 +80,61 @@ public sealed class ValuePermissionTests : IDisposable
         recorder.Sync(T0.AddSeconds(1));
         Assert.True(recorder.IsActive(T0.AddSeconds(1)));
         Assert.Equal(T0.AddMinutes(5), recorder.ExpiresAt);
-        cli.Stop();                                    // `wintrail values --stop`
-        recorder.Sync(T0.AddSeconds(2));
+        cli.End(T0.AddSeconds(2));                     // `wintrail values --stop`: its stop time is the end
+        recorder.Sync(T0.AddSeconds(4));
         Assert.False(recorder.IsActive(T0.AddSeconds(3)));
         Assert.True(recorder.IsActive(T0.AddSeconds(1.5)));
+    }
+
+    /// <summary>Review major 1: an ended window never comes back — not from a stale file, a failed tombstone write or a
+    /// window granted before a lock that the poll had not seen yet.</summary>
+    [Fact]
+    public void AnEndedWindowIsNeverAdoptedAgain()
+    {
+        var recorder = new ValuePermission(_root);
+        var cli = new ValuePermission(_root);
+        var w = cli.Start(5, T0);
+        recorder.Sync(T0.AddSeconds(1));
+        Assert.True(recorder.IsActive(T0.AddSeconds(1)));
+        recorder.End(T0.AddSeconds(2));                                // lock
+        // the same window written back (a stale writer, or the tombstone could not be written)
+        File.WriteAllText(recorder.FilePath!, $"{{\"id\":\"{w.Id}\",\"state\":\"open\",\"startedAt\":\"{T0:o}\",\"until\":\"{T0.AddMinutes(5):o}\"}}");
+        recorder.Sync(T0.AddSeconds(3));
+        Assert.False(recorder.IsActive(T0.AddSeconds(3)));
+
+        // granted before a lock, seen by the poll only after it: dead
+        var late = new ValuePermission(_root);
+        var other = new ValuePermission(_root);
+        other.Start(5, T0.AddSeconds(10));
+        late.End(T0.AddSeconds(11));                                    // the lock reaches the recorder first
+        late.Sync(T0.AddSeconds(12));
+        Assert.False(late.IsActive(T0.AddSeconds(12)));
+        // a new grant after the lock is adopted
+        other.Start(5, T0.AddSeconds(20));
+        late.Sync(T0.AddSeconds(21));
+        Assert.True(late.IsActive(T0.AddSeconds(21)));
+    }
+
+    [Fact]
+    public void ACrashLeftoverIsNotHonouredByCapturesWithoutARunningRecorder()
+    {
+        var store = new RecordingStore(_root);
+        new ValuePermission(_root).Start(5, DateTimeOffset.Now);       // written by a recorder that died
+        Assert.NotNull(store.Values.Read(DateTimeOffset.Now));
+        Assert.False(store.ValuesOnForCapture(DateTimeOffset.Now));     // no recorder holds the lock
+        store.Values.Start(5, DateTimeOffset.Now);                     // granted in this process
+        Assert.True(store.ValuesOnForCapture(DateTimeOffset.Now));
+    }
+
+    [Fact]
+    public void AFailedWriteOpensNothing()
+    {
+        var blocked = Path.Combine(_root, "file-not-dir");
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(blocked, "x");
+        var p = new ValuePermission(blocked);                          // its directory is a file: values.json cannot be written
+        Assert.ThrowsAny<IOException>(() => p.Start(5, T0));
+        Assert.False(p.IsActive(T0.AddSeconds(1)));
     }
 
     /// <summary>Inside the value window order / invoice numbers stay; cards, My Numbers and e-mail addresses do not.</summary>
@@ -212,6 +271,30 @@ public sealed class ValuePermissionTests : IDisposable
         foreach (var e in events) Assert.Empty(Repo.SchemaErrors(e));
     }
 
+    /// <summary>Review major 2: a renewal gets its own values_on, and the old window's values_off is placed where the
+    /// new one starts; both carry the window id as subject.ref.</summary>
+    [Fact]
+    public async Task ARenewalIsVisibleAndItsMarkersArePairedById()
+    {
+        var permission = new ValuePermission(_root);
+        var first = permission.Start(5, T0.AddSeconds(0.5));
+        var renew = Task.Run(async () =>
+        {
+            await Task.Delay(1500);
+            new ValuePermission(_root).Grant(TimeSpan.FromMinutes(10), T0.AddSeconds(1)); // `wintrail values --for 10`
+        });
+        var events = await Run(permission, Typed(0.2, "x"));
+        await renew;
+        var markers = events.Where(e => ((string)e["verb"]!).StartsWith("values_", StringComparison.Ordinal)).ToList();
+        Assert.Equal(["values_on", "values_off", "values_on", "values_off"], markers.Select(e => (string)e["verb"]!));
+        Assert.Equal("v-" + first.Id, (string)markers[0]["subject"]!["ref"]!);
+        Assert.Equal((string)markers[0]["subject"]!["ref"]!, (string)markers[1]["subject"]!["ref"]!);
+        Assert.NotEqual((string)markers[0]["subject"]!["ref"]!, (string)markers[2]["subject"]!["ref"]!);
+        Assert.Equal("restarted", (string)markers[1]["payload"]!["reason"]!);
+        var t = (JsonNode e) => DateTimeOffset.Parse((string)e["t"]!, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(t(markers[1]) <= t(markers[2]));                    // the old window ends where the new one starts
+    }
+
     [Fact]
     public async Task APermissionLeftWhenTheRecordingStopsIsEnded()
     {
@@ -221,7 +304,7 @@ public sealed class ValuePermissionTests : IDisposable
         permission.Changed += (_, _) => changes++;
         var events = await Run(permission, Typed(0.2, "x"));
         Assert.Contains(events, e => (string)e["verb"]! == "values_off" && (string)e["payload"]!["reason"]! == "recording stopped");
-        Assert.False(File.Exists(permission.FilePath));
+        Assert.True(permission.ReadState()!.Ended);                     // a tombstone, never a deleted file
         Assert.True(changes >= 1);
         Assert.Null(permission.Current(T0.AddMinutes(1)));
     }

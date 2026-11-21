@@ -245,7 +245,7 @@ closes it. `Wintrail.Com` makes ownership explicit and checks it at build time:
   data.key                          data key of the store, protected with DPAPI (CurrentUser)
   key.bin                           per-installation hash key for value hashes (32 random bytes)
   control.json                      {"paused": true|false, "until": "<ISO time>"}  (until: a timed pause)
-  values.json                       {"startedAt": …, "until": …}: time-boxed value recording (absent = off)
+  values.json                       {"id", "state": open|ended, "startedAt", "until", "endedAt"?}: time-boxed value recording
   recorder.lock                     held open (no sharing) by the running recorder: one recorder per directory
   recorder.lock.held                also held open (no sharing) by the running recorder; what `IsHeld` probes
   tray-settings.json                the tray app's settings and the consent answer

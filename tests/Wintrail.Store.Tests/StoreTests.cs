@@ -150,7 +150,12 @@ public class RetentionTests
     {
         using var root = new TempRoot();
         using var s = root.Open();
-        var rows = Rows().Select(r => r.Seq switch { 11 => r with { Verb = "values_on" }, 21 => r with { Verb = "values_off" }, _ => r }).ToList();
+        var rows = Rows().Select(r => r.Seq switch
+        {
+            11 => r with { Verb = "values_on", SubjectRef = "v-a" },
+            21 => r with { Verb = "values_off", SubjectRef = "v-a" },
+            _ => r,
+        }).ToList();
         s.Append("rec-v", rows);
         Assert.Equal(0, s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(6)).EventsDeleted);
         var r = s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
@@ -162,6 +167,36 @@ public class RetentionTests
         Assert.Contains(5L, left);
         Assert.Contains(38L, left);
         Assert.Equal(0, s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 0), Sample.AddDays(9)).EventsDeleted);
+    }
+
+    /// <summary>Review major 2: a renewal writes the old window's values_off after the new values_on; windows are paired
+    /// by id, so the values of the new window still get the short retention.</summary>
+    [Fact]
+    public void ARenewedWindowIsPairedByIdAndACrashLeftoverCountsForAnHour()
+    {
+        using var root = new TempRoot();
+        using var s = root.Open();
+        s.Append("rec-r", Rows().Select(r => r.Seq switch
+        {
+            11 => r with { Verb = "values_on", SubjectRef = "v-a" },
+            12 => r with { Verb = "values_on", SubjectRef = "v-b" },   // renewal granted
+            17 => r with { Verb = "values_off", SubjectRef = "v-a" },  // the old window's end, written later
+            25 => r with { Verb = "values_off", SubjectRef = "v-b" },
+            _ => r,
+        }).ToList());
+        s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
+        var left = s.ReadEvents("rec-r").Lines.Select(EventRow.Parse).Select(x => x.Seq).ToHashSet();
+        Assert.DoesNotContain(20L, left);                              // inside v-b, after v-a's late off
+        Assert.DoesNotContain(13L, left);
+        Assert.Contains(38L, left);                                    // outside both
+        Assert.Contains(17L, left);                                    // markers stay
+
+        s.Append("rec-c", Rows().Select(r => r.Seq == 11 ? r with { Verb = "values_on", SubjectRef = "v-c" } : r).ToList());
+        s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
+        var crashed = s.ReadEvents("rec-c").Lines.Select(EventRow.Parse).Select(x => x.Seq).ToHashSet();
+        Assert.DoesNotContain(38L, crashed);                           // no values_off: up to 60 min after the on
+        Assert.Contains(11L, crashed);
+        Assert.Contains(5L, crashed);
     }
 
     [Fact]

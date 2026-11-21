@@ -37,7 +37,7 @@ public sealed class ContextAssistant(RecordingStore store, Func<TraySettings> se
         Context.ContextPack.TemplateIds.Select(id => (id, Context.ContextPack.TemplateTitle(id, lang))).ToList();
 
     /// <summary>Whether a foreground capture now would include typed values (the value permission is on).</summary>
-    public bool ValuesOn(DateTimeOffset now) => store.Values.Read(now) != null;
+    public bool ValuesOn(DateTimeOffset now) => store.ValuesOnForCapture(now);
 
     /// <summary>Reads the target window (Windows; elsewhere a "not-windows" failure). Allowed applications are those of
     /// the tray settings; never-recorded applications are refused.</summary>

@@ -269,19 +269,49 @@ public sealed class EventStore : IDisposable
         return new PruneResult(deleted, recordings, 0, before, UsedBytes());
     }
 
-    /// <summary>Deletes value-bearing events (<see cref="RetentionPolicy.ValueVerbs"/>) older than <paramref name="cutoff"/>
-    /// that lie inside a value window: the latest <c>values_on</c> / <c>values_off</c> before them (by time; the markers carry the window's own start and end) in their recording is a
-    /// <c>values_on</c>. Uses the clear-text columns only (verb, seq, t). The window markers themselves are kept.</summary>
+    /// <summary>
+    /// Deletes value-bearing events (<see cref="RetentionPolicy.ValueVerbs"/>) older than <paramref name="cutoff"/> that
+    /// lie inside a value window. Windows are paired by their id (the markers' <c>subject_ref</c>, <c>"v-…"</c>): a
+    /// <c>values_on</c> opens one, the <c>values_off</c> with the same ref closes it (a marker without a ref closes the
+    /// latest open one); an <c>values_on</c> without its <c>values_off</c> (a crash) counts for the longest possible
+    /// window, 60 minutes. Uses the clear-text columns only (verb, subject_ref, t): one scan for the markers (daily),
+    /// then one delete per window on the t index, no correlated subquery. The markers themselves are kept.
+    /// </summary>
     private int PruneValueWindows(long cutoff)
     {
+        const long MaxWindowMs = 60L * 60 * 1000;
+        var spans = new List<(string rec, long from, long to)>();
+        using (var cmd = _db.CreateCommand())
+        {
+            cmd.CommandText = "SELECT recording_id, verb, subject_ref, t FROM events WHERE verb IN ('values_on', 'values_off') ORDER BY recording_id, t, seq";
+            using var rd = cmd.ExecuteReader();
+            string? rec = null;
+            var open = new List<(string? id, long t)>();
+            void Flush()
+            {
+                foreach (var o in open) spans.Add((rec!, o.t, o.t + MaxWindowMs));
+                open.Clear();
+            }
+            while (rd.Read())
+            {
+                var r = rd.GetString(0);
+                if (r != rec) { Flush(); rec = r; }
+                var id = rd.IsDBNull(2) ? null : rd.GetString(2);
+                long t = rd.GetInt64(3);
+                if (rd.GetString(1) == "values_on") { open.Add((id, t)); continue; }
+                int i = id != null ? open.FindLastIndex(o => o.id == id) : open.Count - 1;
+                if (i < 0) continue;
+                spans.Add((r, open[i].t, Math.Max(t, open[i].t)));
+                open.RemoveAt(i);
+            }
+            Flush();
+        }
         var verbs = string.Join(", ", RetentionPolicy.ValueVerbs.Select(v => $"'{v}'"));
-        return Exec(_db, $"""
-            DELETE FROM events WHERE t < $c AND verb IN ({verbs})
-              AND (SELECT m.verb FROM events m
-                   WHERE m.recording_id = events.recording_id AND m.verb IN ('values_on', 'values_off')
-                     AND (m.t < events.t OR (m.t = events.t AND m.seq < events.seq))
-                   ORDER BY m.t DESC, m.seq DESC LIMIT 1) = 'values_on'
-            """, null, ("$c", cutoff));
+        int deleted = 0;
+        foreach (var (rec, from, to) in spans.Where(x => x.from < cutoff))
+            deleted += Exec(_db, $"DELETE FROM events WHERE recording_id = $r AND verb IN ({verbs}) AND t >= $a AND t <= $b AND t < $c",
+                null, ("$r", rec), ("$a", from), ("$b", to), ("$c", cutoff));
+        return deleted;
     }
 
     /// <summary>Bytes of database pages in use (the file may be larger until freed pages are returned).</summary>

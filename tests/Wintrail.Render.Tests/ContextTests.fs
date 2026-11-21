@@ -149,6 +149,27 @@ let ``values from a permitted period and a foreground capture`` () =
     Assert.Contains("The foreground window was not read (the application is not allowed for recording)", failed.markdown)
 
 [<Fact>]
+let ``value windows are paired by id; a renewal's late off does not end the new window`` () =
+    let last = List.last (upTo 20L)
+    let at (s: float) = last.t.AddSeconds s
+    let marker seq s verb r =
+        { Event.create last.session seq (at s) [ Source.Recorder ] { Subject.empty SubjectKind.Recording with ref = Some r } verb with
+            payload = Some(Payload.Recording((if verb = "values_on" then RecordingState.Started else RecordingState.Stopped), None)) }
+    let typed seq s =
+        { Event.create last.session seq (at s) [ Source.Uia ] { Subject.empty SubjectKind.Element with ref = Some "e13" } "value_change" with
+            after = Some(ValueRepr.Text "x") }
+    let evs =
+        [ marker 21L 1. "values_on" "v-a"; marker 22L 2. "values_on" "v-b"; marker 23L 2. "values_off" "v-a"; typed 24L 3.
+          marker 25L 4. "values_off" "v-b"; typed 26L 5.; marker 27L 6. "values_on" "v-c"; typed 28L 7. ]
+    let ws = valueWindows evs
+    Assert.Equal(3, ws.Length)
+    let inside t = ws |> List.exists (fun w -> t >= w.from && t < w.until)
+    Assert.True(inside (at 3.))
+    Assert.False(inside (at 5.))
+    Assert.True(inside (at 7.))                                     // no values_off yet: counted for up to 60 min
+    Assert.True((ws |> List.last).openEnded)
+
+[<Fact>]
 let ``browser events are treated like any application`` () =
     let pack = build (input (upTo 24L) howto Lang.En "" 15)
     Assert.Contains("msedge.exe — in front", pack.markdown)

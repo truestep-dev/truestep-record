@@ -76,11 +76,12 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             if (privacy.Apply(f) is not { } ok) return;
             var o = encoder.Encode(ok);
             writer.Write(o);
-            if (values != null && endValues == null && EndsValuePermission(ok.Event.Verb))
+            if (EndsValuePermission(ok.Event.Verb))
             {
-                // values observed after the lock (still held, or later in this batch) are no longer allowed
-                endValues = "session";
+                // always, even when no window is known yet: a window granted before the lock but not yet seen by the
+                // poll must not start after it. Values observed after the lock are no longer allowed.
                 owned?.End(ok.Event.Time);
+                if (values != null) endValues ??= "session";
             }
             elements?.Observe(o);
         }
@@ -93,8 +94,8 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { options.Log($"element table: {ex.Message}"); }
         }
         void EmitAll(IEnumerable<FusedEvent> fs) { foreach (var f in fs) Emit(f); }
-        void Recorder(string verb, JsonObject payload, string kind = "Recording", string? name = null, DateTimeOffset? at = null) =>
-            Emit(new FusedEvent(new RawEvent(SourceNames.Recorder, at ?? options.Clock(), verb, new RawSubject(kind) { Name = name }) { Payload = payload }, [SourceNames.Recorder], 1));
+        void Recorder(string verb, JsonObject payload, string kind = "Recording", string? name = null, DateTimeOffset? at = null, string? subjectRef = null) =>
+            Emit(new FusedEvent(new RawEvent(SourceNames.Recorder, at ?? options.Clock(), verb, new RawSubject(kind) { Name = name, Ref = subjectRef }) { Payload = payload }, [SourceNames.Recorder], 1));
         void Health()
         {
             foreach (var s in sources)
@@ -109,13 +110,14 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         // Which values are text is decided by event time (IValuePermission.IsActive(t) in the privacy filter); the
         // values_on / values_off events carry the window's own start and end, so readers can do the same.
         ValueWindow? Current(DateTimeOffset now) =>
-            options.Values is { } p && p.IsActive(now) && p.ExpiresAt is { } until ? new ValueWindow(owned?.StartedAt ?? now, until) : null;
+            owned != null ? owned.Current(now)
+            : options.Values is { } p && p.IsActive(now) && p.ExpiresAt is { } until ? new ValueWindow(now, until) : null;
         void ValuesOff(string reason, DateTimeOffset at)
         {
             if (values is not { } w) return;
             EmitAll(fusion.FlushAll()); // what was observed inside the window is written before its end
             var end = new[] { at, w.Until, options.Values?.ExpiresAt ?? at }.Min();
-            Recorder("values_off", new JsonObject { ["kind"] = "Recording", ["state"] = "Stopped", ["reason"] = reason }, at: end < w.StartedAt ? w.StartedAt : end);
+            Recorder("values_off", new JsonObject { ["kind"] = "Recording", ["state"] = "Stopped", ["reason"] = reason }, at: end < w.StartedAt ? w.StartedAt : end, subjectRef: w.Ref);
             values = null;
         }
         void ValuesOn(ValueWindow w, DateTimeOffset now)
@@ -127,7 +129,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             {
                 ["kind"] = "Recording", ["state"] = "Started",
                 ["reason"] = $"{minutes} min, until {w.Until.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}",
-            }, at: w.StartedAt <= now ? w.StartedAt : now);
+            }, at: w.StartedAt <= now ? w.StartedAt : now, subjectRef: w.Ref);
         }
 
         Recorder("recording_state", new JsonObject { ["kind"] = "Recording", ["state"] = "Started" });
@@ -186,7 +188,8 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                     if (!paused) owned?.Sync(now); // started or stopped by another process (`wintrail values`)
                     var cur = paused ? null : Current(now);
                     if (values is { } w && cur != w)
-                        ValuesOff(cur != null ? "restarted" : now >= w.Until ? "expired" : "stopped", now);
+                        ValuesOff(cur != null ? "restarted" : now >= w.Until ? "expired" : "stopped",
+                            cur != null && cur.StartedAt < now ? cur.StartedAt : now); // a renewal ends the old window where the new one starts
                     if (cur != null && values == null) ValuesOn(cur, now);
                 }
                 while (channel.Reader.TryRead(out var raw))
