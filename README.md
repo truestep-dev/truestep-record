@@ -4,7 +4,7 @@
 
 You start a recording period (for example one working week), work as usual, and stop it. wintrail writes down
 *what happened* — "the Save button was clicked", "a *Confirm* dialog with Yes/No opened", "cell B3 of sheet
-*Invoice* changed", "the clipboard got 12 characters of text from Excel", "the screen was locked" — not what the
+*Invoice* changed", "the clipboard got text from Excel", "the screen was locked" — not what the
 screen looked like and not what you typed. An MCP server then gives Claude a compact, quotable timeline of those
 events so it can help you understand where your time goes.
 

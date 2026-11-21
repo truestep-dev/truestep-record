@@ -10,8 +10,8 @@ possible, and that you stay in control of it.
 * **Keystroke contents.** Input is recorded as the *fact* of a click, key press, paste or shortcut. For shortcuts the key
   combination is kept (`Ctrl+S`); typed characters are not (see [Keyboard](#keyboard)).
 * **Mouse movement.** Only button presses.
-* **E-mail bodies, document contents, clipboard contents.** The clipboard is recorded as formats, length and a keyed
-  hash.
+* **E-mail bodies, document contents, clipboard contents.** The clipboard is recorded as its formats; only with
+  `--clipboard-text` also the text's length and a keyed hash (see [Clipboard](#clipboard)).
 * **Anything from applications you did not allow.**
 
 ## Defaults
@@ -23,7 +23,7 @@ possible, and that you stay in control of it.
 | Folders for file events | **none** | `--folder <dir>` (repeatable) |
 | Reading field / cell values | **off** (`NotRead`) | `--read-values` |
 | Values never read, even with `--read-values` | password fields, combo boxes, fields whose dropdown (auto-complete list) is open, and applications on the deny list (default `OUTLOOK.EXE`) | `--value-deny <exe,...>` adds applications |
-| Clipboard text length and keyed hash | on (formats are always recorded) | `--no-clipboard-text` |
+| Clipboard text length and keyed hash | **off** (formats only) | `--clipboard-text` |
 | Values as text | **never** (masked) | `--allow-values <exe,...>` |
 | Password fields | always masked, never hashed | — |
 | How long events are kept | **30 days**, and at most **1 GB** (oldest events first) | `--retain-days <n>`, `--max-size-mb <n>` (0 = no limit) |
@@ -41,6 +41,24 @@ it and the code goes no further than that classification:
 * **Shortcuts** — a key together with Ctrl, Alt or Win, and the function keys F1–F24 (with or without modifiers, as
   legacy business applications use them as commands) — are recorded with the combination (`"Ctrl+S"`, `"F5"`);
   Ctrl+C / X / V become `copy` / `cut` / `paste`.
+
+The keyboard state is reset when the session is locked or unlocked and when the desktop switches (Ctrl+Alt+Del, UAC),
+and modifiers the system reports as released are released: a key-up that happened on the secure desktop must not make
+later typing look like shortcuts. Alt + numeric keypad (Alt codes) is typing, not a shortcut.
+
+## Clipboard
+
+Every clipboard update is recorded with its formats and owning application. Text is read only with `--clipboard-text`
+(then its length and keyed hash are kept, never the text — this is what lets a reader match "copied in the browser" with
+"pasted into the order form"), and even then not:
+
+* when the owner marks the content private: `ExcludeClipboardContentFromMonitorProcessing` or
+  `Clipboard Viewer Ignore` (no event at all — password managers set these), `CanIncludeInClipboardHistory = 0` or
+  `CanUploadToCloudClipboard = 0` (formats only);
+* when the owner is an Office application (Excel, Word, … render clipboard text on demand; reading it would make them
+  render it), or the text is larger than 1 MB.
+
+While the recording is paused, the clipboard is not read at all.
 
 ## How values are masked
 

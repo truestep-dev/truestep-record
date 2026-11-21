@@ -13,7 +13,7 @@ public static class Program
 
         Usage:
           wintrail record [--allow <exe,...>] [--allow-values <exe,...>] [--folder <dir>]... [--read-values] [--duration <s>]
-                          [--value-deny <exe,...>] [--uia-structure <exe,...>] [--no-clipboard-text] [--no-paths] [--keep-chrome-changes]
+                          [--value-deny <exe,...>] [--uia-structure <exe,...>] [--clipboard-text] [--no-paths] [--keep-chrome-changes]
                           [--retain-days <n>] [--max-size-mb <n>]
                                       start a recording (Windows). Nothing is recorded from an application unless allowed.
                                       Retention runs at start and daily: events older than --retain-days (default 30) and,
@@ -93,7 +93,7 @@ public static class Program
             ReadValues = a.Flag("--read-values"),
             ValueDenyApps = a.List("--value-deny"),
             UiaStructureApps = a.List("--uia-structure"),
-            ClipboardText = !a.Flag("--no-clipboard-text"),
+            ClipboardText = a.Flag("--clipboard-text"), // opt-in; --no-clipboard-text (the old default's opt-out) is accepted and ignored
             ElementPaths = !a.Flag("--no-paths"),
             KeepChromeChanges = a.Flag("--keep-chrome-changes") || a.Flag("--office-command-bars"), // old name kept as an alias
             Retention = Retention(a),
@@ -283,7 +283,7 @@ public static class Program
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }

@@ -436,3 +436,45 @@ public class NameAsValueTests
         Assert.IsType<RawValue.NotRead>(ValuePolicy.ToRaw(new ValuePolicy(true).DenyReason(edit, "OUTLOOK.EXE"), edit.Name));
     }
 }
+
+/// <summary>M4 / M7 (review): the clipboard source read text of opted-out content and made render-on-demand owners
+/// render it; and sources kept reading while the recording was paused.</summary>
+public class ClipboardPolicyTests
+{
+    private static readonly string[] Text = ["CF_UNICODETEXT", "CF_LOCALE", "CF_TEXT", "CF_OEMTEXT"];
+
+    [Fact]
+    public void TextIsHashedOnlyWhenEnabledAndNeverForOfficeOwners()
+    {
+        Assert.Equal(ClipboardPolicy.Decision.FormatsOnly, ClipboardPolicy.Decide(Text, null, null, textEnabled: false, "notepad.exe")); // default
+        Assert.Equal(ClipboardPolicy.Decision.FormatsAndText, ClipboardPolicy.Decide(Text, null, null, true, @"C:\Windows\notepad.exe"));
+        Assert.Equal(ClipboardPolicy.Decision.FormatsOnly, ClipboardPolicy.Decide(Text, null, null, true, @"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE"));
+        Assert.Equal(ClipboardPolicy.Decision.FormatsOnly, ClipboardPolicy.Decide(["CF_BITMAP"], null, null, true, "mspaint.exe"));
+        Assert.False(new DesktopOptions().ClipboardText);
+        Assert.False(new Wintrail.Collector.Recording.RecorderConfig().ClipboardText);
+    }
+
+    [Fact]
+    public void OptedOutContentIsNotReadOrNotRecorded()
+    {
+        // password managers: ExcludeClipboardContentFromMonitorProcessing -> no event at all
+        Assert.Equal(ClipboardPolicy.Decision.Skip, ClipboardPolicy.Decide([.. Text, ClipboardPolicy.ExcludeFromMonitor], null, null, true, "KeePass.exe"));
+        Assert.Equal(ClipboardPolicy.Decision.Skip, ClipboardPolicy.Decide([.. Text, ClipboardPolicy.ViewerIgnore], null, null, false, "ditto.exe"));
+        // "do not keep in history / do not sync": formats only, never the text
+        Assert.Equal(ClipboardPolicy.Decision.FormatsOnly, ClipboardPolicy.Decide([.. Text, ClipboardPolicy.CanIncludeInClipboardHistory], 0, null, true, "app.exe"));
+        Assert.Equal(ClipboardPolicy.Decision.FormatsOnly, ClipboardPolicy.Decide([.. Text, ClipboardPolicy.CanUploadToCloudClipboard], null, 0, true, "app.exe"));
+        Assert.Equal(ClipboardPolicy.Decision.FormatsAndText, ClipboardPolicy.Decide([.. Text, ClipboardPolicy.CanIncludeInClipboardHistory], 1, null, true, "app.exe"));
+    }
+
+    [Fact]
+    public void SourcesSeeThePauseCheaply()
+    {
+        int calls = 0;
+        bool paused = true;
+        var ctx = new DesktopContext(new DesktopOptions { IsPaused = () => { calls++; return paused; } });
+        Assert.True(ctx.IsPaused);
+        Assert.True(ctx.IsPaused);
+        Assert.Equal(1, calls);                                 // cached (the pause flag is a file)
+        Assert.False(new DesktopContext(new DesktopOptions()).IsPaused);
+    }
+}

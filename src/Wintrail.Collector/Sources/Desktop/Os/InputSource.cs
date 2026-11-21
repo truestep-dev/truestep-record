@@ -290,6 +290,7 @@ public sealed class InputSource(DesktopContext context) : ISource
 
     private RawEvent? Click(string verb, DateTimeOffset t, int x, int y, UiaWorker worker)
     {
+        if (context.IsPaused) return null; // paused: no element lookup (the event would be discarded anyway)
         nint top = Win.Root(Win.FromPoint(x, y));
         if (top == 0) return null;
         int pid = Win.Pid(top);

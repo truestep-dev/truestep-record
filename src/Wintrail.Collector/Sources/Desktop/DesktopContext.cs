@@ -56,6 +56,26 @@ public sealed class DesktopContext
     public long CopyInputs => Interlocked.Read(ref _copyInputs);
     internal void CopyInputSeen() => Interlocked.Increment(ref _copyInputs);
 
+    private long _pausedCheckedAt = long.MinValue;
+    private volatile bool _paused;
+
+    /// <summary>The recording is paused (cached for 1 s: the pause flag lives in a file). Sources skip their reads.</summary>
+    public bool IsPaused
+    {
+        get
+        {
+            if (Options.IsPaused == null) return false;
+            long now = Environment.TickCount64;
+            long last = Interlocked.Read(ref _pausedCheckedAt);
+            if (last == long.MinValue || now - last >= 1000)
+            {
+                Interlocked.Exchange(ref _pausedCheckedAt, now);
+                try { _paused = Options.IsPaused(); } catch (IOException) { }
+            }
+            return _paused;
+        }
+    }
+
     /// <summary>Whether wintrail may look into this application at all (the privacy allowlist).</summary>
     public bool Allowed(string? exe) =>
         exe != null && (Options.IsAppAllowed?.Invoke(Path.GetFileName(exe.Replace('\\', '/'))) ?? true);

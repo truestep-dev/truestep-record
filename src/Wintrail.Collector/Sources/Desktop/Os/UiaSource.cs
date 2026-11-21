@@ -276,7 +276,7 @@ public sealed class UiaSource(DesktopContext context) : ISource
     private void Measured(Action a)
     {
         long t0 = Stopwatch.GetTimestamp();
-        try { if (!_stopping) a(); }
+        try { if (!_stopping && !context.IsPaused) a(); } // paused: no reads of the sender, nothing written
         catch (Exception ex) when (ex is COMException or ArgumentException or InvalidCastException or InvalidOperationException)
         { Interlocked.Increment(ref _cbErrors); }
         finally

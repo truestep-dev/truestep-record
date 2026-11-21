@@ -143,6 +143,12 @@ public sealed class WinEventSource(DesktopContext context) : ISource
 
     private IEnumerable<RawEvent> Process(Fact f, UiaWorker worker)
     {
+        if (context.IsPaused)
+        {
+            // nothing is recorded while paused: no UIA / MSAA / IME reads; only forget destroyed windows
+            if (f.Verb == "window_destroy" && f.Root != 0) { context.Unsubscribe?.Invoke(f.Root); context.Refs.Forget(f.Root); _dialogFirst.Remove(f.Root); }
+            yield break;
+        }
         var exe = Processes.Exe(f.Pid);
         if (!context.Allowed(exe)) yield break; // never look into applications the user did not allow
         var app = Processes.App(f.Pid, f.Root != 0 ? f.Root : f.Hwnd);
