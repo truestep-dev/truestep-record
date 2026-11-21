@@ -102,6 +102,9 @@ public sealed class Recorder : IDisposable
                 new ExcelSource(ExcelSourceOptions.ForPrivacy(privacy.AllowsApp, config.ReadValues, denyValues, log, () => desktop.IsPaused)),
             };
             sources.AddRange(DesktopSources.Create(desktop));
+            // the host and the extension ids `wintrail browser install` wrote for this data directory
+            var manifest = Path.Combine(HostInstall.ManifestDirFor(store.Root), HostInstall.ManifestFileName);
+            InstalledHost? Installed() => HostInstall.ReadManifest(manifest);
             sources.Add(new BrowserSource(new BrowserSourceOptions
             {
                 Domains = privacy.AllowedDomains,
@@ -109,7 +112,11 @@ public sealed class Recorder : IDisposable
                 Dialogs = config.BrowserDialogs,
                 IsPaused = store.IsPaused,
                 Refs = desktop.Refs,
-                Listener = new PipeBrowserListener(BrowserPipe.NameForCurrentUser()),
+                Listener = new PipeBrowserListener(BrowserPipe.NameForCurrentUser())
+                {
+                    VerifyClientImage = image => HostInstall.IsSameFile(image, Installed()?.HostPath),
+                },
+                Installed = Installed,
                 Log = log,
             }));
 

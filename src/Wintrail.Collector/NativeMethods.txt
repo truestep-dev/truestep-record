@@ -62,3 +62,4 @@ GetAsyncKeyState
 GlobalSize
 UnregisterClass
 ToUnicodeEx
+GetNamedPipeClientProcessId

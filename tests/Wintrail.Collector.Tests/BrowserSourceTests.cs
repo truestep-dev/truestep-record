@@ -402,6 +402,73 @@ public sealed class BrowserSourcePipeTests
     }
 
     [Fact]
+    public async Task ASecondRecorderCannotShareThePipeAndTheNameNeverLapses()
+    {
+        var name = "wintrail-test-" + Guid.NewGuid().ToString("N")[..12];
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var mine = new PipeBrowserListener(name);
+        var accept = mine.AcceptAsync(cts.Token);
+        await Task.Delay(100);
+        var other = new PipeBrowserListener(name);
+        await Assert.ThrowsAnyAsync<Exception>(() => other.AcceptAsync(cts.Token).WaitAsync(TimeSpan.FromSeconds(5)));
+
+        // after a connection, the next instance already exists: a third listener still cannot take the name
+        await using var c1 = await BrowserPipe.TryConnectAsync(name, TimeSpan.FromSeconds(2), cts.Token);
+        Assert.NotNull(c1);
+        await using var s1 = await accept;
+        var third = new PipeBrowserListener(name);
+        await Assert.ThrowsAnyAsync<Exception>(() => third.AcceptAsync(cts.Token).WaitAsync(TimeSpan.FromSeconds(5)));
+        var accept2 = mine.AcceptAsync(cts.Token);
+        await using var c2 = await BrowserPipe.TryConnectAsync(name, TimeSpan.FromSeconds(2), cts.Token);
+        Assert.NotNull(c2);
+        await using var s2 = await accept2.WaitAsync(TimeSpan.FromSeconds(5));
+        await cts.CancelAsync();
+    }
+
+    [Fact]
+    public async Task AHostForAnExtensionTheManifestDoesNotAllowIsRefused()
+    {
+        var name = "wintrail-test-" + Guid.NewGuid().ToString("N")[..12];
+        var source = new BrowserSource(new BrowserSourceOptions
+        {
+            Domains = BrowserEventMapTests.Domains,
+            Refs = new RefRegistry(),
+            Listener = new PipeBrowserListener(name),
+            Installed = () => new InstalledHost("m.json", "/x/wintrail-browser-host.exe", [HostInstall.DevExtensionId]),
+        });
+        var channel = Channel.CreateUnbounded<RawEvent>();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var run = source.RunAsync(channel.Writer, cts.Token);
+        async Task<JsonObject?> Hello(string? extensionId)
+        {
+            Stream? host = null;
+            for (int i = 0; i < 50 && host == null; i++) host = await BrowserPipe.TryConnectAsync(name, TimeSpan.FromMilliseconds(200), cts.Token);
+            await using (host)
+            {
+                await Framing.WriteAsync(host!, new JsonObject { ["type"] = "hello", ["browser"] = "chrome.exe", ["pid"] = 1, ["extensionId"] = extensionId });
+                return await Framing.ReadAsync(host!).WaitAsync(TimeSpan.FromSeconds(10)); // policy, or end of stream
+            }
+        }
+        Assert.Null(await Hello("abcdefghijklmnopabcdefghijklmnop"));
+        Assert.Null(await Hello(null));
+        Assert.Equal("policy", Framing.TypeOf((await Hello(HostInstall.DevExtensionId))!));
+        await Task.Delay(100);
+        Assert.Contains("2 hosts refused", source.Health.Detail);
+        await cts.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public void WithoutABrowserPidChromeAndEdgeTabsStayApart()
+    {
+        var m = new BrowserEventMap(new RefRegistry(), BrowserEventMapTests.Domains, () => BrowserEventMapTests.Now);
+        var chrome = m.Map(BrowserEventMapTests.Click(), new BrowserClient("chrome.exe", 0))!;
+        var edge = m.Map(BrowserEventMapTests.Click(), new BrowserClient("msedge.exe", 0))!;
+        Assert.NotEqual(chrome.Subject.TopLevelRef, edge.Subject.TopLevelRef);
+        Assert.NotEqual(chrome.Subject.Ref, edge.Subject.Ref);
+    }
+
+    [Fact]
     public void WithoutDomainsTheSourceIsDisabledNotBroken()
     {
         var s = new BrowserSource(new BrowserSourceOptions { Domains = DomainList.None, Refs = new RefRegistry(), Listener = new PipeBrowserListener("unused") });

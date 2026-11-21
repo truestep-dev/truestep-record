@@ -13,24 +13,48 @@ public interface IBrowserListener
     Task<Stream> AcceptAsync(CancellationToken ct);
 }
 
-/// <summary>The per-user named pipe (<see cref="BrowserPipe"/>).</summary>
+/// <summary>
+/// The per-user named pipe (<see cref="BrowserPipe"/>). The first instance is created with FirstPipeInstance (a
+/// second recorder of the same user cannot share the name), and the next instance is created before a connected one
+/// is handed out, so the name never lapses while the recorder runs. On Windows, a client whose process image is not
+/// the installed host (<see cref="VerifyClientImage"/>) is disconnected.
+/// </summary>
 public sealed class PipeBrowserListener(string name) : IBrowserListener
 {
     public string Name { get; } = name;
 
+    /// <summary>Windows: the client's executable path → accept? Null = no check.</summary>
+    public Func<string?, bool>? VerifyClientImage { get; init; }
+
+    private System.IO.Pipes.NamedPipeServerStream? _next;
+    private long _rejected;
+
+    /// <summary>Connections refused because the client was not the installed host.</summary>
+    public long Rejected => Interlocked.Read(ref _rejected);
+
     public async Task<Stream> AcceptAsync(CancellationToken ct)
     {
-        var server = BrowserPipe.CreateServer(Name);
-        try
+        while (true)
         {
-            await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
-            var s = server;
-            server = null;
-            return s;
-        }
-        finally
-        {
-            if (server != null) await server.DisposeAsync().ConfigureAwait(false);
+            var server = _next ?? BrowserPipe.CreateServer(Name, first: true);
+            _next = null;
+            try
+            {
+                await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                await server.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+            _next = BrowserPipe.CreateServer(Name); // while `server` still holds the name
+            if (OperatingSystem.IsWindows() && VerifyClientImage != null && !VerifyClientImage(PipeClient.ImageOf(server)))
+            {
+                Interlocked.Increment(ref _rejected);
+                await server.DisposeAsync().ConfigureAwait(false);
+                continue;
+            }
+            return server;
         }
     }
 }
@@ -49,6 +73,9 @@ public sealed class BrowserSourceOptions
     public Func<DateTimeOffset> Clock { get; init; } = static () => DateTimeOffset.Now;
     public TimeSpan PolicyPoll { get; init; } = TimeSpan.FromSeconds(1);
     public TimeSpan HelloTimeout { get; init; } = TimeSpan.FromSeconds(5);
+    /// <summary>The installed host (read again per connection): a host whose hello names an extension the manifest does
+    /// not allow is refused. Null = no check (tests); a function returning null = not installed: every host is refused.</summary>
+    public Func<InstalledHost?>? Installed { get; init; }
     public Action<string> Log { get; init; } = static _ => { };
 }
 
@@ -65,7 +92,7 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
     private readonly BrowserEventMap _map = new(options.Refs, options.Domains, options.Clock);
     private readonly ConcurrentDictionary<Connection, byte> _connections = new();
     private volatile BrowserPolicy _policy = BrowserPolicy.Off;
-    private long _events, _browserDropped, _hostDropped, _channelFull;
+    private long _events, _browserDropped, _hostDropped, _channelFull, _refusedHosts;
 
     private sealed class Connection(Stream stream, BrowserClient client)
     {
@@ -109,7 +136,7 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
                 {
                     // e.g. another user's or another data directory's recorder owns the pipe name
                     Health.State = HealthState.Unavailable;
-                    Health.RecordError($"browser pipe: {ex.Message}");
+                    Health.RecordError($"browser pipe in use or not available (another recorder of this user?): {ex.Message}");
                     await Task.Delay(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
                     continue;
                 }
@@ -159,6 +186,7 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
                 hello = await Framing.ReadAsync(s, timeout.Token).ConfigureAwait(false);
             }
             if (hello == null || Framing.TypeOf(hello) != "hello") return;
+            if (!ExtensionAllowed(hello)) { Interlocked.Increment(ref _refusedHosts); return; }
             c = new Connection(s, ClientOf(hello));
             _connections[c] = 0;
             UpdateHealth();
@@ -198,6 +226,14 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
         }
     }
 
+    /// <summary>The hello names an extension the installed manifest allows (no check without <see cref="BrowserSourceOptions.Installed"/>).</summary>
+    private bool ExtensionAllowed(JsonObject hello)
+    {
+        if (options.Installed == null) return true;
+        var id = hello["extensionId"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        return id != null && options.Installed() is { } host && host.ExtensionIds.Contains(id);
+    }
+
     private static BrowserClient ClientOf(JsonObject hello)
     {
         var exe = hello["browser"] is JsonValue b && b.TryGetValue<string>(out var x) && x is "msedge.exe" or "chrome.exe" ? x : "browser.exe";
@@ -222,7 +258,7 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
         Health.Detail = options.Domains.IsEmpty
             ? "no web site allowed (--allow-domain)"
             : $"{_connections.Count} browser connection(s){(browsers.Length > 0 ? " (" + browsers + ")" : "")}; {Interlocked.Read(ref _events)} events, "
-              + $"{_map.Rejected} rejected, dropped: {Interlocked.Read(ref _browserDropped)} in the browser, {Interlocked.Read(ref _hostDropped)} in the host, "
+              + $"{_map.Rejected} rejected, {Interlocked.Read(ref _refusedHosts) + ((options.Listener as PipeBrowserListener)?.Rejected ?? 0)} hosts refused, dropped: {Interlocked.Read(ref _browserDropped)} in the browser, {Interlocked.Read(ref _hostDropped)} in the host, "
               + $"{Interlocked.Read(ref _channelFull)} channel full";
     }
 

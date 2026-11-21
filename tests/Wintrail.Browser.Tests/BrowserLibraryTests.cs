@@ -172,7 +172,20 @@ public class HostInstallTests
             Assert.Equal([$"chrome-extension://{HostInstall.DevExtensionId}/"], m["allowed_origins"]!.AsArray().Select(x => x!.GetValue<string>()));
             Assert.All(HostInstall.Status(reg), l => Assert.Contains(path, l));
 
+            // what the host and the recorder read back
+            var installed = HostInstall.ReadManifest(path)!;
+            Assert.Equal(host, installed.HostPath);
+            Assert.Equal([HostInstall.DevExtensionId], installed.ExtensionIds);
+            Assert.Equal([HostInstall.DevExtensionId], HostInstall.RegisteredExtensionIds(reg));
+            Assert.True(HostInstall.IsSameFile(host, installed.HostPath));
+            Assert.False(HostInstall.IsSameFile(Path.Combine(dir, "other.exe"), installed.HostPath));
+            Assert.False(HostInstall.IsSameFile(null, installed.HostPath));
+            Assert.Null(HostInstall.ReadManifest(Path.Combine(dir, "missing.json")));
+            Assert.Null(HostInstall.ExtensionIdOfOrigin("https://evil.example/"));
+            Assert.Null(HostInstall.ExtensionIdOfOrigin("chrome-extension://short/"));
+
             HostInstall.Uninstall(reg, dir);
+            Assert.Empty(HostInstall.RegisteredExtensionIds(reg));
             Assert.Empty(reg.Keys);
             Assert.False(File.Exists(path));
             Assert.All(HostInstall.Status(reg), l => Assert.EndsWith("not installed", l));
@@ -296,7 +309,7 @@ public sealed class HostRelayTests : IAsyncDisposable
         {
             var m = await Read(server);
             Assert.True(Framing.Encode(m!).Length <= 2_000);
-            got.AddRange(m["events"]!.AsArray().Select(e => e!["i"]!.GetValue<int>()));
+            got.AddRange(m!["events"]!.AsArray().Select(e => e!["i"]!.GetValue<int>()));
         }
         Assert.Equal([0, 1, 2, 4], got);
         _browserWrites.Dispose();

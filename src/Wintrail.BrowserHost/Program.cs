@@ -14,7 +14,17 @@ public static partial class Program
 {
     public static async Task<int> Main(string[] args)
     {
-        var extensionId = ExtensionIdFromOrigin(args.FirstOrDefault());
+        var extensionId = HostInstall.ExtensionIdOfOrigin(args.FirstOrDefault());
+        if (OperatingSystem.IsWindows())
+        {
+            // the browser already enforces allowed_origins; check again against what `wintrail browser install` registered
+            var allowed = HostInstall.RegisteredExtensionIds(new CurrentUserHostRegistry());
+            if (extensionId == null || !allowed.Contains(extensionId))
+            {
+                Console.Error.WriteLine($"[wintrail-browser-host] caller {args.FirstOrDefault()} is not a registered extension; exiting");
+                return 1;
+            }
+        }
         var (exe, pid) = FindBrowser();
         var identity = new HostIdentity(exe, pid, extensionId);
         var pipe = BrowserPipe.NameForCurrentUser();
@@ -28,15 +38,6 @@ public static partial class Program
         try { await relay.RunAsync(CancellationToken.None).ConfigureAwait(false); }
         catch (OperationCanceledException) { }
         return 0;
-    }
-
-    /// <summary>"chrome-extension://abc…/" → "abc…" (null when the argument is not an extension origin).</summary>
-    internal static string? ExtensionIdFromOrigin(string? origin)
-    {
-        const string prefix = "chrome-extension://";
-        if (origin == null || !origin.StartsWith(prefix, StringComparison.Ordinal)) return null;
-        var id = origin[prefix.Length..].TrimEnd('/');
-        return HostInstall.IsExtensionId(id) ? id : null;
     }
 
     private static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase) { "chrome.exe", "msedge.exe" };

@@ -28,8 +28,10 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
     public const int MaxText = 1000, MaxLabel = 300, MaxPathSteps = 8;
 
     private readonly Lock _lock = new();
-    private readonly Dictionary<(int pid, long tab), string> _tabs = [];
+    private readonly Dictionary<(string exe, int pid, long tab), string> _tabs = [];
+    private readonly Dictionary<(string exe, int pid, long tab), long> _dialogKeys = [];
     private int _t;
+    private long _dialogKey;
     private long _rejected;
 
     /// <summary>Events rejected (unknown verb, origin not allowed, malformed).</summary>
@@ -54,7 +56,7 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         var title = Str(ev["title"], MaxLabel);
         var now = clock();
         var (time, late) = TimeOf(ev["t"], now);
-        var tabRef = TabRef(client.Pid, tab);
+        var tabRef = TabRef(client, tab);
         var app = new RawApp(client.Pid, client.Exe, title, "Chromium");
 
         RawEvent E(RawSubject subject) => new(SourceNames.Browser, time, verb, subject)
@@ -70,7 +72,7 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
             case "dialog_open" or "dialog_close":
             {
                 if (ev["dialog"] is not JsonObject d || Str(d["type"], 10) is not ("alert" or "confirm" or "prompt") || Str(d["type"], 10) is not { } type) return null;
-                long key = -(((long)client.Pid << 32) | (uint)tab) - 1; // a synthetic "window" per tab: one JS dialog at a time
+                long key = DialogKey(client, tab); // a synthetic "window" per tab: one JS dialog at a time
                 var dref = refs.TopLevel(key, dialog: true);
                 if (verb == "dialog_close") refs.Forget(key);
                 var buttons = type == "alert" ? new JsonArray("OK") : new JsonArray("OK", "Cancel");
@@ -130,7 +132,7 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
                 steps.Add(new PathStepInfo(ControlTypeOf(Str(p["role"], 40)), Str(p["id"], MaxLabel), Str(p["name"], MaxLabel)));
         var controlType = ControlTypeOf(role);
         steps.Add(new PathStepInfo(controlType, id, name));
-        var info = new ElementInfo { Pid = client.Pid, RuntimeId = $"dom.{tab}.{frame}.{doc}.{key}", Name = name, ControlType = controlType, AutomationId = id };
+        var info = new ElementInfo { Pid = client.Pid, RuntimeId = $"dom.{client.Exe}.{tab}.{frame}.{doc}.{key}", Name = name, ControlType = controlType, AutomationId = id };
         var r = refs.Element(info, new ElementDescription(id, name, controlType, null, "DOM", steps, client.Exe, null, title));
         return new RawSubject("Element")
         {
@@ -139,13 +141,26 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         };
     }
 
-    private string TabRef(int pid, long tab)
+    /// <summary>Tabs are keyed by browser kind as well as pid: when the host could not find the browser process (pid 0),
+    /// Chrome's tab 5 and Edge's tab 5 must still differ. (Fusion with the hook's click needs the real pid.)</summary>
+    private string TabRef(BrowserClient client, long tab)
     {
         lock (_lock)
         {
-            if (_tabs.TryGetValue((pid, tab), out var r)) return r;
+            if (_tabs.TryGetValue((client.Exe, client.Pid, tab), out var r)) return r;
             if (_tabs.Count > 10_000) _tabs.Clear();
-            return _tabs[(pid, tab)] = $"t{++_t}";
+            return _tabs[(client.Exe, client.Pid, tab)] = $"t{++_t}";
+        }
+    }
+
+    /// <summary>A synthetic negative "window handle" per browser tab for the ref registry's dialog refs.</summary>
+    private long DialogKey(BrowserClient client, long tab)
+    {
+        lock (_lock)
+        {
+            if (_dialogKeys.TryGetValue((client.Exe, client.Pid, tab), out var k)) return k;
+            if (_dialogKeys.Count > 10_000) _dialogKeys.Clear();
+            return _dialogKeys[(client.Exe, client.Pid, tab)] = --_dialogKey; // distinct, negative: never a real handle
         }
     }
 

@@ -35,7 +35,7 @@ public static class Program
                                       apply retention now
           wintrail migrate [--keep]   import recordings\<id>\events.jsonl (older versions) into the store, then delete them
           wintrail mcp [args]         run the MCP server (wintrail-mcp) on stdio
-          wintrail browser install|uninstall|status [--host <exe>] [--extension-id <id>]...
+          wintrail browser install|uninstall|status [--host <exe>] [--dev] [--extension-id <id>]...
                                       register the browser extension's native host for Chrome and Edge (current user)
 
         Options:
@@ -309,7 +309,7 @@ public static class Program
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii", "--browser-dialogs"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii", "--browser-dialogs", "--dev"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }

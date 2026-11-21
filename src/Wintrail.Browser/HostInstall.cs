@@ -33,6 +33,9 @@ public sealed class CurrentUserHostRegistry : IHostRegistry
     public void Delete(string subKey) => Registry.CurrentUser.DeleteSubKeyTree(subKey, throwOnMissingSubKey: false);
 }
 
+/// <summary>What an installed host manifest says.</summary>
+public sealed record InstalledHost(string ManifestPath, string? HostPath, IReadOnlyList<string> ExtensionIds);
+
 /// <summary>Installs the native-messaging host for Chrome and Edge for the current user (docs/browser.md#install).</summary>
 public static class HostInstall
 {
@@ -94,6 +97,44 @@ public static class HostInstall
         var path = Path.Combine(manifestDir, ManifestFileName);
         if (File.Exists(path)) File.Delete(path);
     }
+
+    /// <summary><c>&lt;data dir&gt;\browser</c>: where <c>wintrail browser install</c> writes the manifest and the recorder
+    /// reads it back (kept by <c>purge</c>: it holds no recorded data).</summary>
+    public static string ManifestDirFor(string dataDir) => Path.Combine(dataDir, "browser");
+
+    /// <summary>The installed host as its manifest states it: the host executable and the extension ids allowed to
+    /// start it. Null when the manifest is missing or unreadable.</summary>
+    public static InstalledHost? ReadManifest(string manifestPath)
+    {
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(manifestPath)) is not JsonObject m) return null;
+            var host = m["path"] is JsonValue p && p.TryGetValue<string>(out var s) ? s : null;
+            var ids = m["allowed_origins"] is JsonArray a
+                ? a.Select(o => o is JsonValue v && v.TryGetValue<string>(out var origin) ? ExtensionIdOfOrigin(origin) : null).OfType<string>().ToList()
+                : [];
+            return new InstalledHost(manifestPath, host, ids);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
+
+    /// <summary>"chrome-extension://abc…/" → "abc…"; null when it is not an extension origin.</summary>
+    public static string? ExtensionIdOfOrigin(string? origin)
+    {
+        const string prefix = "chrome-extension://";
+        if (origin == null || !origin.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var id = origin[prefix.Length..].TrimEnd('/');
+        return IsExtensionId(id) ? id : null;
+    }
+
+    /// <summary>The extension ids every registered manifest (Chrome, Edge) allows: what the host accepts as its caller.</summary>
+    public static IReadOnlySet<string> RegisteredExtensionIds(IHostRegistry registry) =>
+        RegistryKeys.Select(k => registry.Get(k.SubKey)).OfType<string>().Select(ReadManifest).OfType<InstalledHost>()
+            .SelectMany(h => h.ExtensionIds).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Two paths name the same file (full paths, case-insensitive as on Windows).</summary>
+    public static bool IsSameFile(string? a, string? b) =>
+        a != null && b != null && string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>One line per browser and one for the manifest: what is registered and where it points.</summary>
     public static IReadOnlyList<string> Status(IHostRegistry registry)

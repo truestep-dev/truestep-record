@@ -23,8 +23,10 @@ internal static class BrowserCommand
             {
                 var host = Path.GetFullPath(a.Option("--host") ?? Path.Combine(AppContext.BaseDirectory, HostInstall.HostExeName));
                 if (!File.Exists(host)) Console.Error.WriteLine($"warning: {host} does not exist (build src/Wintrail.BrowserHost, or pass --host)");
-                var ids = new List<string> { HostInstall.DevExtensionId };
-                ids.AddRange(a.All("--extension-id"));
+                var ids = a.All("--extension-id").ToList();
+                if (a.Flag("--dev")) ids.Add(HostInstall.DevExtensionId); // the unpacked development extension (fixed key)
+                if (ids.Count == 0)
+                    throw new ArgumentException("browser install needs --dev (the unpacked extension from browser-extension/dist) or --extension-id <id>");
                 var path = HostInstall.Install(registry, dir, host, ids);
                 Console.WriteLine($"installed {HostInstall.HostName} for Chrome and Edge -> {path}");
                 Console.WriteLine($"host: {host}");
@@ -50,5 +52,5 @@ internal static class BrowserCommand
     }
 
     /// <summary><c>&lt;data dir&gt;\browser</c>: kept by <c>purge</c> (it holds no recorded data).</summary>
-    internal static string ManifestDir(RecordingStore store) => Path.Combine(store.Root, "browser");
+    internal static string ManifestDir(RecordingStore store) => HostInstall.ManifestDirFor(store.Root);
 }
