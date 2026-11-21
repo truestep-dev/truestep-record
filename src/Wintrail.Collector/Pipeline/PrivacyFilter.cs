@@ -85,7 +85,16 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     {
         if (e.Subject.Kind != "File") return false;
         var p = e.Subject.Path;
-        return p != null && Options.AllowedFolders.Any(f => p.StartsWith(f, StringComparison.OrdinalIgnoreCase));
+        return p != null && Options.AllowedFolders.Any(f => IsUnder(p, f));
+    }
+
+    /// <summary>True when <paramref name="path"/> is <paramref name="folder"/> or inside it: the prefix must end at a
+    /// separator, so C:\Users\bob does not contain C:\Users\bobby\x.</summary>
+    internal static bool IsUnder(string path, string folder)
+    {
+        folder = folder.TrimEnd('\\', '/');
+        return folder.Length > 0 && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)
+            && (path.Length == folder.Length || path[folder.Length] is '\\' or '/');
     }
 
     /// <summary><c>subject.path</c>: an element path (built from raw UI Automation names) or a file-system path.</summary>
@@ -96,10 +105,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     internal string? PathOf(string? p)
     {
         if (p == null) return null;
-        var profile = Options.UserProfile;
-        if (!string.IsNullOrEmpty(profile) && p.StartsWith(profile, StringComparison.OrdinalIgnoreCase))
-            p = "~" + p[profile.Length..];
-        return Cap(PathSegment().Replace(p, m => Redact(m.Value)));
+        return Cap(PathSegment().Replace(Tilde(p), m => Redact(m.Value)));
     }
 
     /// <summary>An element path ("/Pane[@AutomationId='form']/Edit[@Name='…']"): each step's Name goes through
@@ -109,7 +115,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     {
         if (p == null) return null;
         var steps = ElementPath.tryParse(p);
-        if (steps == null) return Cap(Redact(p));
+        if (steps == null) return Text(p);
         return Cap(ElementPath.render(ListModule.OfSeq(steps.Value.Select(RedactSchemaStep))));
     }
 
@@ -127,7 +133,23 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         return Uri.TryCreate(url, UriKind.Absolute, out var u) ? Cap(u.GetLeftPart(UriPartial.Path)) : null;
     }
 
-    internal string? Text(string? s) => s == null ? null : Cap(Redact(s));
+    /// <summary>A label (title, name, dialog text, …) as recorded: the profile directory written as "~", patterns
+    /// redacted, length capped.</summary>
+    internal string? Text(string? s) => s == null ? null : Cap(Redact(Tilde(s)));
+
+    private readonly Regex? _profile = ProfilePattern(options.UserProfile);
+
+    /// <summary>Every occurrence of the profile directory (either separator, any case) becomes "~". A match must end
+    /// at a boundary: C:\Users\bob does not match inside C:\Users\bobby or C:\Users\bob.smith.</summary>
+    internal string Tilde(string s) => _profile == null ? s : _profile.Replace(s, "~");
+
+    private static Regex? ProfilePattern(string? profile)
+    {
+        var dir = profile?.TrimEnd('\\', '/');
+        if (string.IsNullOrEmpty(dir)) return null;
+        var pattern = string.Join(@"[\\/]", dir.Split('\\', '/').Select(Regex.Escape));
+        return new Regex(pattern + @"(?![\w-]|\.[\w-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
 
     private string Cap(string s) => s.Length <= Options.MaxTextLength ? s : s[..Options.MaxTextLength] + "…";
 

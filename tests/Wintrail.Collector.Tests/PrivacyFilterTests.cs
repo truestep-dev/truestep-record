@@ -236,4 +236,34 @@ public class PrivacyFilterTests
         Assert.Equal(expected, (string?)payload["detail"]);
         Assert.Equal("Degraded", (string?)payload["state"]);
     }
+
+    [Fact]
+    public void ProfileDirectoryBecomesTildeInsideTexts()
+    {
+        var p = new PrivacyFilter(Opts("notepad.exe"));
+        var e = new RawEvent(SourceNames.WinEvent, T0, "dialog_open", new RawSubject("Dialog") { Name = @"Address: C:\Users\someone\Documents" })
+        {
+            App = new RawApp(1, "notepad.exe", @"C:\Users\Someone\Documents\a.txt - Notepad"),
+            Payload = new JsonObject { ["kind"] = "Dialog", ["text"] = new JsonArray(@"Do you want to save changes to c:/users/someone/a.txt?", @"C:\Users\someoneelse\b.txt") },
+        };
+        var r = p.Apply(F(e))!.Event;
+        Assert.Equal(@"~\Documents\a.txt - Notepad", r.App!.Title);
+        Assert.Equal(@"Address: ~\Documents", r.Subject.Name);
+        Assert.Equal("Do you want to save changes to ~/a.txt?", (string?)r.Payload!["text"]![0]);
+        Assert.Equal(@"C:\Users\someoneelse\b.txt", (string?)r.Payload!["text"]![1]); // another user's profile, not ours
+    }
+
+    [Fact]
+    public void ProfileAndFolderPrefixesEndAtASeparator()
+    {
+        var p = new PrivacyFilter(new PrivacyOptions { UserProfile = @"C:\Users\bob", AllowedFolders = [@"C:\Users\bobby", @"D:\Work\"] });
+        RawEvent File(string path) => new(SourceNames.FileSystem, T0, "file_changed", new RawSubject("File") { Path = path });
+        Assert.Equal(@"C:\Users\bobby\a.txt", p.Apply(F(File(@"C:\Users\bobby\a.txt")))!.Event.Subject.Path); // not "~by\a.txt"
+        Assert.Equal(@"D:\Work\a.txt", p.Apply(F(File(@"D:\Work\a.txt")))!.Event.Subject.Path);
+        Assert.Null(p.Apply(F(File(@"C:\Users\bobby2\a.txt"))));    // C:\Users\bobby does not allow C:\Users\bobby2
+        Assert.Null(p.Apply(F(File(@"D:\Workshop\a.txt"))));
+        Assert.Equal(@"~\x", p.PathOf(@"C:\Users\bob\x"));
+        Assert.Equal(@"C:\Users\bob.smith\x", p.PathOf(@"C:\Users\bob.smith\x"));
+        Assert.Equal("~", p.PathOf(@"C:\Users\bob"));
+    }
 }
