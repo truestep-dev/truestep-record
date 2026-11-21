@@ -22,6 +22,11 @@ const page = `<!doctype html><html><head><title>受注管理</title></head><body
     <table aria-label="Lines"><tr><td>Customer secret 0312345678</td></tr></table>
   </section>
   <div role="alert" id="err"></div>
+  <table id="grid"><tr><th id="h-name">Customer</th></tr><tr>
+    <td><input type="checkbox" id="sel1" aria-labelledby="c1"></td><td id="c1">ACME Yamada</td>
+    <td><label><input type="checkbox" id="sel2"> Contoso Sato</label></td>
+    <td><a href="/customers/7" id="cust">Yamada Taro</a></td><td><input id="qty" aria-labelledby="h-name"></td></tr></table>
+  <dialog open aria-labelledby="dlg-title"><h2 id="dlg-title">Delete order 48213 of ACME?</h2><button id="del">Delete</button></dialog>
 </main></body></html>`;
 
 const dom = new JSDOM(page);
@@ -92,4 +97,21 @@ test('a description never carries a value', () => {
 
 test('validation message from aria-describedby', () => {
   assert.equal(errorMessage($('#amount')), 'Amount must be greater than 0');
+});
+
+test('page data never becomes a name outside the value window', () => {
+  assert.equal(accessibleName($('#sel1')), undefined);             // labelled by a data cell
+  assert.equal(accessibleName($('#sel2')), undefined);             // label text in a data row
+  assert.equal(accessibleName($('#cust')), undefined);             // a link's text is data
+  assert.equal(accessibleName($('#nav-orders')), undefined);       // links stay unnamed without aria-label
+  assert.equal(accessibleName($('#qty')), 'Customer');             // a column header is a label
+  assert.deepEqual(pathOf($('#del')).at(-1), { role: 'dialog' });  // the dialog's title is a heading: data
+  assert.ok(!JSON.stringify(describe($('#cust'), elementKeys())).includes('Yamada'));
+});
+
+test('inside the value window the fuller names are used', () => {
+  assert.equal(accessibleName($('#sel1'), undefined, true), 'ACME Yamada');
+  assert.equal(accessibleName($('#sel2'), undefined, true), 'Contoso Sato');
+  assert.equal(accessibleName($('#cust'), undefined, true), 'Yamada Taro');
+  assert.equal(describe($('#del'), elementKeys(), true).path.at(-1)?.name, 'Delete order 48213 of ACME?');
 });

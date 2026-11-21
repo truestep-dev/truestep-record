@@ -90,21 +90,31 @@ export function roleOf(el: Element): string {
   return explicit && /^[a-z]{2,30}$/.test(explicit) ? explicit : implicitRole(el);
 }
 
-/** Roles whose accessible name comes from their own text. Cells, rows, lists and containers are page content. */
-const NAME_FROM_CONTENT = new Set(['button', 'link', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'option', 'checkbox', 'radio', 'heading', 'switch', 'treeitem']);
+/** Controls whose own text is a UI label (a button's caption, a tab's title). Their text is used as the name always. */
+const NAME_FROM_CONTENT = new Set(['button', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'checkbox', 'radio', 'switch']);
+/** Roles whose own text is usually page data (a link with a customer name, an option, a tree item, a heading with an
+ * order number, cells, rows, list items): their text is used only inside the value window. */
+const NAME_FROM_CONTENT_IN_VALUE_WINDOW = new Set([...NAME_FROM_CONTENT, 'link', 'option', 'treeitem', 'heading', 'listitem', 'cell', 'gridcell', 'row', 'rowheader', 'columnheader']);
+/** Form controls: their labels, title and placeholder are UI text. */
+const CONTROLS = new Set([...NAME_FROM_CONTENT, 'textbox', 'searchbox', 'combobox', 'listbox', 'slider', 'spinbutton']);
 
 /** What a click acts on: the nearest ancestor (at most 5 up) with one of these roles. */
-const ACTIONABLE = new Set([...NAME_FROM_CONTENT, 'combobox', 'textbox', 'searchbox', 'slider', 'spinbutton', 'listbox']);
+const ACTIONABLE = new Set([...CONTROLS, 'link', 'option', 'treeitem']);
 
 const STRUCTURAL = new Set(['main', 'navigation', 'banner', 'contentinfo', 'complementary', 'search', 'region', 'form', 'dialog', 'alertdialog', 'table', 'grid', 'treegrid', 'tablist', 'menu', 'menubar', 'group', 'toolbar', 'tabpanel']);
 /** Structural roles that count only with a name (an unnamed section or form is not a landmark). */
 const NEEDS_NAME = new Set(['region', 'form', 'group']);
 
-function byIdText(el: Element, ids: string | null): string | undefined {
+/** Elements whose text is a label by their nature (not page data): aria-labelledby is followed only to these, unless
+ * the value window is on (a grid row's checkbox labelled by the customer-name cell must not name it). */
+const LABEL_TAGS = new Set(['label', 'legend', 'caption', 'th']);
+
+function byIdText(el: Element, ids: string | null, any: boolean, max = MAX_NAME): string | undefined {
   if (!ids) return undefined;
   const doc = el.ownerDocument;
-  const parts = ids.split(/\s+/).slice(0, 5).map((id) => doc.getElementById(id)?.textContent ?? '');
-  return clean(parts.join(' '), MAX_NAME);
+  const refs = ids.split(/\s+/).slice(0, 5).map((id) => doc.getElementById(id));
+  if (!any && refs.some((r) => r && !LABEL_TAGS.has(r.localName) && roleOf(r) !== 'columnheader')) return undefined;
+  return clean(refs.map((r) => r?.textContent ?? '').join(' '), max);
 }
 
 function labelsOf(el: Element): string | undefined {
@@ -113,24 +123,37 @@ function labelsOf(el: Element): string | undefined {
   return clean(Array.from(labels).map((l) => l.textContent ?? '').join(' '), MAX_NAME);
 }
 
-/** A simplified accessible name: labelledby, aria-label, labels, title, alt, placeholder, then (only for roles named
- * from content) the element's own text. */
-export function accessibleName(el: Element, role = roleOf(el)): string | undefined {
+/** A simplified, conservative accessible name. Outside the value window (`content` false) only UI text is used:
+ * aria-label, aria-labelledby pointing at labels / legends / captions / column headers, a control's labels, title and
+ * placeholder, a fieldset's legend, a table's caption, and the own text of buttons, tabs, menu items, checkboxes and
+ * radios. Links, options, tree items, headings, cells and rows stay unnamed unless they have an aria-label: their text
+ * is page data. Inside the value window (`content` true) the browser's fuller rules apply (any labelledby, alt, title,
+ * the own text of those roles). */
+export function accessibleName(el: Element, role = roleOf(el), content = false): string | undefined {
   const tag = el.localName;
   const inputType = tag === 'input' ? (el.getAttribute('type') ?? 'text').toLowerCase() : '';
+  const control = CONTROLS.has(role) || ['input', 'select', 'textarea', 'button'].includes(tag);
   return (
-    byIdText(el, el.getAttribute('aria-labelledby')) ??
+    byIdText(el, el.getAttribute('aria-labelledby'), content) ??
     clean(el.getAttribute('aria-label'), MAX_NAME) ??
-    (['input', 'select', 'textarea', 'button', 'meter', 'output', 'progress'].includes(tag) ? labelsOf(el) : undefined) ??
+    (control && (content || !inDataRow(el)) ? labelsOf(el) : undefined) ??
     (inputType === 'submit' || inputType === 'button' || inputType === 'reset' ? clean(el.getAttribute('value'), MAX_NAME) : undefined) ??
     (inputType === 'submit' ? 'Submit' : undefined) ??
-    (tag === 'img' || inputType === 'image' || tag === 'area' ? clean(el.getAttribute('alt'), MAX_NAME) : undefined) ??
     (tag === 'fieldset' ? clean(el.querySelector(':scope > legend')?.textContent, MAX_NAME) : undefined) ??
     (tag === 'table' ? clean(el.querySelector(':scope > caption')?.textContent, MAX_NAME) : undefined) ??
-    clean(el.getAttribute('title'), MAX_NAME) ??
-    clean(el.getAttribute('placeholder'), MAX_NAME) ??
-    (NAME_FROM_CONTENT.has(role) ? clean(el.textContent, MAX_NAME) : undefined)
+    (control || content ? clean(el.getAttribute('title'), MAX_NAME) : undefined) ??
+    (control ? clean(el.getAttribute('placeholder'), MAX_NAME) : undefined) ??
+    (content && (tag === 'img' || inputType === 'image' || tag === 'area') ? clean(el.getAttribute('alt'), MAX_NAME) : undefined) ??
+    ((content ? NAME_FROM_CONTENT_IN_VALUE_WINDOW.has(role) : NAME_FROM_CONTENT.has(role) && !inDataRow(el))
+      ? clean(el.textContent, MAX_NAME) : undefined)
   );
+}
+
+/** Checkboxes and radios in table / grid rows select a record: their label is that record's data. */
+const SELECTORS = new Set(['checkbox', 'radio']);
+
+function inDataRow(el: Element): boolean {
+  return SELECTORS.has(roleOf(el)) && el.closest('tr,[role="row"]') !== null;
 }
 
 /** The DOM id when it looks stable (hand-written), else undefined: no 3+ digit runs, no UUID / long hex, no
@@ -175,12 +198,12 @@ export function actionable(target: Element): Element {
 }
 
 /** Structural ancestors, outermost first, at most MAX_PATH (the innermost ones). */
-export function pathOf(el: Element): PathStep[] {
+export function pathOf(el: Element, content = false): PathStep[] {
   const steps: PathStep[] = [];
   for (let p = parentOf(el), depth = 0; p && depth < 200; p = parentOf(p), depth++) {
     const role = roleOf(p);
     if (!STRUCTURAL.has(role)) continue;
-    const name = accessibleName(p, role);
+    const name = accessibleName(p, role, content);
     if (NEEDS_NAME.has(role) && !name) continue;
     const step: PathStep = { role };
     if (name) step.name = name;
@@ -193,10 +216,10 @@ export function pathOf(el: Element): PathStep[] {
 }
 
 /** The full description of an element. `keyOf` numbers elements per document. */
-export function describe(el: Element, keyOf: (el: Element) => number): ElementDesc {
+export function describe(el: Element, keyOf: (el: Element) => number, content = false): ElementDesc {
   const role = roleOf(el);
-  const d: ElementDesc = { key: keyOf(el), role, tag: el.localName.slice(0, 20), path: pathOf(el) };
-  const name = accessibleName(el, role);
+  const d: ElementDesc = { key: keyOf(el), role, tag: el.localName.slice(0, 20), path: pathOf(el, content) };
+  const name = accessibleName(el, role, content);
   if (name) d.name = name;
   if (el.localName === 'input') d.type = (el.getAttribute('type') ?? 'text').toLowerCase().slice(0, 20);
   const id = stableId(el.getAttribute('id'));
@@ -247,5 +270,5 @@ export function isHidden(el: Element): boolean {
 
 /** The message of an invalid field: aria-errormessage, else aria-describedby. */
 export function errorMessage(el: Element): string | undefined {
-  return byIdText(el, el.getAttribute('aria-errormessage')) ?? byIdText(el, el.getAttribute('aria-describedby'));
+  return byIdText(el, el.getAttribute('aria-errormessage'), true, 200) ?? byIdText(el, el.getAttribute('aria-describedby'), true, 200);
 }
