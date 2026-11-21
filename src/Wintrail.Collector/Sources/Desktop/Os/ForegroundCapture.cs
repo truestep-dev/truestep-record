@@ -94,16 +94,18 @@ public static class ForegroundCapture
     public static long CurrentForeground() => OperatingSystem.IsWindows() ? Win.Root(Win.Foreground()) : 0;
 
     /// <summary>The target for a known window (e.g. the foreground window recorded when the tray menu opened).
-    /// Null when it is gone or its process is unknown. <paramref name="redact"/> = the privacy filter's label rule.</summary>
+    /// Null when it is gone or its process is unknown. The title is redacted like a recorded label, and left out for
+    /// never-recorded applications (password managers).</summary>
     public static CaptureTarget? FromHandle(long hwnd, PrivacyOptions? privacy)
     {
         if (!OperatingSystem.IsWindows() || hwnd == 0 || !Win.IsWindow((nint)hwnd)) return null;
         int pid = Win.Pid((nint)hwnd);
         var exe = Processes.Exe(pid);
         if (exe == null) return null;
-        var title = Win.Text((nint)hwnd);
+        var file = Path.GetFileName(exe.Replace('\\', '/'));
         var filter = new PrivacyFilter(privacy ?? new PrivacyOptions());
-        return new CaptureTarget(hwnd, pid, Path.GetFileName(exe.Replace('\\', '/')), title.Length == 0 ? null : filter.Text(title));
+        var title = filter.Options.DeniedApps.Contains(file) ? "" : Win.Text((nint)hwnd);
+        return new CaptureTarget(hwnd, pid, file, title.Length == 0 ? null : filter.Text(title));
     }
 
     private static unsafe bool IsCloaked(nint hwnd)

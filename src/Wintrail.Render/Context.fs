@@ -1065,7 +1065,6 @@ let build (input: Input) : Pack =
     let allItems = [ for s in sections do for it in s.items -> s, it ]
     let isExcluded (s: Section) (it: Item) =
         it.removable && (input.exclude.Contains it.id || (input.exclude.Contains s.id && s.id <> "ask" && s.id <> "goal"))
-        || (it.id = "goal" && input.exclude.Contains "goal")
     let excluded = allItems |> List.filter (fun (s, it) -> isExcluded s it) |> List.map (fun (_, it) -> it.id)
     let excludedSet = Set.ofList excluded
     let sections =
