@@ -22,6 +22,28 @@ as every other event — fused, filtered, numbered and linked by cause like the 
      FusionStage ─▶ PrivacyFilter (domain + value checks again) ─▶ EventEncoder ─▶ store
 ```
 
+## What it looks like
+
+`samples/browser-sample.jsonl` rendered by `wintrail view` (outside the value window, so no page text):
+
+```text
++2.100 #2   tab     t1 "受注一覧 - 受注管理" "https://orders.example.com/orders" (msedge.exe)
++5.420 #3   click   e1 Hyperlink "詳細" (msedge.exe)
++6.030 #4   nav     t1 "受注 [number] - 受注管理" "https://orders.example.com/orders/:id" (msedge.exe)  causedBy=#3
++9.500 #5   focus   e2 Edit "金額" #amount (msedge.exe)
++12.800 #6  ~       e2 Edit "金額" #amount → <not read> (msedge.exe)
++14.200 #7  click   e3 Button "請求書発行" #issue (msedge.exe)
++14.250 #8  submit  e4 Group "Invoice" #invoiceForm (msedge.exe)  causedBy=#7
++14.610 #9  status~ e2 Edit "金額" #amount → "invalid" (msedge.exe)  causedBy=#7
++14.900 #10 alert   e5 Group "/Group/Group[@AutomationId='invoiceForm']/Group" alert → <not read> (msedge.exe)  causedBy=#7
++31.070 #11 click   e6 Button "削除" (msedge.exe)
++31.120 #12 dialog+ d1 "confirm" ["OK", "Cancel"] (msedge.exe)  causedBy=#11
++33.400 #13 dialog- d1 "confirm" ["OK", "Cancel"] → "Cancel" (msedge.exe)
+```
+
+The digest adds the pages visited and the page alerts / validation errors
+(`tests/Wintrail.Render.Tests/golden/digest-browser.txt`).
+
 ## Decisions
 
 | Question | Decision | Why |
@@ -60,6 +82,11 @@ as every other event — fused, filtered, numbered and linked by cause like the 
   The window's end time travels with the policy, so the extension stops sending text on time even if a policy
   update is late; the recorder's privacy filter checks the window again by event time and turns text that arrives
   outside it into `NotRead` (defence in depth).
+
+  In code the window is `IValuePermission` (`Wintrail.Collector.Pipeline`: `IsActive(at)`, `ExpiresAt`, `Changed`),
+  passed as `RecorderConfig.ValuePermission`; `ValuePermission` is a minimal implementation. The `BrowserSource`
+  sends a new policy as soon as `Changed` fires and polls once a second (natural expiry, pause). `wintrail record`
+  has no switch for the window: from the command line the probe records facts only.
 * **Pause** — `wintrail pause` (or the tray) pauses the probe too (the policy says `paused`; the content scripts stop
   sending). The options page has its own *Pause in this browser* switch, kept in the extension's local storage.
 * **JS dialogs** (`alert` / `confirm` / `prompt`) — off by default; `--browser-dialogs` (tray: *Observe JS dialogs*).
@@ -206,6 +233,9 @@ desktop events, so a click is written before the alert it caused.
   page and reported to the recorder as `source_health` detail).
 * Batching: the service worker sends every 250 ms or at 50 events.
 * The recorder side runs on the thread pool, one task per browser connection; it only parses, maps and enqueues.
+* `source_health` of `Browser` reports the connections, events, rejected events (origin not allowed, malformed) and
+  what was dropped in the browser (rate limit), in the host (no recorder) and in the channel. Without allowed sites the
+  source is `Disabled` (it still listens, so the extension can show that a recorder runs).
 
 ## Install
 

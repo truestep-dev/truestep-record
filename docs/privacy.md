@@ -27,6 +27,8 @@ possible, and that you stay in control of it.
 | Values as text | **never** (masked) | `--allow-values <exe,...>` |
 | Password fields | always masked, never hashed | — |
 | How long events are kept | **30 days**, and at most **1 GB** (oldest events first) | `--retain-days <n>`, `--max-size-mb <n>` (0 = no limit) |
+| Web sites recorded by the browser extension | **none**; no content script runs on any site until it is allowed **and** you granted the extension access to it | `--allow-domain orders.example.com,*.intra.example`; tray: *Settings…* |
+| Page text and field values in the browser | **never**, except during the time-boxed value window, and then never for password / card / OTP-like fields | the tray's "record input values for n minutes" |
 | Encryption at rest | **on** (event and element JSON; see [Encryption at rest](#encryption-at-rest)) | — |
 
 ## Keyboard
@@ -121,6 +123,29 @@ What it does **not** protect against:
 On Linux and macOS (development and tests) there is no DPAPI: the store uses a **test key provider** that keeps the
 data key unprotected in `data.key.insecure-test`, and the recorder warns about it. It exercises the same code; it
 protects nothing.
+
+## Browser extension
+
+The browser probe ([browser.md](browser.md)) is an extension for Chrome and Edge that reports facts from web pages
+to the running recorder. Filtering happens in the extension **and again** in the recorder:
+
+* **Only allowed web sites.** Nothing is observed until a site is allowed in wintrail and you granted the extension
+  access to it in the browser. Other sites never get the content script; tabs of other sites are not even read. No
+  private (incognito) windows.
+* **Facts, not content.** Navigation (page title and reduced URL), clicks, submits, focus, field changes (the fact),
+  validation errors (`aria-invalid`), alerts and live regions (the fact and the role), optionally JS dialogs. Elements
+  are described by role, label, a stable id and a short structural path — never by their content: table cells, list
+  items and other page text are not used as names.
+* **URLs** keep origin and path; query string and fragment are dropped and identifier-like path segments become
+  `:id` (`/orders/48213` → `/orders/:id`), e-mail addresses `:email`. Titles are redacted like window titles.
+* **Values and page text** (field values, alert text, validation messages, dialog messages) only during the
+  time-boxed value window, on allowed sites, and never for password, `autocomplete=cc-*` / one-time-code, or
+  card / PIN / OTP-like fields. Outside the window the recorder writes `NotRead` even if text arrived (checked by
+  event time).
+* **No recorder, no recording.** When the recorder is not running, the native host drops events (and counts them);
+  nothing is buffered. *Pause* pauses the extension too; the extension has its own pause switch as well.
+* **It never acts.** The extension does not click, type, focus, navigate, submit or modify pages; nothing the recorder
+  sends can make it. The only change to a page's environment is the opt-in JS-dialog wrapper (see browser.md).
 
 ## Paths, URLs, executables
 

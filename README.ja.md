@@ -66,6 +66,7 @@ wintrail purge [<記録>] --yes
 wintrail prune [--retain-days 30] [--max-size-mb 1024]   # record は開始時と毎日これを適用
 wintrail migrate                      # 旧版の記録（events.jsonl）をストアに取り込む
 wintrail mcp [--channels]             # stdio の MCP サーバ
+wintrail browser install|uninstall|status   # ブラウザー拡張のネイティブホスト（Chrome / Edge）
 ```
 
 `--home <dir>`（または環境変数 `WINTRAIL_HOME`）でデータの置き場所を変えられます。
@@ -99,6 +100,23 @@ wintrail view | Select-String click
   併用できます。`wintrail-tray --home <dir>` で別の置き場所を使えます。
 * 既定で記録するアプリは Excel、Word、PowerPoint、Outlook、Edge、Chrome、エクスプローラー、メモ帳です（同意
   ダイアログに表示、設定で変更可）。値の読み取りはオフです。
+
+## ブラウザー拡張（Chrome / Edge）
+
+業務 Web アプリは Manifest V3 の拡張（`browser-extension/`）が内側から観察し、プライバシー処理済みの事実 ——
+ページ（タイトルと短縮した URL、`/orders/:id`）、名前の付いたボタン等のクリック、送信、入力エラー
+（`aria-invalid`）、アラート —— を、小さなネイティブホストとユーザー専用の名前付きパイプ経由で、起動中の記録に
+加えます。サイトを許可（`wintrail record --allow-domain orders.example.com` またはトレイの設定）し、拡張にその
+サイトへのアクセスを許可するまで何も観察しません。入力値やページの文言は時間を区切った値記録の間だけで、
+パスワードやカード番号は決して記録しません。拡張がページを操作することはありません。
+
+```text
+cd browser-extension && npm ci && npm run build     # browser-extension/dist を「パッケージ化されていない拡張機能」として読み込む
+wintrail browser install                            # wintrail-browser-host.exe を Chrome と Edge に登録
+wintrail record --allow-domain orders.example.com
+```
+
+詳細: [docs/browser.md](docs/browser.md)
 
 ## Claude から使う（MCP）
 

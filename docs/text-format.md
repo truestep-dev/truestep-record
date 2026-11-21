@@ -53,6 +53,7 @@ events since #25 "invoice 1 done"  (#26..#33, 8 events, 0 coalesced)  t0=2026-12
 | `ime` | `ime_show` `ime_hide` `ime_change` |
 | `ping` | `app_responsiveness` (Slow / NotResponding with ms) |
 | `mark` | `mark` |
+| `nav` `tab` `submit` `alert` | browser probe: `navigate` `tab_activate` `submit` `alert_show` (with the live role, e.g. `alert`) |
 | `rec` | `recording_state` |
 | `health` | `source_health` |
 | *verb* | any other verb is shown as-is |

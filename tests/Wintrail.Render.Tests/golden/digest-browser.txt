@@ -1,0 +1,11 @@
+digest #1..#13  (13 events over 0m33s)
+dialogs opened: 1
+  +31.120 #12 dialog+ d1 "confirm" ["OK", "Cancel"] (msedge.exe)  causedBy=#11
+web pages: 2
+  "https://orders.example.com/orders" "受注一覧 - 受注管理"
+  "https://orders.example.com/orders/:id" "受注 [number] - 受注管理"
+page alerts / validation errors: 2
+  +14.610 #9 status~ e2 Edit "金額" #amount → "invalid" (msedge.exe)  causedBy=#7
+  +14.900 #10 alert   e5 Group "/Group/Group[@AutomationId='invoiceForm']/Group" alert → <not read> (msedge.exe)  causedBy=#7
+activity by app:
+  msedge.exe: 12 events (click×3 tab×1 nav×1 focus×1 ~×1 submit×1)

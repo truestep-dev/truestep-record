@@ -193,3 +193,31 @@ let ``a click inside a dialog is tied to its dialog_open by subject.topLevelRef`
     // elements outside dialogs name their top-level window
     for e in evs |> List.filter (fun e -> e.subject.kind = SubjectKind.Element) do
         Assert.True(e.subject.topLevelRef.IsSome, $"#{e.seq}")
+
+/// samples/browser-sample.jsonl: what the browser probe writes (docs/browser.md), with schema 0.2 unchanged.
+let browserSampleLines () =
+    File.ReadAllLines(Paths.file "samples/browser-sample.jsonl")
+    |> Array.filter (fun l -> not (String.IsNullOrWhiteSpace l))
+
+[<Fact>]
+let ``browser sample round-trips, validates, and its causes and actors are consistent`` () =
+    let lines = browserSampleLines ()
+    for line in lines do
+        Assert.Equal(line, Json.serialize (Json.deserialize<Event> line))
+        match SchemaValidation.validate "event" line with
+        | [] -> ()
+        | errs -> failwithf "invalid browser sample event:\n%s\n%s" line (String.Join("\n", errs))
+    let evs = lines |> Json.parseJsonl
+    Assert.Equal<int64 list>([ 1L .. int64 evs.Length ], evs |> List.map (fun e -> e.seq))
+    let bySeq s = evs |> List.find (fun e -> e.seq = s)
+    for e in evs do
+        Assert.True((Actor.ofEvent e = e.actor), $"#{e.seq} {e.verb}: written {e.actor}, derived {Actor.ofEvent e}")
+        match e.causedBy with
+        | Some c -> Assert.True(c < e.seq && Verbs.isInput (bySeq c).verb, $"#{e.seq} causedBy #{c}")
+        | None -> ()
+        if e.source |> List.contains Source.Browser then
+            Assert.True(e.subject.url.IsSome, $"#{e.seq} has no url")
+            Assert.DoesNotContain("?", e.subject.url.Value)
+            match e.subject.path |> Option.filter (fun _ -> e.subject.kind = SubjectKind.Element) with
+            | Some p -> Assert.True((ElementPath.tryParse p).IsSome, $"#{e.seq} path {p}")
+            | None -> ()
