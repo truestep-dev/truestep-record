@@ -1,0 +1,46 @@
+using Wintrail.Collector.Pipeline;
+
+namespace Wintrail.Collector.Sources.Desktop;
+
+/// <summary>
+/// State shared by the desktop sources of one recording: refs and element descriptors, the value policy, the
+/// responsiveness of applications (to back off from slow ones), and which windows have UIA event subscriptions.
+/// </summary>
+public sealed class DesktopContext
+{
+    public DesktopContext(DesktopOptions options)
+    {
+        Options = options;
+        Values = new ValuePolicy(options.ReadValues, options.ValueDenyApps);
+        Ping = new ResponsivenessTracker(options.SlowThreshold, options.SlowBackoff);
+    }
+
+    public DesktopOptions Options { get; }
+    public RefRegistry Refs { get; } = new();
+    public ValuePolicy Values { get; }
+    public ResponsivenessTracker Ping { get; }
+    public PropertyChangeTracker Properties { get; } = new();
+    public Func<DateTimeOffset> Clock { get; init; } = static () => DateTimeOffset.Now;
+
+    /// <summary>Health of the MSAA fallback (it has no thread of its own: the WinEvent enrichment uses it).</summary>
+    public SourceHealth MsaaHealth { get; } = new() { Detail = "fallback, not used yet" };
+    private long _msaaUses;
+    public long MsaaUses => Interlocked.Read(ref _msaaUses);
+    internal void MsaaUsed()
+    {
+        var n = Interlocked.Increment(ref _msaaUses);
+        MsaaHealth.LastEventAt = Clock();
+        MsaaHealth.Detail = $"used for {n} element(s)";
+    }
+
+    /// <summary>Windows (root hwnds) whose element events come from UIA subscriptions; the WinEvent source leaves
+    /// focus / value / name changes of WPF and XAML windows to them (their WinEvents cannot be resolved to elements).</summary>
+    internal Func<long, bool> IsUiaSubscribed { get; set; } = static _ => false;
+    /// <summary>Asks the UIA source to subscribe to a top-level window (hwnd, pid, tech, exe). Set by the UIA source.</summary>
+    internal Action<long, int, string, string>? Subscribe { get; set; }
+    internal Action<long>? Unsubscribe { get; set; }
+
+    /// <summary>Whether wintrail may look into this application at all (the privacy allowlist).</summary>
+    public bool Allowed(string? exe) =>
+        exe != null && (Options.IsAppAllowed?.Invoke(Path.GetFileName(exe.Replace('\\', '/'))) ?? true);
+}

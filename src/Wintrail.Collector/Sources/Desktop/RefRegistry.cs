@@ -1,0 +1,142 @@
+using Wintrail.Collector.Pipeline;
+
+namespace Wintrail.Collector.Sources.Desktop;
+
+/// <summary>
+/// Recording-local refs shared by every desktop source, so that a click (input hook), the invoke it caused (UIA event)
+/// and a focus change (WinEvent) about the same element carry the same <c>subject.ref</c> (which is what the encoder's
+/// <c>sameElement</c> confidence compares):
+/// <list type="bullet">
+/// <item>top-level windows → <c>w1</c>, <c>w2</c> …; dialogs → <c>d1</c>, <c>d2</c> … (a window that turns out to be a
+/// dialog gets a <c>d</c> ref from then on);</item>
+/// <item>elements → <c>e1</c>, <c>e2</c> … by process + UIA RuntimeId (else by the descriptive fields);</item>
+/// <item>descriptors (name, control type, path, top level) for elements.json.</item>
+/// </list>
+/// Thread-safe: hook threads, the UIA worker and UIA callback threads all use it.
+/// </summary>
+public sealed class RefRegistry : IElementCatalog
+{
+    private readonly Lock _lock = new();
+    private readonly Dictionary<long, string> _windows = [];
+    private readonly HashSet<string> _openDialogs = [];
+    private readonly Dictionary<string, string> _elements = [];
+    private readonly Dictionary<string, ElementDescription> _descriptions = [];
+    private int _w, _d, _e;
+    private FocusFact? _focus;
+
+    /// <summary>Upper bound on remembered elements (a very long recording starts new refs after this; old refs stay valid in the file).</summary>
+    public int MaxElements { get; init; } = 100_000;
+
+    /// <summary>The ref of a top-level window or dialog (created on first use).</summary>
+    public string TopLevel(long hwnd, bool dialog = false)
+    {
+        lock (_lock)
+        {
+            if (_windows.TryGetValue(hwnd, out var r) && (!dialog || r[0] == 'd')) return r;
+            r = dialog ? $"d{++_d}" : $"w{++_w}";
+            _windows[hwnd] = r;
+            return r;
+        }
+    }
+
+    /// <summary>The ref already assigned to <paramref name="hwnd"/>, or null.</summary>
+    public string? PeekTopLevel(long hwnd) { lock (_lock) return _windows.GetValueOrDefault(hwnd); }
+
+    public bool IsDialog(long hwnd) { lock (_lock) return _windows.TryGetValue(hwnd, out var r) && r[0] == 'd'; }
+
+    /// <summary>Forgets a destroyed window (window handles are reused).</summary>
+    public void Forget(long hwnd) { lock (_lock) _windows.Remove(hwnd); }
+
+    /// <summary>Marks a dialog open; returns false when it already was (dialog_open is reported by several WinEvents).</summary>
+    public bool DialogOpened(string dialogRef) { lock (_lock) return _openDialogs.Add(dialogRef); }
+
+    /// <summary>Marks a dialog closed; returns false when it was not open (so dialog_close is reported once).</summary>
+    public bool DialogClosed(string dialogRef) { lock (_lock) return _openDialogs.Remove(dialogRef); }
+
+    /// <summary>The ref of an element; records / refreshes its descriptor.</summary>
+    public string Element(ElementInfo info, ElementDescription? description = null)
+    {
+        var id = info.Identity;
+        lock (_lock)
+        {
+            if (!_elements.TryGetValue(id, out var r))
+            {
+                if (_elements.Count >= MaxElements) _elements.Clear();
+                r = $"e{++_e}";
+                _elements[id] = r;
+            }
+            if (description != null)
+            {
+                // keep a path learned earlier (events from UIA subscriptions carry no path)
+                var old = _descriptions.GetValueOrDefault(r);
+                _descriptions[r] = description.Path == null && old?.Path != null ? description with { Path = old.Path } : description;
+            }
+            return r;
+        }
+    }
+
+    public void SetPath(string elementRef, IReadOnlyList<PathStepInfo> path)
+    {
+        lock (_lock)
+            if (_descriptions.TryGetValue(elementRef, out var d)) _descriptions[elementRef] = d with { Path = path };
+    }
+
+    /// <summary>The rendered <c>subject.path</c> of an element, when known.</summary>
+    public string? PathOf(string elementRef)
+    {
+        lock (_lock)
+            return _descriptions.TryGetValue(elementRef, out var d) && d.Path != null ? PathStepInfo.Render(d.Path) : null;
+    }
+
+    public bool HasPath(string elementRef) { lock (_lock) return _descriptions.TryGetValue(elementRef, out var d) && d.Path != null; }
+
+    public ElementDescription? Describe(string localRef) { lock (_lock) return _descriptions.GetValueOrDefault(localRef); }
+
+    /// <summary>The element that has the keyboard focus, as last reported (keys and shortcuts are attributed to it).</summary>
+    public FocusFact? Focus { get { lock (_lock) return _focus; } set { lock (_lock) _focus = value; } }
+}
+
+/// <summary>The focused element: subject and app, as the focus event reported them.</summary>
+public sealed record FocusFact(int Pid, RawSubject Subject, RawApp? App);
+
+/// <summary>
+/// Filters UIA property-changed events that are not user-visible changes. WPF raises them whenever it creates or refreshes
+/// an automation peer (popup opened, row added, first focus): dropped are (1) the same value as last seen for this
+/// element and property, (2) a first value that is the default ("" / enabled / unselected), (3) a first value within
+/// <c>grace</c> of the element's own <c>child_added</c>. Value changes are not filtered here. Thread-safe.
+/// </summary>
+public sealed class PropertyChangeTracker(TimeSpan? childAddedGrace = null)
+{
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, string?> _last = [];
+    private readonly Dictionary<string, DateTimeOffset> _childAdded = [];
+    private readonly TimeSpan _grace = childAddedGrace ?? TimeSpan.FromSeconds(1);
+    public long Dropped { get; private set; }
+
+    /// <summary>True when the change should be reported; <paramref name="before"/> is the previous label, if known.</summary>
+    public bool Accept(string elementRef, int propertyId, string? label, DateTimeOffset t, out string? before)
+    {
+        var k = elementRef + "|" + propertyId;
+        lock (_lock)
+        {
+            bool known = _last.TryGetValue(k, out before);
+            if (_last.Count > 50_000) _last.Clear();
+            _last[k] = label;
+            bool drop = known
+                ? before == label
+                : UiaEventMap.IsDefault(propertyId, label)
+                  || (_childAdded.TryGetValue(elementRef, out var at) && t - at < _grace);
+            if (drop) Dropped++;
+            return !drop;
+        }
+    }
+
+    public void ChildAdded(string elementRef, DateTimeOffset t)
+    {
+        lock (_lock)
+        {
+            if (_childAdded.Count > 20_000) _childAdded.Clear();
+            _childAdded[elementRef] = t;
+        }
+    }
+}

@@ -1,0 +1,57 @@
+namespace Wintrail.Collector.Sources.Desktop;
+
+/// <summary>Options shared by the desktop sources (WinEvent, UIA, MSAA, input, clipboard, session, ping, files).</summary>
+public sealed class DesktopOptions
+{
+    /// <summary>Read field values (ValuePattern / accValue / values carried by UIA events). Off by default; even when on,
+    /// never for password fields, <see cref="ValueDenyApps"/>, combo boxes or controls whose dropdown is open.</summary>
+    public bool ReadValues { get; init; }
+
+    /// <summary>Applications whose values are never read (reading Outlook's recipient box accepted an auto-complete
+    /// suggestion in screenpipe #3121).</summary>
+    public HashSet<string> ValueDenyApps { get; init; } = new(StringComparer.OrdinalIgnoreCase) { "OUTLOOK.EXE" };
+
+    /// <summary>Applications whose events are recorded (the privacy filter decides; sources use it to avoid touching
+    /// other applications with UI Automation at all). Null = every application.</summary>
+    public Func<string, bool>? IsAppAllowed { get; init; }
+
+    /// <summary>Per-call UI Automation timeout; on timeout the worker thread is replaced and the event is partial.</summary>
+    public TimeSpan UiaTimeout { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>Timeout for identifying the clicked element (shorter: the click must reach the pipeline before its effects).</summary>
+    public TimeSpan ClickUiaTimeout { get; init; } = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>Frameworks (UIA FrameworkId / AppTech) whose top-level windows get UIA event subscriptions.</summary>
+    public HashSet<string> UiaEventTechs { get; init; } = new(StringComparer.OrdinalIgnoreCase) { "Wpf", "Uwp", "Chromium" };
+
+    /// <summary>Applications (exe file names) whose windows also get StructureChanged subscriptions (noisy; opt-in).</summary>
+    public HashSet<string> UiaStructureApps { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>UIA events per process per second (burst = 2x); beyond this they are dropped and counted.</summary>
+    public int UiaEventRate { get; init; } = 50;
+
+    /// <summary>Record WinEvent name changes of Chromium windows (very noisy: more than half of all raw events in the
+    /// prototype run). Off by default.</summary>
+    public bool ChromiumNameChanges { get; init; }
+
+    /// <summary>Compute element paths (parent navigation, element-scope cache requests only, once per element).</summary>
+    public bool ElementPaths { get; init; } = true;
+
+    /// <summary>Responsiveness ping of the foreground window (0 = off).</summary>
+    public TimeSpan PingInterval { get; init; } = TimeSpan.FromSeconds(1);
+    public TimeSpan PingTimeout { get; init; } = TimeSpan.FromMilliseconds(200);
+    /// <summary>A ping at least this slow marks the application slow: UIA queries to it are skipped for <see cref="SlowBackoff"/>.</summary>
+    public TimeSpan SlowThreshold { get; init; } = TimeSpan.FromMilliseconds(100);
+    public TimeSpan SlowBackoff { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Read clipboard text to record its length and keyed hash (formats are always recorded).</summary>
+    public bool ClipboardText { get; init; } = true;
+
+    /// <summary>Folders watched for file events (the privacy filter's allowed folders).</summary>
+    public IReadOnlyList<string> Folders { get; init; } = [];
+
+    /// <summary>Keyed hash for clipboard text (the privacy filter's HMAC). Null = no hash.</summary>
+    public Func<string, string?>? Hash { get; init; }
+
+    public Action<string> Log { get; init; } = static _ => { };
+}

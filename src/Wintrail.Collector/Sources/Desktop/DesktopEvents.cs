@@ -1,0 +1,160 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using Wintrail.Collector.Pipeline;
+
+namespace Wintrail.Collector.Sources.Desktop;
+
+/// <summary>Facts about a top-level window, captured cheaply (class, title, process) when the event arrived.</summary>
+public sealed record WindowFact(long Hwnd, string? ClassName, string? Title, RawApp? App, long OwnerHwnd = 0, bool? OwnerDisabled = null);
+
+/// <summary>A child of a dialog as UIA reported it (control type id + name). Only direct children are queried.</summary>
+public readonly record struct DialogChild(int ControlTypeId, string? Name);
+
+/// <summary>
+/// Builders from captured facts to <see cref="RawEvent"/>s and schema payloads. Pure (no Windows calls), so the mapping
+/// from what the OS reported to what is written is unit-tested on any platform.
+/// </summary>
+public static class DesktopEvents
+{
+    public const int MaxDialogItems = 30;
+
+    public static string Hex(long hwnd) => "0x" + hwnd.ToString("X", CultureInfo.InvariantCulture);
+
+    public static JsonObject WindowPayload(long hwnd, string? ownerRef = null, bool? modal = null)
+    {
+        var o = new JsonObject { ["kind"] = "Window", ["hwnd"] = Hex(hwnd) };
+        if (ownerRef != null) o["ownerRef"] = ownerRef;
+        if (modal != null) o["modal"] = modal.Value;
+        return o;
+    }
+
+    /// <summary>Dialog payload: buttons = Button children, text = Text children (non-blank names, at most
+    /// <see cref="MaxDialogItems"/> in total), owner = the owning application, modal = the owner is disabled.</summary>
+    public static JsonObject DialogPayload(string? title, string? className, IEnumerable<DialogChild> children, RawApp? owner, bool? modal)
+    {
+        var buttons = new JsonArray();
+        var text = new JsonArray();
+        foreach (var c in children.Take(MaxDialogItems))
+        {
+            if (string.IsNullOrWhiteSpace(c.Name)) continue;
+            if (c.ControlTypeId == UiaIds.ButtonType) buttons.Add(c.Name);
+            else if (c.ControlTypeId == UiaIds.TextType) text.Add(c.Name);
+        }
+        var o = new JsonObject { ["kind"] = "Dialog" };
+        if (!string.IsNullOrEmpty(title)) o["title"] = title;
+        if (!string.IsNullOrEmpty(className)) o["className"] = className;
+        o["buttons"] = buttons;
+        o["text"] = text;
+        if (owner != null)
+        {
+            var ow = new JsonObject { ["pid"] = owner.Pid, ["exe"] = owner.Exe };
+            if (!string.IsNullOrEmpty(owner.Title)) ow["title"] = owner.Title;
+            o["owner"] = ow;
+        }
+        if (modal != null) o["modal"] = modal.Value;
+        return o;
+    }
+
+    /// <summary>A window / dialog event. <c>window_show</c> of a <c>#32770</c> window becomes <c>dialog_open</c>; dialog
+    /// subjects get <c>d</c> refs. Window and dialog subjects have no topLevelRef (they are the top level).</summary>
+    public static RawEvent Window(string source, DateTimeOffset t, string verb, WindowFact w, RefRegistry refs,
+        IEnumerable<DialogChild>? dialogChildren = null, RawApp? owner = null)
+    {
+        bool dialog = verb is "dialog_open" or "dialog_close" || refs.IsDialog(w.Hwnd)
+                      || (verb == "window_show" && WinEventMap.IsDialogClass(w.ClassName));
+        if (dialog && verb == "window_show") verb = "dialog_open";
+        var r = refs.TopLevel(w.Hwnd, dialog);
+        var subject = new RawSubject(dialog ? "Dialog" : "Window")
+        {
+            Ref = r, Name = string.IsNullOrEmpty(w.Title) ? null : w.Title, ClassName = string.IsNullOrEmpty(w.ClassName) ? null : w.ClassName,
+        };
+        string? ownerRef = w.OwnerHwnd != 0 ? refs.TopLevel(w.OwnerHwnd) : null;
+        JsonObject payload = verb is "dialog_open" or "dialog_close"
+            ? DialogPayload(w.Title, w.ClassName, dialogChildren ?? [], owner, w.OwnerDisabled)
+            : WindowPayload(w.Hwnd, ownerRef, w.OwnerHwnd != 0 ? w.OwnerDisabled : null);
+        return new RawEvent(source, t, verb, subject)
+        {
+            App = w.App,
+            Payload = payload,
+            After = verb == "title_change" && !string.IsNullOrEmpty(w.Title) ? new RawValue.Label(w.Title) : null,
+        };
+    }
+
+    /// <summary>The subject of an element event; also records the element's descriptor in <paramref name="refs"/>.</summary>
+    public static RawSubject ElementSubject(ElementInfo info, RefRegistry refs, string? topLevelRef, string? topLevelExe,
+        string? topLevelClass = null, string? topLevelTitle = null)
+    {
+        var controlType = info.ControlTypeId != 0 ? info.ControlType ?? UiaIds.ControlTypeName(info.ControlTypeId) : null;
+        var name = string.IsNullOrEmpty(info.Name) ? null : info.Name;
+        var description = topLevelExe == null ? null
+            : new ElementDescription(info.AutomationId, name, controlType, info.ClassName, info.FrameworkId, null, topLevelExe, topLevelClass, topLevelTitle);
+        var r = refs.Element(info, description);
+        return new RawSubject("Element")
+        {
+            Ref = r, TopLevelRef = topLevelRef, Name = name, ControlType = controlType,
+            AutomationId = string.IsNullOrEmpty(info.AutomationId) ? null : info.AutomationId,
+            ClassName = string.IsNullOrEmpty(info.ClassName) ? null : info.ClassName,
+            Path = refs.PathOf(r),
+        };
+    }
+
+    public static JsonObject ElementPayload(string? property, string? frameworkId)
+    {
+        var o = new JsonObject { ["kind"] = "Element" };
+        if (property != null) o["property"] = property;
+        if (!string.IsNullOrEmpty(frameworkId)) o["frameworkId"] = frameworkId;
+        return o;
+    }
+
+    public static JsonObject InputPayload(string? keys) =>
+        keys == null ? new JsonObject { ["kind"] = "Input" } : new JsonObject { ["kind"] = "Input", ["keys"] = keys };
+
+    public static JsonObject SessionPayload(int? sessionId) =>
+        sessionId == null ? new JsonObject { ["kind"] = "Session" } : new JsonObject { ["kind"] = "Session", ["sessionId"] = sessionId.Value };
+
+    public static JsonObject ResponsivenessPayload(string state, int pingMs) =>
+        new() { ["kind"] = "Responsiveness", ["state"] = state, ["pingMs"] = pingMs };
+
+    public static JsonObject FilePayload(string? oldPath, long? size)
+    {
+        var o = new JsonObject { ["kind"] = "File" };
+        if (oldPath != null) o["oldPath"] = oldPath;
+        if (size != null) o["size"] = size.Value;
+        return o;
+    }
+
+    /// <summary>IME payload: keyboard layout as "0x0411" (language id of the HKL), open state, conversion mode as hex.</summary>
+    public static JsonObject ImePayload(long hkl, bool open, long? conversionMode)
+    {
+        var o = new JsonObject
+        {
+            ["kind"] = "Ime",
+            ["keyboardLayout"] = "0x" + (hkl & 0xFFFF).ToString("X4", CultureInfo.InvariantCulture),
+            ["imeOpen"] = open,
+        };
+        if (conversionMode != null) o["conversionMode"] = "0x" + conversionMode.Value.ToString("X", CultureInfo.InvariantCulture);
+        return o;
+    }
+
+    private static readonly Dictionary<uint, string> StandardFormats = new()
+    {
+        [1] = "CF_TEXT", [2] = "CF_BITMAP", [3] = "CF_METAFILEPICT", [4] = "CF_SYLK", [5] = "CF_DIF", [6] = "CF_TIFF",
+        [7] = "CF_OEMTEXT", [8] = "CF_DIB", [9] = "CF_PALETTE", [10] = "CF_PENDATA", [11] = "CF_RIFF", [12] = "CF_WAVE",
+        [13] = "CF_UNICODETEXT", [14] = "CF_ENHMETAFILE", [15] = "CF_HDROP", [16] = "CF_LOCALE", [17] = "CF_DIBV5",
+    };
+
+    /// <summary>Name of a clipboard format: the standard CF_ name, the registered name, or its number.</summary>
+    public static string ClipboardFormatName(uint format, string? registeredName) =>
+        StandardFormats.TryGetValue(format, out var n) ? n
+        : !string.IsNullOrEmpty(registeredName) ? registeredName
+        : "0x" + format.ToString("X", CultureInfo.InvariantCulture);
+
+    public static JsonObject ClipboardPayload(IEnumerable<string> formats, int? textLen, string? textHash, string? ownerExe)
+    {
+        var o = new JsonObject { ["kind"] = "Clipboard", ["formats"] = new JsonArray(formats.Take(64).Select(f => (JsonNode)JsonValue.Create(f)).ToArray()) };
+        if (textLen != null) o["textLen"] = textLen.Value;
+        if (textHash != null) o["textHash"] = textHash;
+        if (ownerExe != null) o["ownerExe"] = Path.GetFileName(ownerExe.Replace('\\', '/'));
+        return o;
+    }
+}
