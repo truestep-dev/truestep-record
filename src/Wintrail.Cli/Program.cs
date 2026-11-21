@@ -17,10 +17,12 @@ public static class Program
           wintrail record [--allow <exe,...>] [--allow-values <exe,...>] [--folder <dir>]... [--read-values] [--duration <s>]
                           [--value-deny <exe,...>] [--uia-structure <exe,...>] [--clipboard-text] [--no-paths] [--keep-chrome-changes]
                           [--retain-days <n>] [--max-size-mb <n>] [--value-retain-days <n>] [--values-for <min>]
-                          [--allow-domain <host,...>] [--browser-dialogs]
+                          [--allow-domain <host,...>] [--browser-dialogs] [--no-capture-lineage]
                                       start a recording (Windows). Nothing is recorded from an application unless allowed.
                                       --values-for: record typed values as text for <min> minutes (see `wintrail values`).
                                       --allow-domain: web sites the browser extension records (docs/browser.md).
+                                      --no-capture-lineage: do not observe screen captures, capture / OCR tools and the
+                                      clipboard history (docs/lineage.md).
                                       Retention runs at start and daily: events older than --retain-days (default 30) and,
                                       beyond --max-size-mb (default 1024), the oldest events are deleted (0 = no limit).
           wintrail status             recordings, size, paused or not
@@ -143,6 +145,7 @@ public static class Program
             ValuesForMinutes = (int)Whole(a, "--values-for", 0, max: Wintrail.Collector.Pipeline.ValuePermission.MaxMinutes),
             AllowedDomains = a.List("--allow-domain"),
             BrowserDialogs = a.Flag("--browser-dialogs"),
+            CaptureLineage = !a.Flag("--no-capture-lineage"),
         };
         void Log(string m) => Console.Error.WriteLine($"[wintrail] {m}");
         using var recorder = Recorder.TryOpen(store, config, Log);
@@ -368,7 +371,7 @@ public static class Program
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii", "--stop", "--copy", "--capture-foreground", "--items", "--browser-dialogs", "--dev", "--json"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii", "--stop", "--copy", "--capture-foreground", "--items", "--browser-dialogs", "--dev", "--json", "--no-capture-lineage"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }

@@ -30,6 +30,9 @@ public sealed record RecorderConfig
     public IReadOnlyList<string> AllowedDomains { get; init; } = [];
     /// <summary>Observe JS dialogs in allowed pages through the extension's main-world wrapper (<c>--browser-dialogs</c>).</summary>
     public bool BrowserDialogs { get; init; }
+    /// <summary>Observe screen captures, capture / OCR tools and the clipboard history for lineage (docs/lineage.md).
+    /// On by default; <c>--no-capture-lineage</c> turns it off.</summary>
+    public bool CaptureLineage { get; init; } = true;
     /// <summary>The time-boxed value permission (the tray's "record input values for n minutes"). Null = the data
     /// directory's own (<see cref="RecordingStore.Values"/>, <c>values.json</c>, which <c>wintrail values</c> reaches):
     /// the desktop, Excel and browser sources and the privacy filter all use it.</summary>
@@ -103,6 +106,7 @@ public sealed class Recorder : IDisposable
                 Folders = privacy.AllowedFolders,
                 Hash = privacyFilter.Hash,
                 AiHashKey = privacy.HashKey is { } aiKey ? AiHash.DeriveKey(aiKey) : null,
+                ObserveCaptures = config.CaptureLineage,
                 IsPaused = store.IsPaused,
                 Log = log,
             });
