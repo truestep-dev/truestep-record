@@ -1,0 +1,294 @@
+using System.Threading.Channels;
+using Windows.Win32;
+using Windows.Win32.UI.Accessibility;
+using Wintrail.Collector.Pipeline;
+
+namespace Wintrail.Collector.Sources.Desktop.Os;
+
+/// <summary>
+/// WinEvents (SetWinEventHook, out of context, own process skipped): foreground, window show / hide / destroy, title
+/// changes, dialogs, focus, value and name changes, IME. The hook callback (message-loop thread) captures cheap Win32
+/// facts and enqueues; a separate enrichment thread fills in the element with UI Automation (worker with timeouts,
+/// MSAA fallback), the dialog's buttons and texts (direct children only) and the IME state, then writes raw events.
+/// UIA is skipped for applications the user did not allow, and while the target's responsiveness ping is slow.
+/// </summary>
+public sealed class WinEventSource(DesktopContext context) : ISource
+{
+    private readonly DesktopOptions _opt = context.Options;
+    public string Name => SourceNames.WinEvent;
+    public SourceHealth Health { get; } = new();
+
+    private readonly record struct Fact(string Verb, nint Hwnd, int IdObject, int IdChild, nint Root, string ClassName,
+        string RootClass, string Title, int Pid, DateTimeOffset T);
+
+    private readonly Channel<Fact> _facts = Channel.CreateBounded<Fact>(new BoundedChannelOptions(20_000)
+        { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
+    private readonly Dictionary<nint, (string cls, string title, int pid)> _known = []; // hook thread only
+    private WINEVENTPROC? _proc;
+    private long _raw, _dropped, _filtered, _leftToUia, _backlogShed;
+    private readonly int _ownPid = Environment.ProcessId;
+    private int _consolePid;
+
+    public async Task RunAsync(ChannelWriter<RawEvent> output, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows()) { Health.State = HealthState.Unavailable; Health.Detail = "Windows only"; return; }
+        var cw = Win.ConsoleWindow();
+        _consolePid = cw != 0 ? Win.Pid(cw) : 0;
+        using var worker = new UiaWorker("enrich", _opt.UiaTimeout);
+        var enrich = new Thread(() => Enrich(output, worker, ct)) { IsBackground = true, Name = "wintrail-winevent-enrich" };
+        enrich.Start();
+        var loop = new MessageLoop("winevent");
+        var run = loop.RunAsync(_ =>
+        {
+            _proc = Callback;
+            var hooks = new List<UnhookWinEventSafeHandle>();
+            foreach (var e in WinEventMap.Hooked)
+            {
+                var h = PInvoke.SetWinEventHook(e, e, null, _proc, 0, 0, 0x0000 /*OUTOFCONTEXT*/ | 0x0002 /*SKIPOWNPROCESS*/);
+                if (h.IsInvalid) { Health.RecordError($"SetWinEventHook(0x{e:X4}) failed"); h.Dispose(); }
+                else hooks.Add(h);
+            }
+            if (hooks.Count == 0) throw new InvalidOperationException("no WinEvent hook could be installed");
+            return () => { foreach (var h in hooks) h.Dispose(); };
+        }, null, ct);
+        try { await run.ConfigureAwait(false); }
+        finally
+        {
+            _facts.Writer.TryComplete();
+            enrich.Join(TimeSpan.FromSeconds(5));
+            Health.Detail = Stats(worker);
+        }
+    }
+
+    private string Stats(UiaWorker w) =>
+        $"raw={Interlocked.Read(ref _raw)} filtered={Interlocked.Read(ref _filtered)} dropped={Interlocked.Read(ref _dropped)} " +
+        $"leftToUiaEvents={Interlocked.Read(ref _leftToUia)} backlogShed={Interlocked.Read(ref _backlogShed)} " +
+        $"skippedSlow={context.Ping.Skipped} uia{{{w.Stats()}}}";
+
+    // ------------------------------------------------------------------ hook callback (message-loop thread): enqueue only
+
+    private void Callback(HWINEVENTHOOK hook, uint ev, Windows.Win32.Foundation.HWND hwndH, int idObject, int idChild, uint thread, uint msTime)
+    {
+        try
+        {
+            Interlocked.Increment(ref _raw);
+            nint hwnd = hwndH;
+            if (hwnd == 0 && ev != WinEventMap.EVENT_SYSTEM_FOREGROUND) { Interlocked.Increment(ref _filtered); return; }
+            long age = unchecked((int)(Win.TickCount() - msTime));
+            var t = context.Clock().AddMilliseconds(-Math.Max(0, age));
+            bool top = Win.IsTopLevel(hwnd);
+            nint root = top ? hwnd : Win.Root(hwnd);
+            var verb = WinEventMap.Verb(ev, idObject, idChild, top, _known.ContainsKey(hwnd), root != 0 && root == Win.Foreground());
+            if (verb == null) { Interlocked.Increment(ref _filtered); return; }
+
+            string cls, rootCls, title;
+            int pid;
+            if (verb is "window_hide" or "window_destroy")
+            {
+                (cls, title, pid) = _known[hwnd];
+                rootCls = cls;
+                if (verb == "window_destroy") _known.Remove(hwnd);
+            }
+            else
+            {
+                cls = Win.ClassName(hwnd);
+                rootCls = root == hwnd ? cls : Win.ClassName(root);
+                title = Win.Text(root != 0 ? root : hwnd);
+                pid = Win.Pid(hwnd);
+                if (pid == _ownPid || (pid == _consolePid && _consolePid != 0)) { Interlocked.Increment(ref _filtered); return; }
+                if (verb is "window_show" or "foreground" or "title_change" or "dialog_open" && root != 0)
+                {
+                    if (WinEventMap.IgnoredWindowClasses.Contains(rootCls)) { Interlocked.Increment(ref _filtered); return; }
+                    if (_known.Count > 20_000) _known.Clear();
+                    _known[root] = (rootCls, title, pid);
+                }
+            }
+            if (!_facts.Writer.TryWrite(new Fact(verb, hwnd, idObject, idChild, root, cls, rootCls, title, pid, t)))
+                Interlocked.Increment(ref _dropped);
+        }
+        catch (Exception ex) { Health.RecordError("callback: " + ex.GetType().Name); }
+    }
+
+    // ------------------------------------------------------------------ enrichment thread
+
+    private readonly Dictionary<string, RawValue> _lastValue = [];
+    private readonly Dictionary<nint, long> _dialogSummarized = [];
+
+    private void Enrich(ChannelWriter<RawEvent> output, UiaWorker worker, CancellationToken ct)
+    {
+        var reader = _facts.Reader;
+        long lastStats = Environment.TickCount64;
+        while (true)
+        {
+            try
+            {
+                if (!reader.WaitToReadAsync(CancellationToken.None).AsTask().GetAwaiter().GetResult()) break;
+            }
+            catch (ChannelClosedException) { break; }
+            while (reader.TryRead(out var f))
+            {
+                try
+                {
+                    foreach (var e in Process(f, worker)) output.TryWrite(e);
+                    Health.LastEventAt = f.T;
+                }
+                catch (Exception ex) { Health.RecordError($"{f.Verb}: {ex.GetType().Name}: {ex.Message}"); }
+                if (Environment.TickCount64 - lastStats > 10_000) { lastStats = Environment.TickCount64; Health.Detail = Stats(worker); }
+            }
+            if (worker.InitError != null && Health.State == HealthState.Healthy) Health.RecordError(worker.InitError);
+        }
+        _ = ct;
+    }
+
+    private IEnumerable<RawEvent> Process(Fact f, UiaWorker worker)
+    {
+        var exe = Processes.Exe(f.Pid);
+        if (!context.Allowed(exe)) yield break; // never look into applications the user did not allow
+        var app = Processes.App(f.Pid, f.Root != 0 ? f.Root : f.Hwnd);
+        switch (f.Verb)
+        {
+            case "foreground" or "window_show" or "window_hide" or "window_destroy" or "title_change" or "dialog_open" or "dialog_close":
+                foreach (var e in Window(f, app, exe!, worker)) yield return e;
+                break;
+            case "focus" or "value_change" or "name_change":
+                if (ElementEvent(f, app, exe!, worker) is { } el) yield return el;
+                break;
+            case "ime_show" or "ime_hide" or "ime_change":
+                yield return Ime(f, app);
+                break;
+        }
+    }
+
+    private IEnumerable<RawEvent> Window(Fact f, RawApp? app, string exe, UiaWorker worker)
+    {
+        nint w = f.Root != 0 ? f.Root : f.Hwnd;
+        var verb = f.Verb;
+        bool dialog = verb is "dialog_open" or "dialog_close" || context.Refs.IsDialog(w)
+                      || (verb == "window_show" && WinEventMap.IsDialogClass(f.RootClass));
+        nint owner = Win.Owner(w);
+        nint ownerRoot = owner != 0 ? Win.Root(owner) : 0;
+        var fact = new WindowFact(w, f.RootClass, f.Title, app, ownerRoot, ownerRoot != 0 && Win.IsWindow(ownerRoot) ? !Win.IsEnabled(ownerRoot) : null);
+
+        if (dialog && verb is "window_show" or "dialog_open")
+        {
+            List<DialogChild>? children = null;
+            string? partial = null;
+            var also = new List<string>();
+            long now = Environment.TickCount64;
+            bool recent = _dialogSummarized.TryGetValue(w, out var at) && now - at < 1000;
+            if (!recent)
+            {
+                if (context.Ping.IsSlow(f.Pid, context.Clock())) partial = "target_slow";
+                else if (worker.TryRun(c => Uia.DialogChildren(c, w), out children, out var err)) { also.Add(SourceNames.Uia); if (_dialogSummarized.Count > 1000) _dialogSummarized.Clear(); _dialogSummarized[w] = now; }
+                else partial = err;
+            }
+            var ownerApp = ownerRoot != 0 ? Processes.App(Win.Pid(ownerRoot), ownerRoot) : null;
+            var e = DesktopEvents.Window(SourceNames.WinEvent, f.T, "dialog_open", fact, context.Refs, children, ownerApp);
+            context.Refs.DialogOpened(e.Subject.Ref!);
+            // a report without children (repeat within 1 s) must not make the fused event partial or empty
+            yield return e with { AlsoFrom = also, PartialReason = partial, Payload = recent ? null : e.Payload };
+            yield break;
+        }
+        if (dialog && verb == "dialog_close")
+        {
+            var e = DesktopEvents.Window(SourceNames.WinEvent, f.T, "dialog_close", fact, context.Refs);
+            if (context.Refs.DialogClosed(e.Subject.Ref!)) yield return e;
+            yield break;
+        }
+
+        var ev = DesktopEvents.Window(SourceNames.WinEvent, f.T, verb, fact, context.Refs);
+        yield return ev;
+        if (dialog && verb is "window_hide" or "window_destroy" && context.Refs.DialogClosed(ev.Subject.Ref!))
+            yield return DesktopEvents.Window(SourceNames.WinEvent, f.T, "dialog_close", fact, context.Refs);
+        if (verb is "foreground" or "window_show" && app?.Tech is { } tech && _opt.UiaEventTechs.Contains(tech))
+            context.Subscribe?.Invoke(w, f.Pid, tech, exe);
+        if (verb == "window_destroy")
+        {
+            context.Unsubscribe?.Invoke(w);
+            context.Refs.Forget(w);
+            _dialogSummarized.Remove(w);
+        }
+    }
+
+    private RawEvent? ElementEvent(Fact f, RawApp? app, string exe, UiaWorker worker)
+    {
+        nint root = f.Root;
+        var tech = AppTechMap.Classify(f.RootClass);
+        if (context.IsUiaSubscribed(root) && tech is "Wpf" or "Uwp")
+        {
+            // WPF / XAML: these WinEvents come through the UIA→MSAA bridge and cannot be resolved to an element; the UIA
+            // subscription reports the same change with the element
+            Interlocked.Increment(ref _leftToUia);
+            return null;
+        }
+        if (f.Verb == "name_change" && tech == "Chromium" && !_opt.ChromiumNameChanges) { Interlocked.Increment(ref _filtered); return null; }
+
+        string? partial = null;
+        Resolved? res = null;
+        bool backlog = _facts.Reader.CanCount && _facts.Reader.Count > 500;
+        if (f.Verb == "name_change" && backlog) { partial = "backlog"; Interlocked.Increment(ref _backlogShed); }
+        else if (context.Ping.IsSlow(f.Pid, context.Clock())) partial = "target_slow";
+        else
+        {
+            var req = new Resolve.Request(f.Hwnd, f.IdObject, f.IdChild, f.Pid, f.Verb == "focus", f.Verb == "value_change" && _opt.ReadValues, root);
+            if (!worker.TryRun(c => Resolve.FromEvent(c, req, context), out res, out var err)) partial = err;
+            else if (res == null) partial = "no_element";
+        }
+
+        var topRef = root != 0 ? context.Refs.TopLevel(root) : null;
+        RawSubject subject;
+        if (res != null)
+        {
+            var info = res.Info;
+            if (res.Value != null && info.ControlTypeId is UiaIds.EditType or UiaIds.DocumentType && info.Name == res.Value)
+                info.Name = null; // some edits expose their content as the name
+            subject = DesktopEvents.ElementSubject(info, context.Refs, topRef, exe, f.RootClass, f.Title);
+        }
+        else subject = new RawSubject("Element") { TopLevelRef = topRef, ClassName = f.ClassName.Length > 0 ? f.ClassName : null };
+
+        var also = new List<string>();
+        if (res?.Info.FromUia == true) also.Add(SourceNames.Uia);
+        if (res?.Info.FromMsaa == true) also.Add(SourceNames.Msaa);
+        var e = new RawEvent(SourceNames.WinEvent, f.T, f.Verb, subject)
+        {
+            App = app == null ? null : app with { Tech = AppTechMap.Classify(f.RootClass, res?.Info.FrameworkId) },
+            AlsoFrom = also,
+            PartialReason = partial,
+            Payload = DesktopEvents.ElementPayload(f.Verb switch { "value_change" => "Value", "name_change" => "Name", _ => null }, res?.Info.FrameworkId),
+        };
+        switch (f.Verb)
+        {
+            case "focus" when res != null:
+                context.Refs.Focus = new FocusFact(f.Pid, subject, e.App);
+                break;
+            case "value_change":
+                var after = res == null ? RawValue.NotReadValue : ValuePolicy.ToRaw(res.ValueSkip, res.Value);
+                RawValue? before = null;
+                if (after is not RawValue.NotRead && subject.Ref != null)
+                {
+                    before = _lastValue.GetValueOrDefault(subject.Ref);
+                    if (_lastValue.Count > 20_000) _lastValue.Clear();
+                    _lastValue[subject.Ref] = after;
+                }
+                e = e with { Before = before, After = after };
+                break;
+            case "name_change" when res?.Info.Name is { } n:
+                e = e with { After = new RawValue.Label(n) };
+                break;
+        }
+        return e;
+    }
+
+    private RawEvent Ime(Fact f, RawApp? app)
+    {
+        nint h = f.Hwnd != 0 ? f.Hwnd : f.Root;
+        var (hkl, open, conv) = Win.InputState(h);
+        var topRef = f.Root != 0 ? context.Refs.TopLevel(f.Root) : null;
+        return new RawEvent(SourceNames.WinEvent, f.T, f.Verb, new RawSubject("Ime") { TopLevelRef = topRef, ClassName = f.ClassName.Length > 0 ? f.ClassName : null })
+        {
+            App = app,
+            Payload = DesktopEvents.ImePayload(hkl, open ?? false, conv),
+            PartialReason = open == null ? "ime_query_failed" : null,
+        };
+    }
+}

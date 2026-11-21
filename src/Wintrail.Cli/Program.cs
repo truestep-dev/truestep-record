@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using Wintrail.Collector.Pipeline;
 using Wintrail.Collector.Recording;
-using Wintrail.Collector.Sources;
+using Wintrail.Collector.Sources.Desktop;
 using Wintrail.Collector.Sources.Excel;
 
 namespace Wintrail.Cli;
@@ -14,6 +14,7 @@ public static class Program
 
         Usage:
           wintrail record [--allow <exe,...>] [--allow-values <exe,...>] [--folder <dir>]... [--read-values] [--duration <s>]
+                          [--value-deny <exe,...>] [--uia-structure <exe,...>] [--no-clipboard-text] [--no-paths]
                                       start a recording (Windows). Nothing is recorded from an application unless allowed.
           wintrail status             recordings, size, paused or not
           wintrail pause | resume     pause/resume the running recording (events are discarded while paused)
@@ -78,11 +79,25 @@ public static class Program
         };
         var id = RecordingStore.NewRecordingId(DateTimeOffset.Now);
         void Log(string m) => Console.Error.WriteLine($"[wintrail] {m}");
+        var privacyFilter = new PrivacyFilter(privacy); // the keyed HMAC for clipboard text
+        var denyValues = new HashSet<string>(["OUTLOOK.EXE", .. a.List("--value-deny")], StringComparer.OrdinalIgnoreCase);
+        var desktop = new DesktopContext(new DesktopOptions
+        {
+            ReadValues = a.Flag("--read-values"),
+            ValueDenyApps = denyValues,
+            IsAppAllowed = privacy.AllowsApp,
+            UiaStructureApps = new(a.List("--uia-structure"), StringComparer.OrdinalIgnoreCase),
+            ClipboardText = !a.Flag("--no-clipboard-text"),
+            ElementPaths = !a.Flag("--no-paths"),
+            Folders = privacy.AllowedFolders,
+            Hash = privacyFilter.Hash,
+            Log = Log,
+        });
         var sources = new List<ISource>
         {
             new ExcelSource(new ExcelSourceOptions { ReadValues = a.Flag("--read-values"), Log = Log }),
         };
-        sources.AddRange(PendingSource.All());
+        sources.AddRange(DesktopSources.Create(desktop));
 
         store.SetPaused(false);
         using var writer = JsonlWriter.OpenFile(store.EventsFile(id));
@@ -95,6 +110,8 @@ public static class Program
             RecordingId = id,
             Privacy = privacy,
             IsPaused = store.IsPaused,
+            Elements = desktop.Refs,
+            ElementsFile = store.ElementsFile(id),
             Log = Log,
         }, writer);
         pipeline.RunAsync(cts.Token).GetAwaiter().GetResult();
@@ -200,7 +217,7 @@ public static class Program
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--no-clipboard-text", "--no-paths"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }

@@ -10,3 +10,4 @@ IMoniker
 IBindCtx
 ITypeInfo
 ITypeLib
+IAccessible

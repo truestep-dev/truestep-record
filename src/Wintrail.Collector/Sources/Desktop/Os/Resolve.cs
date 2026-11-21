@@ -1,0 +1,174 @@
+using System.Runtime.InteropServices;
+using Interop.UIAutomationClient;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Wintrail.Collector.Pipeline;
+
+namespace Wintrail.Collector.Sources.Desktop.Os;
+
+/// <summary>An element resolved on the UIA worker: plain data, its ref, the value (if read) and the reason it was not.</summary>
+internal sealed record Resolved(ElementInfo Info, string Ref, string? Value, string? ValueSkip);
+
+/// <summary>
+/// Resolving the element behind a WinEvent or a click, on a <see cref="UiaWorker"/> thread: UIA first (focused element,
+/// then ElementFromIAccessible, then ElementFromHandle), MSAA as the fallback (legacy Win32 / VB6 / Delphi, or a UIA
+/// element without a name). Element-scope cache requests only; values only through the <see cref="ValuePolicy"/>.
+/// </summary>
+internal static class Resolve
+{
+    public sealed record Request(nint Hwnd, int IdObject, int IdChild, int Pid, bool PreferFocused, bool ReadValue, nint TopLevel);
+
+    public static Resolved? FromEvent(UiaWorker.Ctx c, Request r, DesktopContext dc)
+    {
+        var exe = Processes.Exe(r.Pid);
+        if (r.PreferFocused)
+        {
+            try
+            {
+                var f = c.Auto.GetFocusedElementBuildCache(c.Cache);
+                if (f != null)
+                {
+                    var info = Uia.Extract(f);
+                    if (info.Pid == r.Pid) return Finish(c, f, info, r, dc, exe);
+                }
+            }
+            catch (Exception ex) when (ex is COMException or ArgumentException) { /* fall through */ }
+        }
+
+        var acc = AccessibleFromEvent(r.Hwnd, r.IdObject, r.IdChild, out var child);
+        if (acc != null)
+        {
+            try
+            {
+                var e = c.Auto.ElementFromIAccessibleBuildCache(acc, child is int ci ? ci : 0, c.Cache);
+                if (e != null)
+                {
+                    var info = Uia.Extract(e);
+                    if (info.Pid == 0) info.Pid = r.Pid;
+                    var res = Finish(c, e, info, r, dc, exe);
+                    if (string.IsNullOrEmpty(info.Name) || (r.ReadValue && res.Value == null && res.ValueSkip is null or "no-value"))
+                        return FillFromMsaa(res, acc, child, r, dc, exe);
+                    return res;
+                }
+            }
+            // E_INVALIDARG surfaces as ArgumentException (WPF name/value WinEvents through the UIA→MSAA bridge)
+            catch (Exception ex) when (ex is COMException or ArgumentException or InvalidCastException) { }
+            var m = new ElementInfo { Pid = r.Pid, NativeHwnd = r.Hwnd };
+            return FillFromMsaa(new Resolved(m, "", null, r.ReadValue ? null : "off"), acc, child, r, dc, exe);
+        }
+
+        if (r.Hwnd != 0)
+        {
+            try
+            {
+                var e = c.Auto.ElementFromHandleBuildCache(r.Hwnd, c.Cache);
+                if (e != null) return Finish(c, e, Uia.Extract(e), r, dc, exe);
+            }
+            catch (Exception ex) when (ex is COMException or ArgumentException) { }
+        }
+        return null;
+    }
+
+    /// <summary>The element under the mouse (clicks). Never reads values.</summary>
+    public static Resolved? FromPoint(UiaWorker.Ctx c, int x, int y, nint topLevel, DesktopContext dc)
+    {
+        var e = c.Auto.ElementFromPointBuildCache(new tagPOINT { x = x, y = y }, c.Cache);
+        if (e == null) return null;
+        var info = Uia.Extract(e);
+        var r = new Request(0, 0, 0, info.Pid, false, false, topLevel);
+        return Finish(c, e, info, r, dc, Processes.Exe(info.Pid));
+    }
+
+    private static Resolved Finish(UiaWorker.Ctx c, IUIAutomationElement e, ElementInfo info, Request r, DesktopContext dc, string? exe)
+    {
+        string? value = null, skip = null;
+        if (r.ReadValue) (value, skip) = Uia.ReadValue(e, info, dc.Values, exe);
+        var elementRef = dc.Refs.Element(info);
+        if (dc.Options.ElementPaths && r.TopLevel != 0 && !dc.Refs.HasPath(elementRef))
+        {
+            try
+            {
+                if (Uia.Path(c, e, r.TopLevel) is { } path)
+                {
+                    dc.Refs.Element(info, Describe(info, exe, r.TopLevel));
+                    dc.Refs.SetPath(elementRef, path);
+                }
+            }
+            catch (Exception ex) when (ex is COMException or ArgumentException) { }
+        }
+        return new Resolved(info, elementRef, value, skip);
+    }
+
+    internal static ElementDescription? Describe(ElementInfo info, string? exe, nint topLevel) => exe == null ? null
+        : new ElementDescription(info.AutomationId, info.Name, info.ControlTypeId != 0 ? UiaIds.ControlTypeName(info.ControlTypeId) : null,
+            info.ClassName, info.FrameworkId, null, exe, Win.ClassName(topLevel), Win.Text(topLevel));
+
+    private static Resolved FillFromMsaa(Resolved res, IAccessible acc, object? child, Request r, DesktopContext dc, string? exe)
+    {
+        var info = res.Info;
+        var v = child ?? 0;
+        bool used = false;
+        try
+        {
+            var n = acc.get_accName(v);
+            if (!string.IsNullOrEmpty(n) && string.IsNullOrEmpty(info.Name)) { info.Name = n; used = true; }
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException) { }
+        try
+        {
+            if (acc.get_accRole(v) is int role)
+            {
+                info.MsaaRole = RoleText((uint)role);
+                if (role == 0x2E && info.ControlTypeId == 0) info.ControlTypeId = UiaIds.ComboBoxType; // ROLE_SYSTEM_COMBOBOX
+                if (role == 0x2A && info.ControlTypeId == 0) info.ControlTypeId = UiaIds.EditType;     // ROLE_SYSTEM_TEXT
+                if (role == 0x2B && info.ControlTypeId == 0) info.ControlTypeId = UiaIds.ButtonType;   // ROLE_SYSTEM_PUSHBUTTON
+                used = true;
+            }
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException) { }
+        try
+        {
+            if (acc.get_accState(v) is int st && (st & 0x20000000) != 0) info.IsPassword = true; // STATE_SYSTEM_PROTECTED
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException) { }
+        string? value = res.Value, skip = res.ValueSkip;
+        if (value == null && r.ReadValue)
+        {
+            // accValue has the same side-effect risk as ValuePattern: same policy
+            skip = dc.Values.DenyReason(info, exe);
+            if (skip == null)
+            {
+                try { value = acc.get_accValue(v); }
+                catch (Exception ex) when (ex is COMException or ArgumentException) { skip = "read-error"; }
+                used |= value != null;
+            }
+        }
+        info.FromMsaa = used;
+        if (used) dc.MsaaUsed();
+        // the ref may change now that MSAA filled in the identity of a legacy element
+        var elementRef = info.RuntimeId != null && res.Ref.Length > 0 ? res.Ref : dc.Refs.Element(info);
+        return new Resolved(info, elementRef, value, skip);
+    }
+
+    private static IAccessible? AccessibleFromEvent(nint hwnd, int idObject, int idChild, out object? child)
+    {
+        child = null;
+        if (hwnd == 0) return null;
+        try
+        {
+            var hr = PInvoke.AccessibleObjectFromEvent((HWND)hwnd, unchecked((uint)idObject), unchecked((uint)idChild), out var acc, out var c);
+            if (hr.Failed || acc == null) return null;
+            child = c;
+            // same COM interface (IID 618736E0-…) as the UIA interop's IAccessible: the cast is a QueryInterface
+            return (object)acc as IAccessible;
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidCastException) { return null; }
+    }
+
+    private static string RoleText(uint role)
+    {
+        Span<char> b = stackalloc char[128];
+        uint n = PInvoke.GetRoleText(role, b);
+        return n > 0 ? new string(b[..(int)n]) : role.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+}

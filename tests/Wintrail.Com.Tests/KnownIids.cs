@@ -21,6 +21,8 @@ public static class KnownIids
         ["IBindCtx"] = new("0000000E-0000-0000-C000-000000000046"),
         ["ITypeInfo"] = new("00020401-0000-0000-C000-000000000046"),
         ["ITypeLib"] = new("00020402-0000-0000-C000-000000000046"),
+        // MSAA fallback of the desktop sources (AccessibleObjectFromEvent); the UIA interop's IAccessible has the same IID
+        ["IAccessible"] = new("618736E0-3C3D-11CF-810C-00AA00389B71"),
         ["Excel.AppEvents"] = new("00024413-0000-0000-C000-000000000046"),
         ["Excel.Application"] = new("00024500-0000-0000-C000-000000000046"),
     };

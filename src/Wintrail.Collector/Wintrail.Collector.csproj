@@ -21,6 +21,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <!-- UI Automation (UIA3 COM). RCWs are left to the GC; explicit release APIs stay banned (BannedSymbols.txt). -->
+    <PackageReference Include="Interop.UIAutomationClient" />
     <AdditionalFiles Include="../../BannedSymbols.txt" />
     <InternalsVisibleTo Include="Wintrail.Collector.Tests" />
     <InternalsVisibleTo Include="Wintrail.Com.Tests" />
