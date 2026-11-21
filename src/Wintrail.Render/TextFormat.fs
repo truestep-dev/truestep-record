@@ -1,0 +1,261 @@
+/// The event timeline as text: one fact per line, short refs, +/-/~ markers, time relative to the first event.
+///
+///   events #1..#33  (33 events, 1 coalesced)
+///   +0.000 #1  rec       Started  "user started a 5-day diagnosis period"
+///   +15.620 #16 dialog+  d1 "Confirm" [Yes, No] "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#15
+///
+/// See docs/text-format.md. The output is fixed by golden tests.
+module Wintrail.Render.TextFormat
+
+open System
+open System.Text
+open Wintrail.Schema
+
+type Options =
+    {
+        /// Approximate token budget for the whole output (None = unlimited). Omitted events are always counted.
+        budget: int option
+        /// Optional label of the starting point, e.g. a mark: since m1 "invoice 1 done".
+        since: string option
+    }
+
+let defaults = { budget = None; since = None }
+
+let private value (v: ValueRepr) =
+    match v with
+    | ValueRepr.Text t -> Text.quote t
+    | ValueRepr.Masked(ty, len, hash) ->
+        let h =
+            match hash with
+            | Some h when h.StartsWith "hmac:" -> " h:" + h.Substring(5, min 4 (h.Length - 5))
+            | _ -> ""
+        $"<{ty} len={len}{h}>"
+    | ValueRepr.Empty -> "<empty>"
+    | ValueRepr.NotRead -> "<not read>"
+
+/// Short marker for a verb (and its payload): "+"/"-" = appeared/disappeared, "~" = changed.
+let marker (e: Event) =
+    match e.verb, e.payload with
+    | "foreground", _ -> "fg"
+    | "window_show", _ -> "win+"
+    | ("window_hide" | "window_destroy"), _ -> "win-"
+    | "title_change", _ -> "title~"
+    | "dialog_open", _ -> "dialog+"
+    | "dialog_close", _ -> "dialog-"
+    | "focus", _ -> "focus"
+    | ("value_change" | "name_change" | "state_change"), _ -> "~"
+    | "input", Some(Payload.Input(k, _)) ->
+        match k with
+        | InputKind.Click -> "click"
+        | InputKind.DoubleClick -> "dblclick"
+        | InputKind.RightClick -> "rclick"
+        | InputKind.Key -> "key"
+        | InputKind.Shortcut -> "keys"
+        | InputKind.Paste -> "paste"
+        | InputKind.Copy -> "copy"
+        | InputKind.Cut -> "cut"
+    | "clipboard_update", _ -> "clip"
+    | "file_created", _ -> "file+"
+    | "file_changed", _ -> "file~"
+    | "file_deleted", _ -> "file-"
+    | "file_renamed", _ -> "file>"
+    | "sheet_change", _ -> "cell~"
+    | "sheet_activate", _ -> "sheet"
+    | "workbook_open", _ -> "book+"
+    | "new_workbook", _ -> "book+"
+    | "workbook_before_close", _ -> "book-"
+    | "workbook_activate", _ -> "book"
+    | "workbook_before_save", _ -> "save"
+    | "workbook_after_save", _ -> "saved"
+    | "session_change", _ -> "session"
+    | ("ime_show" | "ime_hide" | "ime_change"), _ -> "ime"
+    | "app_responsiveness", _ -> "ping"
+    | "mark", _ -> "mark"
+    | "recording_state", _ -> "rec"
+    | "source_health", _ -> "health"
+    | v, _ -> v
+
+let private subject (e: Event) =
+    let s = e.subject
+    match e.payload with
+    | Some(Payload.Excel _ | Payload.SourceHealth _) -> "" // the payload names the book/sheet/range or the source
+    | _ ->
+    [ s.ref
+      (match s.kind with
+       | SubjectKind.Element -> s.controlType
+       | _ -> None)
+      Text.quoteOpt s.name
+      s.automationId |> Option.map (fun a -> "#" + a) ]
+    |> List.choose id
+    |> String.concat " "
+
+let private details (e: Event) =
+    match e.payload with
+    | Some(Payload.Dialog(buttons, texts, modal, _)) ->
+        [ yield "[" + String.Join(", ", buttons) + "]"
+          for t in List.truncate 2 texts do
+              yield Text.quote t
+          if modal = Some true then yield "[modal]" ]
+    | Some(Payload.Input(_, Some keys)) -> [ keys ]
+    | Some(Payload.Clipboard(formats, len, hash, owner)) ->
+        [ yield String.Join("+", formats |> List.truncate 2)
+          match len with
+          | Some l -> yield value (ValueRepr.Masked("text", l, hash))
+          | None -> ()
+          match owner with
+          | Some o -> yield "from " + o
+          | None -> () ]
+    | Some(Payload.File(oldPath, size)) ->
+        [ match oldPath with
+          | Some o -> yield "from " + o
+          | None -> ()
+          match size with
+          | Some b -> yield "(" + Text.size b + ")"
+          | None -> () ]
+    | Some(Payload.Excel(book, sheet, address, cells, _, _, hasFormula, saveAsUI, success)) ->
+        [ match sheet, address with
+          | Some sh, Some a -> yield Text.quote sh + "!" + a
+          | Some sh, None -> yield Text.quote sh
+          | None, Some a -> yield a
+          | None, None -> ()
+          match book with
+          | Some b when address.IsNone && sheet.IsNone && e.subject.path.IsNone -> yield Text.quote b
+          | _ -> ()
+          match cells with
+          | Some c when c > 1L -> yield $"{c} cells"
+          | _ -> ()
+          if hasFormula = Some true then yield "=formula"
+          if saveAsUI = Some true then yield "[save as]"
+          match success with
+          | Some false -> yield "FAILED"
+          | _ -> () ]
+    | Some(Payload.Session(change, _)) -> [ sprintf "%A" change ]
+    | Some(Payload.Ime(layout, isOpen, _)) -> [ layout; (if isOpen then "on" else "off") ]
+    | Some(Payload.Responsiveness(state, ms)) -> [ sprintf "%A" state; $"{ms}ms" ]
+    | Some(Payload.Process(Some code)) -> [ $"exit={code}" ]
+    | Some(Payload.Mark label) -> [ Text.quote label ]
+    | Some(Payload.Recording(state, reason)) -> [ yield sprintf "%A" state; yield! Option.toList (Text.quoteOpt reason) ]
+    | Some(Payload.SourceHealth(src, state, dropped, errors, detail)) ->
+        [ yield sprintf "%A %A" src state
+          if dropped > 0L then yield $"dropped={dropped}"
+          if errors > 0L then yield $"errors={errors}"
+          yield! Option.toList (Text.quoteOpt detail) ]
+    | Some(Payload.Window _)
+    | Some(Payload.Element _)
+    | Some(Payload.Input(_, None))
+    | Some(Payload.Process None)
+    | None -> []
+
+let private change (e: Event) =
+    match e.before, e.after with
+    | Some b, Some a -> [ value b + " → " + value a ]
+    | None, Some a -> [ "→ " + value a ]
+    | Some b, None -> [ value b + " →" ]
+    | None, None -> []
+
+let private path (e: Event) =
+    match e.subject.path, e.subject.url with
+    | Some p, _ -> [ p ]
+    | None, Some u -> [ u ]
+    | None, None -> []
+
+/// One line (without the time column).
+let body (e: Event) =
+    let parts =
+        [ yield subject e
+          yield! path e
+          yield! details e
+          yield! change e
+          match e.app with
+          | Some a when e.subject.kind <> SubjectKind.Recording -> yield "(" + a.exe + ")"
+          | _ -> ()
+          match e.count with
+          | Some n -> yield $"x{n}"
+          | None -> ()
+          match e.partialReason, e.partial with
+          | Some r, _ -> yield $"[partial: {r}]"
+          | None, Some true -> yield "[partial]"
+          | _ -> ()
+          match e.causedBy with
+          | Some c -> yield $" causedBy=#{c}"
+          | None -> () ]
+        |> List.filter (fun s -> s <> "")
+    String.Join(" ", parts)
+
+/// One line. `width` pads "+time #seq" so that markers line up within one rendering.
+let lineWith (width: int) (t0: DateTimeOffset) (e: Event) =
+    let m = marker e
+    let head = $"{Text.offset t0 e.t} #{e.seq}"
+    $"{head.PadRight width} {m.PadRight 7} {body e}".TrimEnd()
+
+let line t0 e = lineWith 0 t0 e
+
+/// Renders a slice of the timeline. Empty input renders as "NOTHING OBSERVED".
+let render (opts: Options) (events: Event list) =
+    let since =
+        match opts.since with
+        | Some s -> " since " + s
+        | None -> ""
+    match events with
+    | [] -> $"events{since}: NOTHING OBSERVED"
+    | first :: _ ->
+        let last = List.last events
+        let coalesced = events |> List.sumBy (fun e -> (defaultArg e.count 1) - 1)
+        let header =
+            $"events{since}  (#{first.seq}..#{last.seq}, {events.Length} events, {coalesced} coalesced)  t0={first.t:``yyyy-MM-ddTHH:mm:ss.fffzzz``}"
+        let budget = defaultArg opts.budget Int32.MaxValue
+        let width = events |> List.map (fun e -> (Text.offset first.t e.t).Length + 2 + string(e.seq).Length) |> List.max
+        let lines = events |> List.map (lineWith width first.t) |> List.toArray
+        let footer shown =
+            let omitted = lines.Length - shown
+            if omitted = 0 then ""
+            else $"\n… {omitted} more events omitted (from #{events.[shown].seq}; raise budget or narrow kinds)"
+        // greedy: keep adding lines while the text, including the "omitted" footer, fits the budget
+        let sb = StringBuilder(header)
+        let mutable shown = 0
+        let mutable stop = false
+        while not stop && shown < lines.Length do
+            let candidate = sb.ToString() + "\n" + lines.[shown] + footer (shown + 1)
+            if Text.tokens candidate <= budget then
+                sb.Append('\n').Append(lines.[shown]) |> ignore
+                shown <- shown + 1
+            else
+                stop <- true
+        sb.Append(footer shown).ToString()
+
+/// Renders an observation snapshot.
+let renderSnapshot (s: Snapshot) =
+    let sb = StringBuilder()
+    let add (x: string) = sb.Append(x).Append('\n') |> ignore
+    add $"snapshot {s.session} at #{s.seq}"
+    match s.recording with
+    | Some r -> add $"recording: %A{r}"
+    | None -> ()
+    let focus label (f: FocusInfo option) =
+        match f with
+        | Some f ->
+            let app = f.app |> Option.map (fun a -> " (" + a.exe + ")") |> Option.defaultValue ""
+            let name = f.subject.name |> Option.map (fun n -> " " + Text.quote n) |> Option.defaultValue ""
+            let r = f.subject.ref |> Option.defaultValue (sprintf "%A" f.subject.kind)
+            add $"{label}: {r}{name}{app}  @#{f.seq}"
+        | None -> add $"{label}: (none)"
+    focus "foreground" s.foreground
+    focus "focus" s.focus
+    if s.dialogs.IsEmpty then
+        add "dialogs: none open"
+    else
+        for d in s.dialogs do
+            let caused = d.causedBy |> Option.map (fun c -> $"  causedBy=#{c}") |> Option.defaultValue ""
+            let owner = d.ownerExe |> Option.map (fun o -> " (" + o + ")") |> Option.defaultValue ""
+            let title = Text.quoteOpt d.title |> Option.defaultValue String.Empty
+            let buttons = String.Join(", ", d.buttons)
+            add $"dialog+ {d.ref} {title} [{buttons}]{owner}  opened #{d.openedSeq}{caused}"
+    for p in s.processes |> List.sortBy (fun p -> p.exe) do
+        let ping = p.lastPingMs |> Option.map (fun ms -> $" {ms}ms") |> Option.defaultValue ""
+        add $"process {p.exe} pid={p.pid} %A{p.responsiveness}{ping}"
+    sb.ToString().TrimEnd()
+
+/// Convenience for non-F# callers: renders JSONL lines.
+type TextFormatter =
+    static member RenderJsonl(lines: string seq, budget: int) =
+        render { defaults with budget = (if budget > 0 then Some budget else None) } (Json.parseJsonl lines)

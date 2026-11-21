@@ -1,0 +1,5 @@
+snapshot rec-20261201-090000-7f3a at #17
+recording: Started
+foreground: w7 "Order entry - SampleOrderApp" (SampleOrderApp.exe)  @#10
+focus: e12 (SampleOrderApp.exe)  @#11
+dialog+ d1 "Confirm" [Yes, No] (SampleOrderApp.exe)  opened #16  causedBy=#15
