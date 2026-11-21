@@ -28,7 +28,7 @@ as every other event — fused, filtered, numbered and linked by cause like the 
 
 ```text
 +2.100 #2   tab     t1 "受注一覧 - 受注管理" "https://orders.example.com/orders" (msedge.exe)
-+5.420 #3   click   e1 Hyperlink "詳細" (msedge.exe)
++5.420 #3   click   e1 Hyperlink "/Group/Table[@Name='受注']/Hyperlink" (msedge.exe)
 +6.030 #4   nav     t1 "受注 [number] - 受注管理" "https://orders.example.com/orders/:id" (msedge.exe)  causedBy=#3
 +9.500 #5   focus   e2 Edit "金額" #amount (msedge.exe)
 +12.800 #6  ~       e2 Edit "金額" #amount → <not read> (msedge.exe)
