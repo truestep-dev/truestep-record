@@ -480,9 +480,8 @@ public sealed class BrowserSourcePipeTests
             Assert.True(policy.Paused);
 
             await Framing.WriteAsync(host!, new JsonObject { ["type"] = "status", ["dropped"] = 3, ["hostDropped"] = 4 });
-            await Task.Delay(200);
+            await Wait.UntilAsync(() => source.Health.Detail?.Contains("3 in the browser, 4 in the host") == true);
         }
-        await Task.Delay(100);
         Assert.Equal(HealthState.Healthy, source.Health.State);
         Assert.Contains("1 rejected", source.Health.Detail);
         Assert.Contains("3 in the browser, 4 in the host", source.Health.Detail);
@@ -541,7 +540,7 @@ public sealed class BrowserSourcePipeTests
         Assert.Null(await Hello("abcdefghijklmnopabcdefghijklmnop"));
         Assert.Null(await Hello(null));
         Assert.Equal("policy", Framing.TypeOf((await Hello(HostInstall.DevExtensionId))!));
-        await Task.Delay(100);
+        await Wait.UntilAsync(() => source.Health.Detail?.Contains("2 hosts refused") == true);
         Assert.Contains("2 hosts refused", source.Health.Detail);
         await cts.CancelAsync();
         await run.WaitAsync(TimeSpan.FromSeconds(10));
@@ -569,7 +568,7 @@ public sealed class BrowserSourcePipeTests
             await Framing.WriteAsync(host!, new JsonObject { ["type"] = "hello", ["browser"] = "msedge.exe", ["pid"] = 1 });
             Assert.Null(await Framing.ReadAsync(host!).WaitAsync(TimeSpan.FromSeconds(10))); // refused: closed, no policy
         }
-        await Task.Delay(100);
+        await Wait.UntilAsync(() => source.Health.Detail?.Contains(" 1 hosts refused") == true);
         Assert.Contains(" 1 hosts refused", source.Health.Detail);
         Assert.False(await BrowserPipe.ProbeAsync("wintrail-test-nobody", TimeSpan.FromMilliseconds(200), cts.Token));
         await cts.CancelAsync();
