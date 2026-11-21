@@ -195,6 +195,17 @@ public class TrayDataTests
         Assert.True(new FileInfo(log.FilePath).Length < 200);
     }
 
+    [Fact]
+    public void LogMessagesLosePaths()
+    {
+        using var dir = new TempDir();
+        var log = new TrayLog(Path.Combine(dir.Path, "tray.log"));
+        log.Write(@"element table: Could not find a part of the path 'C:\Users\someone\AppData\Local\wintrail\x.json'.");
+        var text = File.ReadAllText(log.FilePath);
+        Assert.Contains("element table: Could not find a part of the path '[path]'.", text);
+        Assert.DoesNotContain("someone", text);
+    }
+
     private static string RepoRoot()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)

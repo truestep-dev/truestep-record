@@ -18,6 +18,8 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
     public string ControlFile => Path.Combine(Root, "control.json");
     public string KeyFile => Path.Combine(Root, "key.bin");
     public string DatabaseFile => StoreLayout.Database(Root);
+    /// <summary>The tray app's diagnostic log; <see cref="Purge"/> of everything deletes it and its rotations.</summary>
+    public string TrayLogFile => Path.Combine(Root, "tray.log");
 
     /// <summary>The one reader of recordings (store + legacy JSONL).</summary>
     public IRecordingReader Reader { get; } = new RecordingReader(root, keys);
@@ -128,8 +130,8 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
     }
 
     /// <summary>Deletes recordings (all, or one id). Purging everything also deletes the database, the data key, the
-    /// hash key (old hashes can no longer be linked to new recordings) and the pause flag — except a pause in effect,
-    /// which is kept (deleting data never resumes recording). Throws
+    /// hash key (old hashes can no longer be linked to new recordings), the pause flag and the tray log (<c>tray.log</c>,
+    /// <c>tray.log.1</c>) — except a pause in effect, which is kept (deleting data never resumes recording). Throws
     /// <see cref="IOException"/> / <see cref="UnauthorizedAccessException"/>, having deleted nothing, while a recorder
     /// holds the database open (Windows). Returns the number of recordings deleted.</summary>
     public int Purge(string? recordingId = null)
@@ -139,6 +141,8 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
         if (File.Exists(KeyFile)) File.Delete(KeyFile);
         if (IsPaused()) SetPaused(true, PausedUntil()); // rewritten: a damaged flag that reads as paused becomes a valid one
         else if (File.Exists(ControlFile)) File.Delete(ControlFile);
+        foreach (var log in Directory.Exists(Root) ? Directory.EnumerateFiles(Root, "tray.log*") : [])
+            if (Path.GetFileName(log) is var name && (name == "tray.log" || name.StartsWith("tray.log.", StringComparison.Ordinal))) File.Delete(log);
         return n;
     }
 }

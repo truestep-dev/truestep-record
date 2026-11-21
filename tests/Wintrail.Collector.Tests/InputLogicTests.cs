@@ -162,3 +162,70 @@ public class KeyNamesWindowsTests
         }
     }
 }
+
+/// <summary>B1 (review): modifiers tracked only from the hook stream got stuck after Win+L — the key-up happens on the
+/// secure desktop — and later typing became "Win+S, Win+E …" shortcuts, i.e. keystroke content.</summary>
+public class StuckModifierTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 11, 21, 9, 0, 0, TimeSpan.Zero);
+
+    private static List<KeyFact> TypeSecret(KeyClassifier k, DateTimeOffset at, Func<int, bool>? isDownNow) =>
+        "SECRET".Select((c, i) => { var f = k.OnKey(c, true, at.AddMilliseconds(i * 80), isDownNow); k.OnKey(c, false, at.AddMilliseconds(i * 80 + 40), isDownNow); return f; }).ToList();
+
+    [Fact]
+    public void WinLThenTypingIsAContentFreeBurstWhenTheSystemSaysWinIsUp()
+    {
+        var k = new KeyClassifier();
+        Assert.Equal(KeyKind.None, k.OnKey(KeyClassifier.VK_LWIN, true, T0, _ => true).Kind);
+        Assert.Equal("Win+L", k.OnKey('L', true, T0.AddMilliseconds(100), _ => true).Keys);
+        // the session locks: L-up and LWin-up happen on the secure desktop and never reach the hook
+        var facts = TypeSecret(k, T0.AddSeconds(20), _ => false);   // GetAsyncKeyState: LWin is up
+        Assert.All(facts, f => Assert.Equal((KeyKind.Typing, (string?)null), (f.Kind, f.Keys)));
+        Assert.Equal(Modifiers.None, k.Held);
+    }
+
+    [Fact]
+    public void ResetOnUnlockReleasesModifiersEvenWithoutTheSystemState()
+    {
+        var k = new KeyClassifier();
+        k.OnKey(KeyClassifier.VK_LWIN, true, T0, null);
+        k.OnKey('L', true, T0.AddMilliseconds(100), null);
+        k.Reset();                                                   // session_unlock / EVENT_SYSTEM_DESKTOPSWITCH
+        Assert.All(TypeSecret(k, T0.AddSeconds(20), null), f => Assert.Equal(KeyKind.Typing, f.Kind));
+    }
+
+    [Fact]
+    public void RealAndFastSyntheticShortcutsStayShortcuts()
+    {
+        var k = new KeyClassifier();
+        // a held Ctrl the system reports as down
+        k.OnKey(KeyClassifier.VK_LCONTROL, true, T0, _ => true);
+        Assert.Equal("Ctrl+S", k.OnKey('S', true, T0.AddSeconds(3), _ => true).Keys);
+        k.OnKey('S', false, T0.AddSeconds(3.1), _ => true);
+        k.OnKey(KeyClassifier.VK_LCONTROL, false, T0.AddSeconds(3.2), _ => true);
+        // SendKeys "^s": Ctrl already released by the time the consumer classifies S (15 ms later): still a shortcut
+        k.OnKey(KeyClassifier.VK_LCONTROL, true, T0.AddSeconds(5), _ => false);
+        Assert.Equal("Ctrl+S", k.OnKey('S', true, T0.AddSeconds(5).AddMilliseconds(2), _ => false).Keys);
+    }
+
+    [Theory]
+    [InlineData(0x60, true)]   // Alt+NumPad0 (Alt+0169 = ©)
+    [InlineData(0x69, true)]   // Alt+NumPad9
+    [InlineData(0x2D, false)]  // NumLock off: NumPad0 = Insert without the extended flag
+    [InlineData(0x23, false)]  // NumPad1 = End
+    public void AltCodesAreTyping(int vk, bool extended)
+    {
+        Assert.Equal(KeyKind.Typing, KeyClassifier.Classify(vk, Modifiers.LAlt, extended).Kind);
+        var k = new KeyClassifier();
+        k.OnKey(KeyClassifier.VK_LMENU, true, T0, _ => true);
+        Assert.Equal(KeyKind.Typing, k.OnKey(vk, true, T0.AddMilliseconds(50), _ => true, extended).Kind);
+    }
+
+    [Fact]
+    public void AltWithTheRealNavigationKeysIsStillAShortcut()
+    {
+        Assert.Equal("Alt+Left", KeyClassifier.Classify(0x25, Modifiers.LAlt, extended: true).Keys);   // browser back
+        Assert.Equal("Alt+Down", KeyClassifier.Classify(0x28, Modifiers.LAlt, extended: true).Keys);   // open a combo box
+        Assert.Equal("Ctrl+Alt+NumPad1", KeyClassifier.Classify(0x61, Modifiers.LAlt | Modifiers.LCtrl).Keys);
+    }
+}

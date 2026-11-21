@@ -404,3 +404,77 @@ internal static class Reflection
 {
     public static IEnumerable<string> FSharpCases<T>() => Microsoft.FSharp.Reflection.FSharpType.GetUnionCases(typeof(T), null).Select(c => c.Name);
 }
+
+/// <summary>M3 (review): with values off, edit / document content could still land in subject.name and in name_change
+/// labels.</summary>
+public class NameAsValueTests
+{
+    [Fact]
+    public void NamesOfValueElementsAreNotWrittenAsLabels()
+    {
+        var refs = new RefRegistry();
+        var edit = new ElementInfo { Pid = 5, RuntimeId = "1.2", ControlTypeId = UiaIds.EditType, Name = "tanaka@example.com 090-1234-5678" };
+        var doc = new ElementInfo { Pid = 5, RuntimeId = "1.3", ControlTypeId = UiaIds.DocumentType, Name = "Dear Mr. Tanaka, ..." };
+        var link = new ElementInfo { Pid = 5, RuntimeId = "1.4", ControlTypeId = 50005, HasValue = true, Name = "my account page" };
+        var button = new ElementInfo { Pid = 5, RuntimeId = "1.5", ControlTypeId = UiaIds.ButtonType, Name = "Save" };
+        foreach (var e in new[] { edit, doc, link })
+        {
+            var s = DesktopEvents.ElementSubject(e, refs, "w1", "app.exe");
+            Assert.Null(s.Name);
+            Assert.Null(refs.Describe(s.Ref!)!.Name);                                  // not in elements.json either
+            Assert.True(ValuePolicy.NameIsValue(e));
+        }
+        Assert.Equal("Save", DesktopEvents.ElementSubject(button, refs, "w1", "app.exe").Name);
+    }
+
+    [Fact]
+    public void ANameChangeOfAValueElementIsAValueUnderThePolicy()
+    {
+        var edit = new ElementInfo { Pid = 5, ControlTypeId = UiaIds.EditType, Name = "typed text" };
+        Assert.IsType<RawValue.NotRead>(ValuePolicy.ToRaw(new ValuePolicy(false).DenyReason(edit, "app.exe"), edit.Name));  // default
+        Assert.IsType<RawValue.Plain>(ValuePolicy.ToRaw(new ValuePolicy(true).DenyReason(edit, "app.exe"), edit.Name));    // masked downstream
+        Assert.IsType<RawValue.NotRead>(ValuePolicy.ToRaw(new ValuePolicy(true).DenyReason(edit, "OUTLOOK.EXE"), edit.Name));
+    }
+}
+
+/// <summary>M4 / M7 (review): the clipboard source read text of opted-out content and made render-on-demand owners
+/// render it; and sources kept reading while the recording was paused.</summary>
+public class ClipboardPolicyTests
+{
+    private static readonly string[] Text = ["CF_UNICODETEXT", "CF_LOCALE", "CF_TEXT", "CF_OEMTEXT"];
+
+    [Fact]
+    public void TextIsHashedOnlyWhenEnabledAndNeverForOfficeOwners()
+    {
+        Assert.Equal(ClipboardPolicy.Decision.FormatsOnly, ClipboardPolicy.Decide(Text, null, null, textEnabled: false, "notepad.exe")); // default
+        Assert.Equal(ClipboardPolicy.Decision.FormatsAndText, ClipboardPolicy.Decide(Text, null, null, true, @"C:\Windows\notepad.exe"));
+        Assert.Equal(ClipboardPolicy.Decision.FormatsOnly, ClipboardPolicy.Decide(Text, null, null, true, @"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE"));
+        Assert.Equal(ClipboardPolicy.Decision.FormatsOnly, ClipboardPolicy.Decide(["CF_BITMAP"], null, null, true, "mspaint.exe"));
+        Assert.False(new DesktopOptions().ClipboardText);
+        Assert.False(new Wintrail.Collector.Recording.RecorderConfig().ClipboardText);
+    }
+
+    [Fact]
+    public void OptedOutContentIsNotReadOrNotRecorded()
+    {
+        // password managers: ExcludeClipboardContentFromMonitorProcessing -> no event at all
+        Assert.Equal(ClipboardPolicy.Decision.Skip, ClipboardPolicy.Decide([.. Text, ClipboardPolicy.ExcludeFromMonitor], null, null, true, "KeePass.exe"));
+        Assert.Equal(ClipboardPolicy.Decision.Skip, ClipboardPolicy.Decide([.. Text, ClipboardPolicy.ViewerIgnore], null, null, false, "ditto.exe"));
+        // "do not keep in history / do not sync": formats only, never the text
+        Assert.Equal(ClipboardPolicy.Decision.FormatsOnly, ClipboardPolicy.Decide([.. Text, ClipboardPolicy.CanIncludeInClipboardHistory], 0, null, true, "app.exe"));
+        Assert.Equal(ClipboardPolicy.Decision.FormatsOnly, ClipboardPolicy.Decide([.. Text, ClipboardPolicy.CanUploadToCloudClipboard], null, 0, true, "app.exe"));
+        Assert.Equal(ClipboardPolicy.Decision.FormatsAndText, ClipboardPolicy.Decide([.. Text, ClipboardPolicy.CanIncludeInClipboardHistory], 1, null, true, "app.exe"));
+    }
+
+    [Fact]
+    public void SourcesSeeThePauseCheaply()
+    {
+        int calls = 0;
+        bool paused = true;
+        var ctx = new DesktopContext(new DesktopOptions { IsPaused = () => { calls++; return paused; } });
+        Assert.True(ctx.IsPaused);
+        Assert.True(ctx.IsPaused);
+        Assert.Equal(1, calls);                                 // cached (the pause flag is a file)
+        Assert.False(new DesktopContext(new DesktopOptions()).IsPaused);
+    }
+}

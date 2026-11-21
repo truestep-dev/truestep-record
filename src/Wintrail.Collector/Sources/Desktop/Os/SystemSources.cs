@@ -19,7 +19,7 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
     public SourceHealth Health { get; } = new();
     private readonly Channel<(nint owner, DateTimeOffset t)> _updates = Channel.CreateBounded<(nint, DateTimeOffset)>(
         new BoundedChannelOptions(100) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
-    private long _timeouts, _repeats;
+    private long _timeouts, _repeats, _optedOut;
     private ClipboardReports.Content? _previous;
     private long _copiesAtPrevious;
 
@@ -59,7 +59,9 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                 var exe = Processes.Exe(pid);
                 if (!context.Allowed(exe)) continue;
                 var app = Processes.App(pid, top);
-                var (formats, len, hash, partial) = ReadWithTimeout(context.Options.ClipboardText);
+                if (context.IsPaused) continue; // nothing is recorded while paused: do not even read the clipboard
+                var (formats, len, hash, partial, optedOut) = ReadWithTimeout(context.Options.ClipboardText, exe);
+                if (optedOut) { Interlocked.Increment(ref _optedOut); continue; } // the owner asked monitors to ignore it
                 var content = new ClipboardReports.Content(pid, formats, len, hash);
                 long copies = context.CopyInputs;
                 bool repeat = partial == null && ClipboardReports.IsRepeat(_previous, content, copies != _copiesAtPrevious);
@@ -75,56 +77,78 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
             }
             catch (Exception ex) { Health.RecordError($"{ex.GetType().Name}: {ex.Message}"); }
         }
-        Health.Detail = $"timeouts={Interlocked.Read(ref _timeouts)} repeats={Interlocked.Read(ref _repeats)}";
+        Health.Detail = $"timeouts={Interlocked.Read(ref _timeouts)} repeats={Interlocked.Read(ref _repeats)} optedOut={Interlocked.Read(ref _optedOut)}";
     }
 
-    private (List<string> formats, int? len, string? hash, string? partial) ReadWithTimeout(bool readText)
+    private (List<string> formats, int? len, string? hash, string? partial, bool optedOut) ReadWithTimeout(bool readText, string? ownerExe)
     {
         var formats = new List<string>();
         int? len = null;
         string? hash = null;
         string? error = null;
+        bool optedOut = false;
         var t = new Thread(() =>
         {
-            try { (len, hash) = ReadCore(formats, readText); }
+            try { (len, hash, optedOut) = ReadCore(formats, readText, ownerExe); }
             catch (Exception ex) { error = ex.GetType().Name; }
         }) { IsBackground = true, Name = "wintrail-clipboard-read" };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
-        if (!t.Join(500)) { Interlocked.Increment(ref _timeouts); return ([], null, null, "clipboard_timeout"); }
-        lock (formats) return (formats.ToList(), len, hash, error == null ? null : "clipboard_" + error);
+        // The reader closes the clipboard itself (CloseClipboard must come from the thread that opened it). Only
+        // format enumeration and small flag reads run unless text hashing was enabled for a non-Office owner, so a
+        // timeout here means the system was slow, not that an owner is rendering for us.
+        if (!t.Join(500)) { Interlocked.Increment(ref _timeouts); return ([], null, null, "clipboard_timeout", false); }
+        lock (formats) return (formats.ToList(), len, hash, error == null ? null : "clipboard_" + error, optedOut);
     }
 
-    private unsafe (int? len, string? hash) ReadCore(List<string> formats, bool readText)
+    private unsafe (int? len, string? hash, bool optedOut) ReadCore(List<string> formats, bool readText, string? ownerExe)
     {
         bool opened = false;
         for (int i = 0; i < 10 && !(opened = PInvoke.OpenClipboard(default)); i++) Thread.Sleep(15);
         if (!opened) throw new IOException("OpenClipboard failed");
         try
         {
-            bool hasText = false;
-            uint f = 0;
+            uint f = 0, canHistory = 0, canCloud = 0;
             Span<char> name = stackalloc char[256];
             lock (formats)
                 while ((f = PInvoke.EnumClipboardFormats(f)) != 0 && formats.Count < 64)
                 {
-                    if (f == CF_UNICODETEXT) hasText = true;
                     int n = f >= 0xC000 ? PInvoke.GetClipboardFormatName(f, name) : 0;
-                    formats.Add(DesktopEvents.ClipboardFormatName(f, n > 0 ? new string(name[..n]) : null));
+                    var registered = n > 0 ? new string(name[..n]) : null;
+                    if (registered == ClipboardPolicy.CanIncludeInClipboardHistory) canHistory = f;
+                    if (registered == ClipboardPolicy.CanUploadToCloudClipboard) canCloud = f;
+                    formats.Add(DesktopEvents.ClipboardFormatName(f, registered));
                 }
-            if (!readText || !hasText) return (null, null);
+            List<string> snapshot;
+            lock (formats) snapshot = [.. formats];
+            var decision = ClipboardPolicy.Decide(snapshot, ReadDword(canHistory), ReadDword(canCloud), readText, ownerExe);
+            if (decision == ClipboardPolicy.Decision.Skip) return (null, null, true);
+            if (decision != ClipboardPolicy.Decision.FormatsAndText) return (null, null, false);
             var h = PInvoke.GetClipboardData(CF_UNICODETEXT);
-            if (h.IsNull) return (null, null);
+            if (h.IsNull) return (null, null, false);
+            if ((long)(nuint)PInvoke.GlobalSize((HGLOBAL)(nint)h) > ClipboardPolicy.MaxTextBytes) return (null, null, false);
             var p = PInvoke.GlobalLock((HGLOBAL)(nint)h);
-            if (p == null) return (null, null);
+            if (p == null) return (null, null, false);
             try
             {
                 var s = Marshal.PtrToStringUni((nint)p) ?? "";
-                return (s.Length, context.Options.Hash?.Invoke(s)); // keyed HMAC; the text itself goes no further
+                return (s.Length, context.Options.Hash?.Invoke(s), false); // keyed HMAC; the text itself goes no further
             }
             finally { PInvoke.GlobalUnlock((HGLOBAL)(nint)h); }
         }
         finally { PInvoke.CloseClipboard(); }
+    }
+
+    /// <summary>The DWORD of a clipboard flag format (CanIncludeInClipboardHistory, ...), or null when absent.</summary>
+    private static unsafe uint? ReadDword(uint format)
+    {
+        if (format == 0) return null;
+        var h = PInvoke.GetClipboardData(format);
+        if (h.IsNull || (long)(nuint)PInvoke.GlobalSize((HGLOBAL)(nint)h) < 4) return null;
+        var p = PInvoke.GlobalLock((HGLOBAL)(nint)h);
+        if (p == null) return null;
+        try { return *(uint*)p; }
+        finally { PInvoke.GlobalUnlock((HGLOBAL)(nint)h); }
     }
 }
 
@@ -154,6 +178,7 @@ public sealed class SessionSource(DesktopContext context) : ISource
             };
             if (verb != null)
             {
+                if (msg == SessionMap.WM_WTSSESSION_CHANGE) context.RequestInputReset(); // lock, unlock, connect: key-ups were missed
                 var t = context.Clock();
                 Health.LastEventAt = t;
                 int? sessionId = msg == SessionMap.WM_WTSSESSION_CHANGE ? (int)lParam : null;
@@ -186,6 +211,7 @@ public sealed class ResponsivenessSource(DesktopContext context) : ISource
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(_opt.PingInterval, ct).ConfigureAwait(false);
+                if (context.IsPaused) continue; // paused: do not message the foreground application
                 nint fg = Win.Foreground();
                 if (fg == 0) continue;
                 int pid = Win.Pid(fg);

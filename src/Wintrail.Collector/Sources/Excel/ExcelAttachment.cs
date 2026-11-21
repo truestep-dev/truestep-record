@@ -31,8 +31,11 @@ internal sealed class ExcelAttachment
     public volatile bool Fatal;
     public long Processed, ProcessErrors, ComTotalMs;
 
-    public ExcelAttachment(IntPtr xlMain, ExcelSourceOptions opt, Action<RawEvent> emit, SourceHealth health, ManualResetEvent stop)
+    private readonly Func<int> _attachedCount;
+
+    public ExcelAttachment(IntPtr xlMain, ExcelSourceOptions opt, Action<RawEvent> emit, SourceHealth health, ManualResetEvent stop, Func<int> attachedCount)
     {
+        _attachedCount = attachedCount;
         XlMainHwnd = xlMain; _opt = opt; _emit = emit; _health = health; _stop = stop;
         Pid = Win32.ProcessIdOf(xlMain);
     }
@@ -83,7 +86,7 @@ internal sealed class ExcelAttachment
                 return;
             }
 
-            sink = new ExcelEventSink(wanted, _tid);
+            sink = new ExcelEventSink(wanted, _tid) { OnSinkError = msg => _health.RecordError("sink: " + msg) };
             sinkPtr = ComApi.CreateNativePtr(new SinkComWrappers().GetOrCreateComInterfaceForObject(sink, CreateComInterfaceFlags.None), "sink-ccw");
             try { connection = EventConnection.Open(app.Borrow(), Iids.DIID_ExcelAppEvents, sinkPtr); }
             catch (COMException ce) { AttachError = $"Advise(AppEvents) hr=0x{ce.HResult:X8} {ce.Message}"; return; }
@@ -350,7 +353,7 @@ internal sealed class ExcelAttachment
     ///    For an Excel the user started normally this is the path that works: such an instance registers in the ROT late.
     /// Every candidate lives in a ComScope; the winner is Detach()ed (ownership moves to the caller), the rest are released.
     /// </summary>
-    private static int AttachedCount() => Interlocked.CompareExchange(ref ExcelSource.AttachedNow, 0, 0);
+    private int AttachedCount() => _attachedCount();
 
     private (IComOwner<object>? app, string via) AcquireApplication()
     {

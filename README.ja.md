@@ -4,7 +4,7 @@
 
 記録する期間（たとえば 1 週間）を自分で始め、ふだんどおり働き、自分で止めます。wintrail が書き留めるのは
 **何が起きたか**です。「保存ボタンを押した」「はい／いいえ の *確認* ダイアログが開いた」「シート *請求書* の
-B3 が変わった」「Excel から 12 文字のテキストがクリップボードに入った」「画面をロックした」——画面の見た目や、
+B3 が変わった」「Excel からテキストがクリップボードに入った」「画面をロックした」——画面の見た目や、
 入力した文字そのものは記録しません。MCP サーバが、その出来事を短く引用しやすい時系列にして Claude に渡します。
 
 *[English README](README.md)*
@@ -35,8 +35,8 @@ B3 が変わった」「Excel から 12 文字のテキストがクリップボ�
 +12.010 #12  paste   e12 Edit #txtCustomer Ctrl+V (SampleOrderApp.exe)
 +12.090 #13  ~       e12 Edit #txtCustomer <empty> → <string len=12 h:5f1c> (SampleOrderApp.exe)  causedBy=#12
 +15.480 #15  click   e6 Button "Save" #btnSave (SampleOrderApp.exe)
-+15.620 #16  dialog+ d1 "Confirm" [Yes, No] "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#15
-+17.010 #19  file~   "orders.db" ~\AppData\Local\SampleOrderApp\orders.db (1.2MB) (SampleOrderApp.exe)  causedBy=#17
++15.620 #16  dialog+ d1 "Confirm" ["Yes", "No"] "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#15
++17.010 #19  file~   "orders.db" "~\\AppData\\Local\\SampleOrderApp\\orders.db" (1.2MB) (SampleOrderApp.exe)  causedBy=#17
 ```
 
 同じ出来事は手元の暗号化された SQLite ストアに保存され、JSON Lines（または OCEL 2.0 / XES）で書き出せます（[docs/event-schema.md](docs/event-schema.md)、
@@ -105,8 +105,18 @@ wintrail view | Select-String click
 `wintrail-mcp` は読み取り専用の stdio MCP サーバです。アプリを操作することはありません。
 
 ```sh
-claude mcp add wintrail -- wintrail-mcp
+# `dotnet build` の後（Windows。PATH に入れない限りサーバは PATH 上にありません）
+claude mcp add wintrail -- C:\path\to\wintrail\src\Wintrail.Mcp\bin\Debug\net10.0\wintrail-mcp.exe
+
+# または CLI とサーバを同じフォルダに publish し、`wintrail mcp` サブコマンドを使う
+# （wintrail.exe と同じフォルダの wintrail-mcp を起動します）
+dotnet publish src/Wintrail.Cli -o C:\tools\wintrail
+dotnet publish src/Wintrail.Mcp -o C:\tools\wintrail
+claude mcp add wintrail -- C:\tools\wintrail\wintrail.exe mcp
 ```
+
+`claude mcp add wintrail -- wintrail-mcp` は `wintrail-mcp.exe` のフォルダが `PATH` にある場合だけ動きます。コマンドの後の
+引数（`--channels`、`--home <dir>`）はサーバに渡されます。
 
 | ツール | 返すもの |
 |---|---|
@@ -130,4 +140,4 @@ claude mcp add wintrail -- wintrail-mcp
 
 ## ライセンス
 
-[MIT](LICENSE)
+[MIT](LICENSE)。利用しているパッケージのライセンス: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)

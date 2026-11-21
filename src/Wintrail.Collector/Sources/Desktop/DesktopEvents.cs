@@ -150,7 +150,7 @@ public static class DesktopEvents
         string? topLevelClass = null, string? topLevelTitle = null)
     {
         var controlType = info.ControlTypeId != 0 ? info.ControlType ?? UiaIds.ControlTypeName(info.ControlTypeId) : null;
-        var name = string.IsNullOrEmpty(info.Name) ? null : info.Name;
+        var name = ValuePolicy.LabelName(info); // the name of an edit / document / value element may be its content
         var description = topLevelExe == null ? null
             : new ElementDescription(info.AutomationId, name, controlType, info.ClassName, info.FrameworkId, null, topLevelExe, topLevelClass, topLevelTitle);
         var r = refs.Element(info, description);
@@ -274,4 +274,39 @@ public static class DialogNoise
     public static bool IsBuilding(DateTimeOffset? openedAt, DateTimeOffset t, DateTimeOffset? lastInput = null) =>
         openedAt is { } o && t >= o - TimeSpan.FromMilliseconds(100) && t - o <= BuildTime
         && !(lastInput is { } i && i > o && i <= t);
+}
+
+/// <summary>What the clipboard source may read of one clipboard update.</summary>
+public static class ClipboardPolicy
+{
+    public const string ExcludeFromMonitor = "ExcludeClipboardContentFromMonitorProcessing",
+        CanIncludeInClipboardHistory = "CanIncludeInClipboardHistory", CanUploadToCloudClipboard = "CanUploadToCloudClipboard",
+        ViewerIgnore = "Clipboard Viewer Ignore";
+
+    /// <summary>Text larger than this is not hashed (only the formats are recorded).</summary>
+    public const long MaxTextBytes = 1024 * 1024;
+
+    /// <summary>Owners whose text is never read: Office renders clipboard formats on demand (delayed rendering), so
+    /// reading CF_UNICODETEXT makes Excel / Word render synchronously for us.</summary>
+    public static readonly HashSet<string> RenderOnDemandOwners = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "EXCEL.EXE", "WINWORD.EXE", "POWERPNT.EXE", "OUTLOOK.EXE", "ONENOTE.EXE", "MSACCESS.EXE", "VISIO.EXE", "MSPUB.EXE",
+    };
+
+    public enum Decision { Skip, FormatsOnly, FormatsAndText }
+
+    /// <param name="formats">format names on the clipboard.</param>
+    /// <param name="canIncludeInHistory">the DWORD of CanIncludeInClipboardHistory, if present.</param>
+    /// <param name="canUploadToCloud">the DWORD of CanUploadToCloudClipboard, if present.</param>
+    /// <param name="textEnabled">clipboard text hashing was enabled (<c>--clipboard-text</c>; off by default).</param>
+    /// <param name="ownerExe">the clipboard owner's executable.</param>
+    public static Decision Decide(IReadOnlyCollection<string> formats, uint? canIncludeInHistory, uint? canUploadToCloud, bool textEnabled, string? ownerExe)
+    {
+        // password managers and clipboard tools ask monitors to ignore the content altogether
+        if (formats.Contains(ExcludeFromMonitor) || formats.Contains(ViewerIgnore)) return Decision.Skip;
+        if (canIncludeInHistory == 0 || canUploadToCloud == 0) return Decision.FormatsOnly; // "keep this private"
+        if (!textEnabled || !formats.Contains("CF_UNICODETEXT")) return Decision.FormatsOnly;
+        var exe = ownerExe == null ? "" : Path.GetFileName(ownerExe.Replace('\\', '/'));
+        return RenderOnDemandOwners.Contains(exe) ? Decision.FormatsOnly : Decision.FormatsAndText;
+    }
 }

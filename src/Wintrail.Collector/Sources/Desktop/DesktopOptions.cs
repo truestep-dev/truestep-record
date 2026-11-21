@@ -48,8 +48,13 @@ public sealed class DesktopOptions
     public TimeSpan SlowThreshold { get; init; } = TimeSpan.FromMilliseconds(100);
     public TimeSpan SlowBackoff { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>Read clipboard text to record its length and keyed hash (formats are always recorded).</summary>
-    public bool ClipboardText { get; init; } = true;
+    /// <summary>Read clipboard text to record its length and keyed hash (formats are always recorded). Off by default:
+    /// reading text makes render-on-demand owners render it. Even when on, never for Office owners, opted-out content
+    /// (CanIncludeInClipboardHistory / CanUploadToCloudClipboard = 0) or text over 1 MB.</summary>
+    public bool ClipboardText { get; init; }
+
+    /// <summary>Whether the recording is paused (sources skip their reads: UIA enrichment, values, clipboard).</summary>
+    public Func<bool>? IsPaused { get; init; }
 
     /// <summary>Folders watched for file events (the privacy filter's allowed folders).</summary>
     public IReadOnlyList<string> Folders { get; init; } = [];

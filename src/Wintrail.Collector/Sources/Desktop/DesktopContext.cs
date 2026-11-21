@@ -45,10 +45,36 @@ public sealed class DesktopContext
     public DateTimeOffset? LastInput => Interlocked.Read(ref _lastInputTicks) is var t && t != 0 ? new DateTimeOffset(t, TimeSpan.Zero) : null;
     internal void InputSeen(DateTimeOffset t) => Interlocked.Exchange(ref _lastInputTicks, t.UtcTicks);
 
+    private long _inputResets;
+    /// <summary>Incremented on session lock / unlock / connect and desktop switches: the input source resets its
+    /// modifier state (key-ups on another desktop are not seen by the hook).</summary>
+    public long InputResets => Interlocked.Read(ref _inputResets);
+    public void RequestInputReset() => Interlocked.Increment(ref _inputResets);
+
     private long _copyInputs;
     /// <summary>Copy / cut inputs seen so far (the clipboard source uses it to tell a re-copy from a delayed render).</summary>
     public long CopyInputs => Interlocked.Read(ref _copyInputs);
     internal void CopyInputSeen() => Interlocked.Increment(ref _copyInputs);
+
+    private long _pausedCheckedAt = long.MinValue;
+    private volatile bool _paused;
+
+    /// <summary>The recording is paused (cached for 1 s: the pause flag lives in a file). Sources skip their reads.</summary>
+    public bool IsPaused
+    {
+        get
+        {
+            if (Options.IsPaused == null) return false;
+            long now = Environment.TickCount64;
+            long last = Interlocked.Read(ref _pausedCheckedAt);
+            if (last == long.MinValue || now - last >= 1000)
+            {
+                Interlocked.Exchange(ref _pausedCheckedAt, now);
+                try { _paused = Options.IsPaused(); } catch (IOException) { }
+            }
+            return _paused;
+        }
+    }
 
     /// <summary>Whether wintrail may look into this application at all (the privacy allowlist).</summary>
     public bool Allowed(string? exe) =>

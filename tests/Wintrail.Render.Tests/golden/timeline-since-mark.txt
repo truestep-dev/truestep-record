@@ -2,8 +2,8 @@ events since #25 "invoice 1 done"  (#26..#53, 28 events, 2 coalesced)  t0=2026-1
 +0.000 #26    fg      w3 "invoice-2026-12.xlsx - Excel" (EXCEL.EXE)
 +0.400 #27    keys    e4 DataItem Ctrl+S (EXCEL.EXE)
 +0.450 #28    save    "invoice-2026-12.xlsx" (EXCEL.EXE)  causedBy=#27
-+0.900 #29    saved   ~\Documents\invoices\invoice-2026-12.xlsx (EXCEL.EXE)  causedBy=#27
-+0.950 #30    file~   "invoice-2026-12.xlsx" ~\Documents\invoices\invoice-2026-12.xlsx (18.0KB) (EXCEL.EXE)  causedBy=#27
++0.900 #29    saved   "~\\Documents\\invoices\\invoice-2026-12.xlsx" (EXCEL.EXE)  causedBy=#27
++0.950 #30    file~   "invoice-2026-12.xlsx" "~\\Documents\\invoices\\invoice-2026-12.xlsx" (18.0KB) (EXCEL.EXE)  causedBy=#27
 +34.000 #31   session "console" Lock
 +934.000 #32  session "console" Unlock
 +935.000 #33  rec     Paused "user pause"
@@ -21,7 +21,7 @@ events since #25 "invoice 1 done"  (#26..#53, 28 events, 2 coalesced)  t0=2026-1
 +1207.000 #45 ~       e30 Edit #txtItemCode "A-1041" → "A-1042" (StockLookup.exe)
 +1210.000 #46 click   e31 Button "Delete" (StockLookup.exe)
 +1210.030 #47 invoke  e31 Button "Delete" (StockLookup.exe)  causedBy=#46
-+1210.200 #48 dialog+ d2 "Delete item" [OK, Cancel] "Delete item A-1042?" [modal] (StockLookup.exe)  causedBy=#46
++1210.200 #48 dialog+ d2 "Delete item" ["OK", "Cancel"] "Delete item A-1042?" [modal] (StockLookup.exe)  causedBy=#46
 +1212.000 #49 click   e32 Button "OK" #1 (StockLookup.exe)
 +1212.050 #50 dialog- d2 "Delete item" (StockLookup.exe)  causedBy=#49
 +1774.000 #51 session "console" Suspend

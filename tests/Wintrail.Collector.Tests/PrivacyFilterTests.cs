@@ -126,4 +126,144 @@ public class PrivacyFilterTests
         Assert.NotNull(p.Apply(F(new RawEvent(SourceNames.Recorder, T0, "mark", new RawSubject("Recording")))));
         Assert.Null(p.Apply(F(new RawEvent(SourceNames.Clipboard, T0, "clipboard_update", new RawSubject("Clipboard")))));
     }
+
+    private sealed class Catalog(ElementDescription d) : IElementCatalog
+    {
+        public ElementDescription? Describe(string localRef) => localRef == "e1" ? d : null;
+    }
+
+    [Fact]
+    public void ElementPathStepNamesAreRedactedLikeNames()
+    {
+        var p = new PrivacyFilter(Opts("app.exe"));
+        // a path step learned from raw UIA names (DesktopEvents.ElementSubject / RecordingPipeline.WithKnownPath)
+        IReadOnlyList<PathStepInfo> steps =
+        [
+            new("Pane", AutomationId: "form"),
+            new("TreeItem", Name: "Mail from a.b@example.com"),
+            new("ListItem", Name: "Tanaka 090-1234-5678"),
+            new("Edit", Index: 2),
+        ];
+        var e = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element") { Ref = "e1", Path = PathStepInfo.Render(steps) })
+        { App = new RawApp(1, "app.exe") };
+        var path = p.Apply(F(e))!.Event.Subject.Path;
+        Assert.Equal("/Pane[@AutomationId='form']/TreeItem[@Name='Mail from [email]']/ListItem[@Name='Tanaka [number]']/Edit[2]", path);
+
+        // the element table renders the same path for the same element
+        var table = new ElementTableWriter("rec-x", new Catalog(new ElementDescription(null, null, "Edit", null, null, steps, "app.exe")), p);
+        table.Observe(new JsonObject { ["seq"] = 1, ["subject"] = new JsonObject { ["ref"] = "e1" } });
+        var entry = Assert.Single(table.TakeChanges().elements);
+        Assert.Equal(path, Wintrail.Schema.ElementPath.render(entry.descriptor.path.Value));
+    }
+
+    [Fact]
+    public void ElementPathsThatDoNotParseAreRedactedAsAWhole()
+    {
+        var p = new PrivacyFilter(Opts("app.exe"));
+        var e = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element") { Ref = "e1", Path = "/Edit[@Name='a.b@example.com" })
+        { App = new RawApp(1, "app.exe") };
+        Assert.Equal("/Edit[@Name='[email]", p.Apply(F(e))!.Event.Subject.Path);
+    }
+
+    [Fact]
+    public void FileAndFolderNamesInPathsAreRedacted()
+    {
+        var p = new PrivacyFilter(Opts("EXCEL.EXE"));
+        var file = new RawEvent(SourceNames.FileSystem, T0, "file_changed",
+            new RawSubject("File") { Path = @"C:\Users\someone\Documents\a.b@example.com\invoice 0312345678.xlsx" });
+        Assert.Equal(@"~\Documents\[email]\invoice [number].xlsx", p.Apply(F(file))!.Event.Subject.Path);
+        var book = new RawEvent(SourceNames.Com, T0, "workbook_open",
+            new RawSubject("Workbook") { Name = "090-1234-5678.xlsx", Path = @"\\server\share\090-1234-5678\090-1234-5678.xlsx" })
+        { App = new RawApp(1, "EXCEL.EXE") };
+        var s = p.Apply(F(book))!.Event.Subject;
+        Assert.Equal(@"\\server\share\[number]\[number].xlsx", s.Path);
+        Assert.Equal("[number].xlsx", s.Name);
+    }
+
+    private static RawEvent Recorder(JsonObject payload) =>
+        new(SourceNames.Recorder, T0, "source_health", new RawSubject("Source") { Name = "Com" }) { Payload = payload };
+
+    [Fact]
+    public void EveryPayloadStringIsRedactedAndCapped()
+    {
+        var p = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "EXCEL.EXE" }, MaxTextLength = 30 });
+        var e = new RawEvent(SourceNames.Com, T0, "sheet_change", new RawSubject("Range"))
+        {
+            App = new RawApp(1, "EXCEL.EXE"),
+            Payload = new JsonObject
+            {
+                ["kind"] = "Excel", ["book"] = "090-1234-5678.xlsx", ["sheet"] = "a.b@example.com", ["address"] = "$A$1:$A$1048576",
+                ["future"] = new JsonObject { ["deep"] = new JsonArray("call 0312345678", new JsonObject { ["x"] = "mail c@example.org" }) },
+                ["formats"] = new JsonArray(new string('f', 50)),
+            },
+        };
+        var payload = p.Apply(F(e))!.Event.Payload!;
+        Assert.Equal("[number].xlsx", (string?)payload["book"]);
+        Assert.Equal("[email]", (string?)payload["sheet"]);
+        Assert.Equal("$A$1:$A$1048576", (string?)payload["address"]);  // a cell address, not a phone number
+        Assert.Equal("call [number]", (string?)payload["future"]!["deep"]![0]);
+        Assert.Equal("mail [email]", (string?)payload["future"]!["deep"]![1]!["x"]);
+        Assert.Equal(new string('f', 30) + "…", (string?)payload["formats"]![0]);
+    }
+
+    [Fact]
+    public void IdentifiersInPayloadsAreKept()
+    {
+        var p = new PrivacyFilter(Opts("app.exe"));
+        var e = new RawEvent(SourceNames.WinEvent, T0, "window_show", new RawSubject("Window"))
+        {
+            App = new RawApp(1, "app.exe"),
+            Payload = new JsonObject { ["kind"] = "Window", ["hwnd"] = "0x0012345678", ["ownerRef"] = "w1", ["textHash"] = "hmac:0123456789abcdef",
+                ["keyboardLayout"] = "0x00000411", ["ownerExe"] = @"C:\Program Files\App\app.exe" },
+        };
+        var payload = p.Apply(F(e))!.Event.Payload!;
+        Assert.Equal("0x0012345678", (string?)payload["hwnd"]);
+        Assert.Equal("hmac:0123456789abcdef", (string?)payload["textHash"]);
+        Assert.Equal("0x00000411", (string?)payload["keyboardLayout"]);
+        Assert.Equal("app.exe", (string?)payload["ownerExe"]);
+    }
+
+    [Theory]
+    [InlineData(@"rot C:\Users\someone\Documents\Q3 report.xlsx: no IConnectionPointContainer", "rot [path]: no IConnectionPointContainer")]
+    [InlineData(@"Access to the path '\\server\share\Tanaka\a.xlsx' is denied.", "Access to the path '[path]' is denied.")]
+    [InlineData(@"The directory name ~\Documents\x is invalid", "The directory name [path]")]
+    [InlineData("could not open file:///C:/Users/someone/a.xlsx", "could not open [path]")]
+    [InlineData("timeout after 2000 ms (C: drive busy)", "timeout after 2000 ms (C: drive busy)")]
+    public void SourceHealthDetailLosesAnythingPathLike(string detail, string expected)
+    {
+        var p = new PrivacyFilter(Opts());
+        var payload = p.Apply(F(Recorder(new JsonObject { ["kind"] = "SourceHealth", ["source"] = "Com", ["state"] = "Degraded", ["detail"] = detail })))!.Event.Payload!;
+        Assert.Equal(expected, (string?)payload["detail"]);
+        Assert.Equal("Degraded", (string?)payload["state"]);
+    }
+
+    [Fact]
+    public void ProfileDirectoryBecomesTildeInsideTexts()
+    {
+        var p = new PrivacyFilter(Opts("notepad.exe"));
+        var e = new RawEvent(SourceNames.WinEvent, T0, "dialog_open", new RawSubject("Dialog") { Name = @"Address: C:\Users\someone\Documents" })
+        {
+            App = new RawApp(1, "notepad.exe", @"C:\Users\Someone\Documents\a.txt - Notepad"),
+            Payload = new JsonObject { ["kind"] = "Dialog", ["text"] = new JsonArray(@"Do you want to save changes to c:/users/someone/a.txt?", @"C:\Users\someoneelse\b.txt") },
+        };
+        var r = p.Apply(F(e))!.Event;
+        Assert.Equal(@"~\Documents\a.txt - Notepad", r.App!.Title);
+        Assert.Equal(@"Address: ~\Documents", r.Subject.Name);
+        Assert.Equal("Do you want to save changes to ~/a.txt?", (string?)r.Payload!["text"]![0]);
+        Assert.Equal(@"C:\Users\someoneelse\b.txt", (string?)r.Payload!["text"]![1]); // another user's profile, not ours
+    }
+
+    [Fact]
+    public void ProfileAndFolderPrefixesEndAtASeparator()
+    {
+        var p = new PrivacyFilter(new PrivacyOptions { UserProfile = @"C:\Users\bob", AllowedFolders = [@"C:\Users\bobby", @"D:\Work\"] });
+        RawEvent File(string path) => new(SourceNames.FileSystem, T0, "file_changed", new RawSubject("File") { Path = path });
+        Assert.Equal(@"C:\Users\bobby\a.txt", p.Apply(F(File(@"C:\Users\bobby\a.txt")))!.Event.Subject.Path); // not "~by\a.txt"
+        Assert.Equal(@"D:\Work\a.txt", p.Apply(F(File(@"D:\Work\a.txt")))!.Event.Subject.Path);
+        Assert.Null(p.Apply(F(File(@"C:\Users\bobby2\a.txt"))));    // C:\Users\bobby does not allow C:\Users\bobby2
+        Assert.Null(p.Apply(F(File(@"D:\Workshop\a.txt"))));
+        Assert.Equal(@"~\x", p.PathOf(@"C:\Users\bob\x"));
+        Assert.Equal(@"C:\Users\bob.smith\x", p.PathOf(@"C:\Users\bob.smith\x"));
+        Assert.Equal("~", p.PathOf(@"C:\Users\bob"));
+    }
 }

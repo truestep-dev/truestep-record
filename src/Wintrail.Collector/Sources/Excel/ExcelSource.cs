@@ -6,6 +6,18 @@ namespace Wintrail.Collector.Sources.Excel;
 
 public sealed class ExcelSourceOptions
 {
+    /// <summary>Attach to Excel at all. False when EXCEL.EXE is not allowed (<see cref="ForPrivacy"/>).</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>Options that follow the user's choices: attach only when EXCEL.EXE is allowed; read cell values only
+    /// when values are on and EXCEL.EXE is not on the value deny list.</summary>
+    public static ExcelSourceOptions ForPrivacy(Func<string, bool> isAllowed, bool readValues, IEnumerable<string> valueDenyApps, Action<string> log) => new()
+    {
+        Enabled = isAllowed("EXCEL.EXE"),
+        ReadValues = readValues && !valueDenyApps.Contains("EXCEL.EXE", StringComparer.OrdinalIgnoreCase),
+        Log = log,
+    };
+
     /// <summary>Read the value of a changed single cell (masked by the privacy filter unless allowlisted). Off by default.</summary>
     public bool ReadValues { get; init; }
     /// <summary>Record Workbook.FullName (the profile directory is rewritten to "~" by the privacy filter).</summary>
@@ -36,7 +48,9 @@ public sealed class ExcelSource(ExcelSourceOptions options) : ISource
         return desk != IntPtr.Zero && Win32.FindWindowEx(desk, IntPtr.Zero, "EXCEL7", null) != IntPtr.Zero;
     }
 
-    internal static int AttachedNow;
+    /// <summary>Attached Excel instances of THIS source (per recording: the tray app restarts recordings in-process).</summary>
+    private int _attachedNow;
+    internal int AttachedNow => Volatile.Read(ref _attachedNow);
 
     public string Name => SourceNames.Com;
     public SourceHealth Health { get; } = new() { Detail = "waiting for Excel" };
@@ -47,6 +61,13 @@ public sealed class ExcelSource(ExcelSourceOptions options) : ISource
         {
             Health.State = HealthState.Unavailable;
             Health.Detail = "Windows only";
+            return Task.CompletedTask;
+        }
+        if (!options.Enabled)
+        {
+            // EXCEL.EXE is not in the allowlist: never attach to it (its events would be dropped anyway)
+            Health.State = HealthState.Unavailable;
+            Health.Detail = "EXCEL.EXE not allowed";
             return Task.CompletedTask;
         }
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -63,7 +84,6 @@ public sealed class ExcelSource(ExcelSourceOptions options) : ISource
     {
         using var stop = new ManualResetEvent(false);
         using var reg = ct.Register(() => stop.Set());
-        ExcelEventSink.OnSinkError = msg => Health.RecordError("sink: " + msg);
         var attachments = new Dictionary<IntPtr, ExcelAttachment>();
         var blocked = new HashSet<IntPtr>(); // fatal attach errors (DISPID contract): never retried
         var lastError = new Dictionary<IntPtr, string>();
@@ -75,7 +95,7 @@ public sealed class ExcelSource(ExcelSourceOptions options) : ISource
             foreach (var kv in attachments.Where(kv => kv.Value.Finished).ToList())
             {
                 attachments.Remove(kv.Key);
-                Interlocked.Decrement(ref AttachedNow);
+                Interlocked.Decrement(ref _attachedNow);
                 if (kv.Value.AttachError != null && lastError.GetValueOrDefault(kv.Key) != kv.Value.AttachError)
                 {
                     lastError[kv.Key] = kv.Value.AttachError;
@@ -96,9 +116,9 @@ public sealed class ExcelSource(ExcelSourceOptions options) : ISource
                 if (!AttachRetry.ShouldAttempt(last.at != default, last.hadBook, hasBook, DateTime.UtcNow - last.at, TimeSpan.FromSeconds(1), options.NoWorkbookRetry))
                     continue;
                 lastAttempt[h] = (DateTime.UtcNow, hasBook);
-                var a = new ExcelAttachment(h, options, emit, Health, stop);
+                var a = new ExcelAttachment(h, options, emit, Health, stop, () => AttachedNow);
                 attachments[h] = a;
-                Interlocked.Increment(ref AttachedNow);
+                Interlocked.Increment(ref _attachedNow);
                 a.Start();
             }
             // TODO: ROT diff (workbook monikers appearing/disappearing) as an attach trigger, without recording full paths.

@@ -83,7 +83,7 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
         var descriptor = new ElementDescriptor(
             Opt(d.AutomationId), Opt(privacy.Text(d.Name)), Opt(d.ControlType), Opt(d.ClassName), Opt(d.FrameworkId),
             d.Path == null ? FSharpOption<FSharpList<PathStep>>.None
-                : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select(p => (p with { Name = privacy.Text(p.Name) }).ToSchema()))),
+                : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select(p => privacy.RedactStep(p).ToSchema()))),
             new TopLevel(exe, Opt(d.TopLevelClassName), Opt(privacy.Text(d.TopLevelTitle))));
         return new ElementEntry(r, DurableRefModule.create(recordingId, r), descriptor, first, last);
     }

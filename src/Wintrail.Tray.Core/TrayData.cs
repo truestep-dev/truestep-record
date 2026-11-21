@@ -1,4 +1,6 @@
 using System.Text;
+using Wintrail.Collector.Pipeline;
+using Wintrail.Collector.Recording;
 using Wintrail.Store;
 
 namespace Wintrail.Tray;
@@ -70,7 +72,9 @@ public static class TrayData
 }
 
 /// <summary>The tray app's diagnostic log (<c>tray.log</c> in the data directory; recorder messages, never event data).
-/// Kept small: at <see cref="MaxBytes"/> it is moved to <c>tray.log.1</c>.</summary>
+/// Kept small: at <see cref="MaxBytes"/> it is moved to <c>tray.log.1</c>. Messages (often exception messages) pass
+/// through <see cref="PrivacyFilter.ScrubPaths"/>, so file paths and user names in them are not kept. Deleting all
+/// data (<see cref="RecordingStore.Purge"/>) deletes the log and its rotation too.</summary>
 public sealed class TrayLog(string path, long maxBytes = 1024 * 1024)
 {
     private readonly Lock _gate = new();
@@ -86,7 +90,7 @@ public sealed class TrayLog(string path, long maxBytes = 1024 * 1024)
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
                 var info = new FileInfo(FilePath);
                 if (info.Exists && info.Length >= MaxBytes) File.Move(FilePath, FilePath + ".1", overwrite: true);
-                File.AppendAllText(FilePath, $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff zzz} {message}\n", new UTF8Encoding(false));
+                File.AppendAllText(FilePath, $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff zzz} {PrivacyFilter.ScrubPaths(message)}\n", new UTF8Encoding(false));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // logging never breaks recording
         }

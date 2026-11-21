@@ -18,7 +18,8 @@ public sealed record RecorderConfig
     /// <summary>Applications whose values are never read, in addition to OUTLOOK.EXE (<c>--value-deny</c>).</summary>
     public IReadOnlyList<string> ValueDenyApps { get; init; } = [];
     public IReadOnlyList<string> UiaStructureApps { get; init; } = [];
-    public bool ClipboardText { get; init; } = true;
+    /// <summary>Hash clipboard text (<c>--clipboard-text</c>). Off by default: formats only.</summary>
+    public bool ClipboardText { get; init; }
     public bool ElementPaths { get; init; } = true;
     /// <summary>Keep value/name changes of application chrome (status bars, ribbons) that are filtered as noise (<c>--keep-chrome-changes</c>).</summary>
     public bool KeepChromeChanges { get; init; }
@@ -83,11 +84,12 @@ public sealed class Recorder : IDisposable
                 KeepChromeChanges = config.KeepChromeChanges,
                 Folders = privacy.AllowedFolders,
                 Hash = privacyFilter.Hash,
+                IsPaused = store.IsPaused,
                 Log = log,
             });
             var sources = new List<ISource>
             {
-                new ExcelSource(new ExcelSourceOptions { ReadValues = config.ReadValues, Log = log }),
+                new ExcelSource(ExcelSourceOptions.ForPrivacy(privacy.AllowsApp, config.ReadValues, denyValues, log)),
             };
             sources.AddRange(DesktopSources.Create(desktop));
 

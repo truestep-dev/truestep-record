@@ -72,6 +72,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         try
         {
             Interlocked.Increment(ref _raw);
+            if (ev == WinEventMap.EVENT_SYSTEM_DESKTOPSWITCH) { context.RequestInputReset(); return; }
             nint hwnd = hwndH;
             if (hwnd == 0 && ev != WinEventMap.EVENT_SYSTEM_FOREGROUND) { Interlocked.Increment(ref _filtered); return; }
             // the callback time (out of context: always after the event), not dwmsEventTime: GetTickCount has 15.6 ms
@@ -142,6 +143,12 @@ public sealed class WinEventSource(DesktopContext context) : ISource
 
     private IEnumerable<RawEvent> Process(Fact f, UiaWorker worker)
     {
+        if (context.IsPaused)
+        {
+            // nothing is recorded while paused: no UIA / MSAA / IME reads; only forget destroyed windows
+            if (f.Verb == "window_destroy" && f.Root != 0) { context.Unsubscribe?.Invoke(f.Root); context.Refs.Forget(f.Root); _dialogFirst.Remove(f.Root); }
+            yield break;
+        }
         var exe = Processes.Exe(f.Pid);
         if (!context.Allowed(exe)) yield break; // never look into applications the user did not allow
         var app = Processes.App(f.Pid, f.Root != 0 ? f.Root : f.Hwnd);
@@ -356,8 +363,9 @@ public sealed class WinEventSource(DesktopContext context) : ISource
                 }
                 e = e with { Before = before, After = after };
                 break;
-            case "name_change" when res?.Info.Name is { } n:
-                e = e with { After = new RawValue.Label(n) };
+            case "name_change" when res?.Info is { Name: { } n } ni:
+                // the name of an edit / document / value element may be its content: a value under the value policy
+                e = e with { After = ValuePolicy.NameIsValue(ni) ? ValuePolicy.ToRaw(context.Values.DenyReason(ni, exe), n) : new RawValue.Label(n) };
                 break;
         }
         return e;

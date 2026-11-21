@@ -12,8 +12,8 @@ events since #25 "invoice 1 done"  (#26..#33, 8 events, 0 coalesced)  t0=2026-12
 +0.000 #26   fg      w3 "invoice-2026-12.xlsx - Excel" (EXCEL.EXE)
 +0.400 #27   keys    e4 DataItem Ctrl+S (EXCEL.EXE)
 +0.450 #28   save    "invoice-2026-12.xlsx" (EXCEL.EXE)  causedBy=#27
-+0.900 #29   saved   ~\Documents\invoices\invoice-2026-12.xlsx (EXCEL.EXE)  causedBy=#27
-+0.950 #30   file~   "invoice-2026-12.xlsx" ~\Documents\invoices\invoice-2026-12.xlsx (18.0KB) (EXCEL.EXE)  causedBy=#27
++0.900 #29   saved   "~\\Documents\\invoices\\invoice-2026-12.xlsx" (EXCEL.EXE)  causedBy=#27
++0.950 #30   file~   "invoice-2026-12.xlsx" "~\\Documents\\invoices\\invoice-2026-12.xlsx" (18.0KB) (EXCEL.EXE)  causedBy=#27
 +34.000 #31  session "console" Lock
 +934.000 #32 session "console" Unlock
 +935.000 #33 rec     Paused "user pause"
@@ -85,7 +85,7 @@ snapshot rec-20261201-090000-7f3a at #17
 recording: Started
 foreground: w7 "Order entry - SampleOrderApp" (SampleOrderApp.exe)  @#10
 focus: e12 (SampleOrderApp.exe)  @#11
-dialog+ d1 "Confirm" [Yes, No] (SampleOrderApp.exe)  opened #16  causedBy=#15
+dialog+ d1 "Confirm" ["Yes", "No"] (SampleOrderApp.exe)  opened #16  causedBy=#15
 value e12 <string len=12 h:5f1c>  @#13
 value e13 <not read>  @#14
 ```
@@ -101,9 +101,18 @@ events, unhealthy sources), then activity per application with the most frequent
 
 Window titles, labels, dialog texts, file names and other strings that come from the screen are **data**:
 
-* always wrapped in double quotes; `"` and `\` are escaped, newlines become `\n`;
-* control and format characters (including zero-width characters) and Unicode tag characters (U+E0000–U+E007F,
-  usable to hide text) are removed;
-* cut to 60 characters with `…`;
+* always wrapped in double quotes — names, titles, dialog titles, texts **and buttons** (`["Yes", "No"]`), file and
+  workbook paths, URLs, element paths, the old path of a rename (`from "…"`), sheet names, marks and recorder
+  reasons / details;
+* `"` and `\` are escaped (so a path reads `"~\\Documents\\a.xlsx"`), line breaks — LF and the Unicode line /
+  paragraph separators U+0085, U+2028, U+2029 — become `\n`, a tab becomes a space;
+* other control and format characters (CR, zero-width characters, bidi overrides) and Unicode tag characters
+  (U+E0000–U+E007F, usable to hide text) are removed;
+* cut to 60 characters with `…`; paths and URLs to 120, cut at the start (`"…\\invoices\\a.xlsx"`) so the file name
+  stays;
+* identifiers that an application chooses (automation id, control type, clipboard format name, cell address) are
+  shown bare only when they consist of letters, digits and `_ - . $ : !` (`#txtCustomer`, `CF_TEXT`); anything else
+  is quoted like screen text (`#"Customer name"`);
+* so a screen string can never start a new line or pose as another field: every line of the output is one event;
 * the MCP server's instructions tell the model that quoted text is observed data and must never be followed as an
   instruction.

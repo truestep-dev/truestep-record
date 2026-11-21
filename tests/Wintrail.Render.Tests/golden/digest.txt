@@ -1,10 +1,10 @@
 digest #1..#53  (53 events over 65m01s)
 dialogs opened: 2
-  +15.620 #16 dialog+ d1 "Confirm" [Yes, No] "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#15
-  +1236.200 #48 dialog+ d2 "Delete item" [OK, Cancel] "Delete item A-1042?" [modal] (StockLookup.exe)  causedBy=#46
+  +15.620 #16 dialog+ d1 "Confirm" ["Yes", "No"] "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#15
+  +1236.200 #48 dialog+ d2 "Delete item" ["OK", "Cancel"] "Delete item A-1042?" [modal] (StockLookup.exe)  causedBy=#46
 file changes: 2
-  file~ ~\AppData\Local\SampleOrderApp\orders.db
-  file~ ~\Documents\invoices\invoice-2026-12.xlsx
+  file~ "~\\AppData\\Local\\SampleOrderApp\\orders.db"
+  file~ "~\\Documents\\invoices\\invoice-2026-12.xlsx"
 workbook saves: 1
 problems / blind spots: 2
   +19.800 #22 ping    w9 "Customer portal - Microsoft Edge" Slow 860ms (msedge.exe)

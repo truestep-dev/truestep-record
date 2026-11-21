@@ -209,12 +209,28 @@ public class RecordingStoreTests : IDisposable
         var store = new RecordingStore(_root);
         var until = DateTimeOffset.Now.AddMinutes(15);
         store.SetPaused(true, until);
+        File.WriteAllText(store.TrayLogFile, "x\n");
         store.Purge();
         Assert.Equal(until, new RecordingStore(_root).PausedUntil());
+        Assert.False(File.Exists(store.TrayLogFile));  // the pause is kept, the log still goes
         File.WriteAllText(store.ControlFile, "{damaged");
         store.Purge();                                // unreadable → kept as paused, rewritten as a valid flag
         Assert.True(new RecordingStore(_root).IsPaused());
         Assert.Equal(until, new RecordingStore(_root).PausedUntil());
+    }
+
+    [Fact]
+    public void PurgeOfEverythingDeletesTheTrayLogAndItsRotations()
+    {
+        var store = new RecordingStore(_root);
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(store.TrayLogFile, "x\n");
+        File.WriteAllText(store.TrayLogFile + ".1", "x\n");
+        File.WriteAllText(Path.Combine(_root, "tray-settings.json"), "{}");
+        store.Purge();
+        Assert.False(File.Exists(store.TrayLogFile));
+        Assert.False(File.Exists(store.TrayLogFile + ".1"));
+        Assert.True(File.Exists(Path.Combine(_root, "tray-settings.json"))); // settings are not data
     }
 
     [Fact]
