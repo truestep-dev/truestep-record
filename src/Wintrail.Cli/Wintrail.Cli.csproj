@@ -2,6 +2,8 @@
 
   <!-- `wintrail` command. Builds anywhere; `record` runs on Windows only. -->
   <PropertyGroup>
+    <!-- single-file publish (-p:PublishSingleFile=true): native libraries (SQLite e_sqlite3) go inside the exe too -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>wintrail</AssemblyName>

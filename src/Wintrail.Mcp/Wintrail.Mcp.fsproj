@@ -6,6 +6,8 @@
     Cross-platform (net10.0): it only reads the store (Wintrail.Store) and legacy events.jsonl.
   -->
   <PropertyGroup>
+    <!-- single-file publish (-p:PublishSingleFile=true): native libraries (SQLite e_sqlite3) go inside the exe too -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>wintrail-mcp</AssemblyName>

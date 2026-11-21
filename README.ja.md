@@ -53,6 +53,17 @@ dotnet build
 dotnet test          # Windows 専用のテストは Windows 以外ではスキップ
 ```
 
+### 発行（Windows、1 フォルダー）
+
+```sh
+# 単一ファイルの実行ファイル。SQLite のネイティブライブラリも中に含まれます（各プロジェクトで
+# IncludeNativeLibrariesForSelfExtract を設定済み）。.NET ランタイムなしで動かすには --self-contained true を追加。
+dotnet publish src/Wintrail.Cli         -c Release -r win-x64 -p:PublishSingleFile=true -o C:\tools\wintrail
+dotnet publish src/Wintrail.Mcp         -c Release -r win-x64 -p:PublishSingleFile=true -o C:\tools\wintrail
+dotnet publish src/Wintrail.Tray        -c Release -r win-x64 -p:PublishSingleFile=true -o C:\tools\wintrail
+dotnet publish src/Wintrail.BrowserHost -c Release -r win-x64 -p:PublishSingleFile=true -o C:\tools\wintrail
+```
+
 ## コマンド（案）
 
 ```text
