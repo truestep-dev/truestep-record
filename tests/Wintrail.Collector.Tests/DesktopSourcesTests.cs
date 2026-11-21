@@ -42,3 +42,33 @@ public class DesktopSourcesTests
             Assert.True(s.Health.State is HealthState.Healthy or HealthState.Degraded, $"{s.Name}: {s.Health.State} {s.Health.Detail}");
     }
 }
+
+/// <summary>M6 (review): the hidden window's class was never unregistered and its name was per process, so the second
+/// recording started by the tray app failed for the clipboard and session sources.</summary>
+public class MessageLoopClassTests
+{
+    [Fact]
+    public void EveryLoopRegistersItsOwnClassName()
+    {
+        var a = Wintrail.Collector.Sources.Desktop.Os.MessageLoop.WindowClassName("clipboard", 4242, 1);
+        var b = Wintrail.Collector.Sources.Desktop.Os.MessageLoop.WindowClassName("clipboard", 4242, 2);
+        Assert.NotEqual(a, b);
+        Assert.StartsWith("wintrail-clipboard-4242-", a);
+    }
+
+    /// <summary>Two recordings one after the other in one process: both hidden windows are created.</summary>
+    [WindowsFact]
+    public async Task ASecondLoopInTheSameProcessStarts()
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            var loop = new Wintrail.Collector.Sources.Desktop.Os.MessageLoop("test");
+            using var cts = new CancellationTokenSource();
+            nint window = 0;
+            var run = loop.RunAsync(l => { window = l.Window; return () => { }; }, (_, _, _) => null, cts.Token);
+            await cts.CancelAsync();
+            await run.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.NotEqual(0, window);
+        }
+    }
+}

@@ -60,3 +60,4 @@ GetWindowLong
 GetDesktopWindow
 GetAsyncKeyState
 GlobalSize
+UnregisterClass

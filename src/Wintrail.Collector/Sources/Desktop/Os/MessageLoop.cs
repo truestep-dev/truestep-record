@@ -12,7 +12,14 @@ namespace Wintrail.Collector.Sources.Desktop.Os;
 /// </summary>
 internal sealed class MessageLoop(string name, ThreadPriority priority = ThreadPriority.Normal)
 {
+    private static int _instances;
     private uint _threadId;
+    private string? _className;
+    private nint _hInstance;
+
+    /// <summary>A window class name unique per loop instance: a recording restarted in the same process (the tray app)
+    /// registers its classes again while the old ones may not be gone yet.</summary>
+    internal static string WindowClassName(string name, int pid, int instance) => $"wintrail-{name}-{pid}-{instance}";
     private WNDPROC? _wndProc; // kept alive while the window exists
     private Func<uint, nint, nint, nint?>? _handler;
 
@@ -70,8 +77,10 @@ internal sealed class MessageLoop(string name, ThreadPriority priority = ThreadP
     private unsafe void CreateHiddenWindow()
     {
         _wndProc = WndProc;
-        var className = "wintrail-" + name + "-" + Environment.ProcessId;
+        var className = WindowClassName(name, Environment.ProcessId, Interlocked.Increment(ref _instances));
         var hInstance = PInvoke.GetModuleHandle((PCWSTR)null);
+        _className = className;
+        _hInstance = (nint)hInstance;
         fixed (char* cls = className)
         fixed (char* title = "wintrail " + name)
         {
@@ -90,10 +99,15 @@ internal sealed class MessageLoop(string name, ThreadPriority priority = ThreadP
         if (Window == 0) throw new InvalidOperationException($"CreateWindowEx failed: {Marshal.GetLastPInvokeError()}");
     }
 
-    private void DestroyWindow()
+    private unsafe void DestroyWindow()
     {
         if (Window != 0) PInvoke.DestroyWindow((HWND)Window);
         Window = 0;
+        if (_className != null)
+        {
+            fixed (char* cls = _className) PInvoke.UnregisterClass(cls, (HINSTANCE)_hInstance);
+            _className = null;
+        }
     }
 
     private LRESULT WndProc(HWND hwnd, uint msg, WPARAM wParam, LPARAM lParam)
