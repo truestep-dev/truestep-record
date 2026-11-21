@@ -1,7 +1,7 @@
 namespace Wintrail.Collector.Sources.Desktop;
 
 /// <summary>Raw WinEvent → schema verb (before enrichment). Pure; the hook callback calls it with cheap Win32 facts.</summary>
-public static class WinEventMap
+public static partial class WinEventMap
 {
     public const uint EVENT_SYSTEM_FOREGROUND = 0x0003, EVENT_SYSTEM_DIALOGSTART = 0x0010, EVENT_SYSTEM_DIALOGEND = 0x0011,
         EVENT_OBJECT_DESTROY = 0x8001, EVENT_OBJECT_SHOW = 0x8002, EVENT_OBJECT_HIDE = 0x8003, EVENT_OBJECT_FOCUS = 0x8005,
@@ -71,17 +71,24 @@ public static class WinEventMap
     public const int WS_EX_DLGMODALFRAME = 0x0001;
 
     /// <summary>
-    /// Office command bars (the Ribbon, the status bar, the quick-access toolbar) are hosted in windows of class
-    /// <c>MsoCommandBar</c>. Their controls raise value and name changes whenever the selection, the document or the
-    /// zoom changes (Ctrl+N in Excel: Font, Font Size, Fill Color, Zoom …) — state the application displays, not
-    /// something the user changed there. Language-independent, unlike the "Ribbon" / "Status Bar" names.
+    /// Application chrome whose value and name changes reflect state the application displays, not something the user
+    /// changed there: Office command bars (Ribbon, status bar, quick-access toolbar; windows below <c>MsoCommandBar</c> —
+    /// Ctrl+N in Excel raised ten of them) and status bars (Win32 <c>msctls_statusbar32</c>: Notepad's "Ln 1, Col 2" on
+    /// every keystroke). Checked on the event window's class chain before any UIA call.
     /// </summary>
-    public static bool IsOfficeCommandBar(IEnumerable<string> ancestorClasses) => ancestorClasses.Any(c => c == "MsoCommandBar");
+    public static bool IsChrome(IEnumerable<string> ancestorClasses) =>
+        ancestorClasses.Any(c => c is "MsoCommandBar" or "msctls_statusbar32");
 
-    /// <summary>The same rule on an element path, for events that arrive without a window (English and Japanese Office).</summary>
-    public static bool IsOfficeCommandBarPath(string? path) =>
-        path != null && (path.Contains("Pane[@Name='Ribbon']", StringComparison.Ordinal) || path.Contains("Pane[@Name='Status Bar']", StringComparison.Ordinal)
-                         || path.Contains("Pane[@Name='リボン']", StringComparison.Ordinal) || path.Contains("Pane[@Name='ステータス バー']", StringComparison.Ordinal));
+    /// <summary>The same rule on an element: a StatusBar control type on the element or in its path, or an Office
+    /// Ribbon / status bar pane in its path (English and Japanese Office).</summary>
+    public static bool IsChromeElement(string? controlType, string? path) =>
+        controlType == "StatusBar"
+        || (path != null && (StatusBarStep().IsMatch(path)
+            || path.Contains("Pane[@Name='Ribbon']", StringComparison.Ordinal) || path.Contains("Pane[@Name='Status Bar']", StringComparison.Ordinal)
+            || path.Contains("Pane[@Name='リボン']", StringComparison.Ordinal) || path.Contains("Pane[@Name='ステータス バー']", StringComparison.Ordinal)));
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"/StatusBar(\[|/|$)")]
+    private static partial System.Text.RegularExpressions.Regex StatusBarStep();
 }
 
 /// <summary>WTS session notifications and power broadcasts → schema session verbs.</summary>

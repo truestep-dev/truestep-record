@@ -60,7 +60,7 @@ dotnet test          # Windows-only tests are skipped elsewhere
 wintrail record --allow EXCEL.EXE,SampleOrderApp.exe [--folder %USERPROFILE%\Documents] [--read-values]
 wintrail status                       # recordings, size, paused or not
 wintrail pause | resume
-wintrail view [<recording>] [--since <seq>] [--budget <tokens>]
+wintrail view [<recording>] [--since <seq>] [--budget <tokens>] [--ascii]
 wintrail export [<recording>] --out events.jsonl [--elements elements.json]
 wintrail export [<recording>] --format ocel --out log.json   # OCEL 2.0 / --format xes: process mining (docs/export.md)
 wintrail purge [<recording>] --yes
@@ -70,6 +70,14 @@ wintrail mcp [--channels]             # MCP server on stdio
 ```
 
 `--home <dir>` (or `WINTRAIL_HOME`) changes the data directory.
+
+Output is UTF-8 (files, pipes and consoles). Windows PowerShell 5.1 decodes a pipe from a native program with the
+legacy code page, so `→` shows as `ΓåÆ`; set the decoding first, or use `view --ascii` (`->`, `...`):
+
+```powershell
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+wintrail view | Select-String click
+```
 
 ## Using it from Claude (MCP)
 

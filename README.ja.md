@@ -59,7 +59,7 @@ dotnet test          # Windows 専用のテストは Windows 以外ではスキ�
 wintrail record --allow EXCEL.EXE,SampleOrderApp.exe [--folder %USERPROFILE%\Documents] [--read-values]
 wintrail status                       # 記録の一覧・容量・一時停止中か
 wintrail pause | resume
-wintrail view [<記録>] [--since <seq>] [--budget <トークン数>]
+wintrail view [<記録>] [--since <seq>] [--budget <トークン数>] [--ascii]
 wintrail export [<記録>] --out events.jsonl [--elements elements.json]
 wintrail export [<記録>] --format ocel --out log.json   # OCEL 2.0 / --format xes: プロセスマイニング用 (docs/export.md)
 wintrail purge [<記録>] --yes
@@ -69,6 +69,15 @@ wintrail mcp [--channels]             # stdio の MCP サーバ
 ```
 
 `--home <dir>`（または環境変数 `WINTRAIL_HOME`）でデータの置き場所を変えられます。
+
+出力は UTF-8 です（ファイル・パイプ・コンソールとも）。Windows PowerShell 5.1 はネイティブプログラムからのパイプを
+従来のコードページで解釈するため、`→` が `ΓåÆ` のように化けます。先に次を実行するか、`view --ascii`（`->`、`...`）を
+使ってください。
+
+```powershell
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+wintrail view | Select-String click
+```
 
 ## Claude から使う（MCP）
 

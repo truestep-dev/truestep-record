@@ -358,6 +358,7 @@ public sealed class UiaSource(DesktopContext context) : ISource
     {
         if (UiaEventMap.Property(propertyId) is not { } map || !Admit(pid)) return;
         if (Describe(sender, root, pid) is not { } d) return;
+        if (propertyId is UiaIds.ValueValue or UiaIds.Name && !_opt.KeepChromeChanges && WinEventMap.IsChromeElement(d.subject.ControlType, d.subject.Path)) return;
         var t = context.Clock();
         var r = d.subject.Ref!;
         RawValue? before = null, after;
