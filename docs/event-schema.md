@@ -99,7 +99,7 @@ verbs written or reserved today, by family:
 | | `process_start` `process_exit` | `Process`: `exitCode?` |
 | **Recorder** | `mark` | `Mark`: `label` |
 | | `recording_state` | `Recording`: `state` (`Started` `Paused` `Resumed` `Stopped`), `reason?` |
-| | `source_health` | `SourceHealth`: `source`, `state` (`Healthy` `Degraded` `Stopped` `Unavailable`), `dropped`, `errors`, `detail?` |
+| | `source_health` | `SourceHealth`: `source`, `state` (`Healthy` `Degraded` `Stopped` `Unavailable` `Disabled`), `dropped`, `errors`, `detail?` |
 
 Notes:
 
@@ -397,6 +397,9 @@ last responsiveness. The fold is pure and deterministic: the same events always 
   `path` no longer includes the top-level window.
 * Snapshot: open dialogs carry `text`, `owner` (was `ownerExe`) and `modal`; new `values`.
 * Unchanged: `ValueRepr` and every other shape.
+
+* Additive within the 0.2 draft: `HealthState` `Disabled` — a source turned off by the user's settings (no folder for
+  file events, Excel not allowed). Unlike `Unavailable` (the source cannot see), it is not a problem.
 
 ### Stability promises
 

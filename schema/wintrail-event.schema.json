@@ -228,7 +228,8 @@
         "Healthy",
         "Degraded",
         "Stopped",
-        "Unavailable"
+        "Unavailable",
+        "Disabled"
       ]
     },
     "payload": {

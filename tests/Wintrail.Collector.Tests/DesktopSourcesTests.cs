@@ -25,7 +25,7 @@ public class DesktopSourcesTests
         var sources = DesktopSources.Create(new DesktopContext(new DesktopOptions()));
         var ch = Channel.CreateUnbounded<RawEvent>();
         foreach (var s in sources) await s.RunAsync(ch.Writer, CancellationToken.None);
-        Assert.All(sources, s => Assert.Equal(HealthState.Unavailable, s.Health.State));
+        Assert.All(sources, s => Assert.Equal(s.Name == SourceNames.FileSystem ? HealthState.Disabled : HealthState.Unavailable, s.Health.State));
     }
 
     /// <summary>Starts every desktop source in the interactive session for two seconds and stops them again.</summary>

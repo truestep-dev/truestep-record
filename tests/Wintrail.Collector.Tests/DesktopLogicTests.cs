@@ -392,11 +392,14 @@ public class DesktopLogicTests
     }
 
     [Fact]
-    public async Task FileSystemSourceWithoutFoldersIsUnavailableNotSilent()
+    public async Task FileSystemSourceWithoutFoldersIsDisabledNotSilent()
     {
         var src = new FileSystemSource(new DesktopOptions());
         await src.RunAsync(Channel.CreateUnbounded<RawEvent>().Writer, CancellationToken.None);
-        Assert.Equal(HealthState.Unavailable, src.Health.State);
+        Assert.Equal(HealthState.Disabled, src.Health.State);       // turned off by the user, not "cannot see"
+        var missing = new FileSystemSource(new DesktopOptions { Folders = [Path.Combine(Path.GetTempPath(), "no-such-" + Guid.NewGuid().ToString("N"))] });
+        await missing.RunAsync(Channel.CreateUnbounded<RawEvent>().Writer, CancellationToken.None);
+        Assert.Equal(HealthState.Unavailable, missing.Health.State);
     }
 }
 

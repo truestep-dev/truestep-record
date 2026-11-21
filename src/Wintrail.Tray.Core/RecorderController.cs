@@ -129,7 +129,7 @@ public sealed class RecorderController(Func<IRecordingSession?> open, Action<str
     }
 
     /// <summary>Sources that cannot see anything (Unavailable) or stopped, and a store that cannot be written
-    /// (Degraded) — the error state of the icon.</summary>
+    /// (Degraded) — the error state of the icon. Sources turned off by the settings (Disabled) are not problems.</summary>
     public IReadOnlyList<string> Problems()
     {
         IRecordingSession? s;

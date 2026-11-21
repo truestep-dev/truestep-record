@@ -204,7 +204,7 @@ public sealed class ResponsivenessSource(DesktopContext context) : ISource
     public async Task RunAsync(ChannelWriter<RawEvent> output, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows()) { Health.State = HealthState.Unavailable; Health.Detail = "Windows only"; return; }
-        if (_opt.PingInterval <= TimeSpan.Zero) { Health.State = HealthState.Unavailable; Health.Detail = "ping disabled"; return; }
+        if (_opt.PingInterval <= TimeSpan.Zero) { Health.State = HealthState.Disabled; Health.Detail = "ping disabled"; return; }
         int own = Environment.ProcessId;
         try
         {

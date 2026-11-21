@@ -70,7 +70,7 @@ public sealed class ExcelSource(ExcelSourceOptions options) : ISource
         if (!options.Enabled)
         {
             // EXCEL.EXE is not in the allowlist: never attach to it (its events would be dropped anyway)
-            Health.State = HealthState.Unavailable;
+            Health.State = HealthState.Disabled;
             Health.Detail = "EXCEL.EXE not allowed";
             return Task.CompletedTask;
         }

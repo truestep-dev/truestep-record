@@ -48,6 +48,8 @@ public class RecorderControllerTests
         session.StoreState = HealthState.Degraded;
         Assert.Equal(["Store (disk full)"], c.Problems()); // events cannot be stored
         session.StoreState = HealthState.Healthy;
+        session.State = HealthState.Disabled;
+        Assert.Empty(c.Problems());                       // turned off by the settings (no folder, Excel not allowed): not a problem
         session.State = HealthState.Unavailable;
         Assert.Equal(["Uia (not available)"], c.Problems());
         await c.StopAsync();

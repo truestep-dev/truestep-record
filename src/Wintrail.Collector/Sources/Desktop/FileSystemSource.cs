@@ -59,7 +59,8 @@ public sealed class FileSystemSource(DesktopOptions options, Func<DateTimeOffset
         var folders = options.Folders.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (folders.Count == 0)
         {
-            Health.State = HealthState.Unavailable;
+            // no folder chosen = turned off by the user; chosen folders that do not exist = cannot see
+            Health.State = options.Folders.Count == 0 ? HealthState.Disabled : HealthState.Unavailable;
             Health.Detail = options.Folders.Count == 0 ? "no folder allowed (--folder)" : "allowed folders not found";
             return;
         }

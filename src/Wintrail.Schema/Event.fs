@@ -147,7 +147,10 @@ type HealthState =
     | Healthy
     | Degraded
     | Stopped
+    /// The source cannot see anything (not supported here, an API failed).
     | Unavailable
+    /// Turned off by the user's settings (no folder for file events, Excel not allowed): not a problem.
+    | Disabled
 
 /// The application that owns a dialog (its top-level owner window).
 type DialogOwner =
