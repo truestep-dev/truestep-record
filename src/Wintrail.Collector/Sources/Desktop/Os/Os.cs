@@ -87,7 +87,7 @@ internal static class Win
         if ((mods & (Modifiers.LShift | Modifiers.RShift)) != 0) state[0x10] = state[0xA0] = 0x80;
         char* buffer = stackalloc char[8];
         int n = PInvoke.ToUnicodeEx((uint)vk, 0, state, buffer, 8, 0x4, hkl);
-        bool typed = n > 0 && buffer[0] >= 0x20; // control characters (Ctrl+letter) are not typing
+        bool typed = KeyClassifier.TypesCharacter(n, n > 0 ? buffer[0] : '\0');
         new Span<char>(buffer, 8).Clear();
         return typed;
     }

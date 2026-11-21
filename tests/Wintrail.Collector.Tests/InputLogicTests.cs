@@ -236,3 +236,17 @@ public class StuckModifierTests
         Assert.Equal("Ctrl+Alt+NumPad1", KeyClassifier.Classify(0x61, Modifiers.LAlt | Modifiers.LCtrl).Keys);
     }
 }
+
+/// <summary>Review 3, minor 1: AltGr dead keys (ToUnicodeEx returns a negative count) were recorded as "Ctrl+Alt+2".</summary>
+public class DeadKeyTests
+{
+    [Theory]
+    [InlineData(-1, '~', true)]       // French AltGr+2: dead tilde
+    [InlineData(-1, '`', true)]       // Czech AltGr+7: dead grave
+    [InlineData(1, '@', true)]        // German AltGr+Q
+    [InlineData(2, '´', true)]        // a dead key that combined with a stored one
+    [InlineData(0, '\0', false)]      // nothing on this layout: a shortcut
+    [InlineData(1, '\u0011', false)]  // Ctrl+Q control character: a shortcut
+    public void ToUnicodeResultsAreReadCorrectly(int n, char first, bool typed) =>
+        Assert.Equal(typed, KeyClassifier.TypesCharacter(n, first));
+}

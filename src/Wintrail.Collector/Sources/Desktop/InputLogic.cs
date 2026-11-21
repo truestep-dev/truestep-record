@@ -81,6 +81,13 @@ public sealed class KeyClassifier
         return repeat && fact.Kind is not KeyKind.Typing ? default : fact;
     }
 
+    /// <summary>
+    /// Reads a ToUnicodeEx result: a dead key (negative: French AltGr+2 = ~, Czech AltGr+7 = `) and a printable
+    /// character are typing; nothing (0) or a control character (Ctrl+letter) is not.
+    /// </summary>
+    public static bool TypesCharacter(int toUnicodeResult, char first) =>
+        toUnicodeResult < 0 || (toUnicodeResult > 0 && first >= 0x20);
+
     /// <summary>Resets the state (session lock / unlock, desktop switch: key-ups may have been missed).</summary>
     public void Reset() { _down.Clear(); Held = Modifiers.None; }
 
