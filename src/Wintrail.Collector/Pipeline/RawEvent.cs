@@ -41,6 +41,13 @@ public sealed record RawSubject(string Kind)
     /// encoder treats an effect on one of them as <c>sameElement</c>.</summary>
     public IReadOnlyList<string> AncestorRefs { get; init; } = [];
 
+    /// <summary>The browser probe kept names that come from page content (the value window was on when it mapped the
+    /// event). <see cref="LabelOnlyName"/> / <see cref="LabelOnlyPath"/> are the subject without them: the privacy
+    /// filter uses those when the window is not active at the event's time, and flags the event otherwise.</summary>
+    public bool HasContentNames { get; init; }
+    public string? LabelOnlyName { get; init; }
+    public string? LabelOnlyPath { get; init; }
+
     /// <summary>Identity used to coalesce/fuse reports about the same thing.</summary>
     public string Key => Ref ?? $"{Kind}|{ClassName}|{AutomationId}|{Name}|{Path}";
 }

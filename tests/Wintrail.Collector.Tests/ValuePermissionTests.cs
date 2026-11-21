@@ -259,6 +259,34 @@ public sealed class ValuePermissionTests : IDisposable
         Assert.IsType<RawValue.Masked>(Filter("app.exe").Apply(Typed(new RawValue.Plain("1200")))!.Event.After); // value-denied app
     }
 
+    /// <summary>Prune-minors 1: the probe kept content names (window on when it mapped), the window is closed at the
+    /// event's time when the filter sees it: the names are dropped, and the event is still flagged (element table).</summary>
+    [Fact]
+    public void ContentNamesMappedInTheWindowAreDroppedWhenItHasEndedByEventTime()
+    {
+        var w = new ValuePermission();
+        w.Grant(TimeSpan.FromMinutes(5), T0);
+        var f = new PrivacyFilter(new PrivacyOptions
+        {
+            AllowedApps = new(["*"], StringComparer.OrdinalIgnoreCase),
+            AllowedDomains = new Wintrail.Browser.DomainList(["orders.example.com"]),
+            ValuePermission = w,
+        });
+        FusedEvent Click(DateTimeOffset t) => new(
+            new RawEvent(SourceNames.Browser, t, "click", new RawSubject("Element")
+            {
+                Ref = "e7", Name = "Yamada Taro", Path = "/Row[@Name='ACME']/Hyperlink[@Name='Yamada Taro']", Url = "https://orders.example.com/orders",
+                HasContentNames = true, LabelOnlyName = null, LabelOnlyPath = "/Row/Hyperlink",
+            }) { App = new RawApp(1, "msedge.exe") }, [SourceNames.Browser], 1);
+        var inside = f.Apply(Click(T0.AddMinutes(1)))!.Event;
+        Assert.Equal("Yamada Taro", inside.Subject.Name);
+        Assert.True(f.LastHadWindowData);
+        var after = f.Apply(Click(T0.AddMinutes(6)))!.Event;               // the window ended before this event
+        Assert.Null(after.Subject.Name);
+        Assert.Equal("/Row/Hyperlink", after.Subject.Path);
+        Assert.True(f.LastHadWindowData);                                  // flagged: the element entry may hold the names
+    }
+
     [Fact]
     public void PauseAndPurgeEndThePermission()
     {

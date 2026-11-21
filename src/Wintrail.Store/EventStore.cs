@@ -12,6 +12,14 @@ namespace Wintrail.Store;
 /// <see cref="ValueRetainDays"/> days (0 = as long as other events).</summary>
 public sealed record RetentionPolicy(int RetainDays = 30, long MaxBytes = 1L << 30, int ValueRetainDays = 7)
 {
+    /// <summary>Applications whose values are kept as text permanently (<c>--allow-values</c>), comma-separated: their
+    /// rows are never taken for window data by the legacy marker pass (<see cref="EventStore.Prune"/>). Null = not
+    /// known (<c>wintrail prune</c> without a recorder): the marker pass is skipped.</summary>
+    public string? AllowValuesApps { get; init; } = "";
+
+    /// <summary>Rows per transaction when retention updates or deletes rows one by one.</summary>
+    public const int Batch = 500;
+
     /// <summary>Verbs whose events can carry a typed value (before / after).</summary>
     public static IReadOnlyList<string> ValueVerbs { get; } = ["value_change", "text_change", "name_change", "sheet_change"];
 
@@ -146,14 +154,37 @@ public sealed class EventStore : IDisposable
     }
 
     /// <summary>The <c>has_values</c> flag columns (added in place to stores of older versions; readers ignore them).</summary>
+    /// <remarks>The first time, the moment is kept as <c>meta.values_flag_since</c> (Unix ms): rows older than that were
+    /// written without the flag, and only those are left to the marker pass (<see cref="PruneValueWindows"/>). Another
+    /// process adding the column at the same moment is tolerated. A partial index on the flagged rows serves the
+    /// element pass.</remarks>
     private static void EnsureValueColumns(SqliteConnection conn)
     {
-        foreach (var table in new[] { "events", "elements" })
+        bool HasColumn(string table)
         {
             using var cmd = conn.CreateCommand();
             cmd.CommandText = $"SELECT count(*) FROM pragma_table_info('{table}') WHERE name = 'has_values'";
-            if (Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
-                Exec(conn, $"ALTER TABLE {table} ADD COLUMN has_values INTEGER NOT NULL DEFAULT 0");
+            return Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture) > 0;
+        }
+        foreach (var table in new[] { "events", "elements" })
+        {
+            if (HasColumn(table)) continue;
+            try { Exec(conn, $"ALTER TABLE {table} ADD COLUMN has_values INTEGER NOT NULL DEFAULT 0"); }
+            catch (SqliteException) when (HasColumn(table)) { } // another process added it meanwhile
+        }
+        Exec(conn, "INSERT INTO meta (key, value) VALUES ('values_flag_since', $t) ON CONFLICT DO NOTHING", null,
+            ("$t", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)));
+        Exec(conn, "CREATE INDEX IF NOT EXISTS events_flagged ON events(recording_id, subject_ref) WHERE has_values = 1");
+    }
+
+    /// <summary>Runs <paramref name="work"/> for every item, <see cref="RetentionPolicy.Batch"/> per transaction.</summary>
+    private void Batched<T>(IReadOnlyList<T> items, Action<T, SqliteTransaction> work)
+    {
+        for (int i = 0; i < items.Count; i += RetentionPolicy.Batch)
+        {
+            using var tx = _db.BeginTransaction();
+            foreach (var item in items.Skip(i).Take(RetentionPolicy.Batch)) work(item, tx);
+            tx.Commit();
         }
     }
 
@@ -264,8 +295,9 @@ public sealed class EventStore : IDisposable
         if (policy.ValueRetainDays > 0)
         {
             long valueCutoff = now.AddDays(-policy.ValueRetainDays).ToUnixTimeMilliseconds();
-            deleted += PruneValueWindows(valueCutoff);  // value-only verbs inside windows (also rows written before the flag)
-            deleted += PruneFlagged(valueCutoff);       // everything else flagged has_values: redacted in place
+            deleted += PruneFlagged(valueCutoff);       // rows flagged has_values: deleted or redacted in place
+            if (policy.AllowValuesApps != null)
+                deleted += PruneValueWindows(valueCutoff, policy.AllowValuesApps); // rows written before the flag existed
         }
         for (int i = 0; policy.MaxBytes > 0 && i < 64; i++)
         {
@@ -299,8 +331,14 @@ public sealed class EventStore : IDisposable
     /// window, 60 minutes. Uses the clear-text columns only (verb, subject_ref, t): one scan for the markers (daily),
     /// then one delete per window on the t index, no correlated subquery. The markers themselves are kept.
     /// </summary>
-    private int PruneValueWindows(long cutoff)
+    private int PruneValueWindows(long cutoff, string allowValuesApps = "")
     {
+        EnsureValueColumns(_db);
+        // only rows written before the flag existed: newer rows are flagged and handled by PruneFlagged
+        long flagSince = long.TryParse(Meta("values_flag_since"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var fs) ? fs : 0;
+        if (flagSince <= 0) return 0;
+        cutoff = Math.Min(cutoff, flagSince);
+        var keepApps = new HashSet<string>(allowValuesApps.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), StringComparer.OrdinalIgnoreCase);
         const long MaxWindowMs = 60L * 60 * 1000;
         var spans = new List<(string rec, long from, long to)>();
         using (var cmd = _db.CreateCommand())
@@ -333,12 +371,37 @@ public sealed class EventStore : IDisposable
             }
             Flush();
         }
+        // candidates: value-only verbs inside a window, unflagged, not of an --allow-values application; deleted only
+        // when they really hold a value as text (a masked or unread value is not window data)
         var verbs = string.Join(", ", RetentionPolicy.ValueVerbs.Select(v => $"'{v}'"));
-        int deleted = 0;
+        var candidates = new List<(string rec, long seq, byte[] body)>();
         foreach (var (rec, from, to) in spans.Where(x => x.from < cutoff))
-            deleted += Exec(_db, $"DELETE FROM events WHERE recording_id = $r AND verb IN ({verbs}) AND t >= $a AND t <= $b AND t < $c",
-                null, ("$r", rec), ("$a", from), ("$b", to), ("$c", cutoff));
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = $"SELECT seq, app_exe, body FROM events WHERE recording_id = $r AND verb IN ({verbs}) AND t >= $a AND t <= $b AND t < $c AND has_values = 0";
+            cmd.Parameters.AddWithValue("$r", rec);
+            cmd.Parameters.AddWithValue("$a", from);
+            cmd.Parameters.AddWithValue("$b", to);
+            cmd.Parameters.AddWithValue("$c", cutoff);
+            using var rd = cmd.ExecuteReader();
+            while (rd.Read())
+                if (rd.IsDBNull(1) || !keepApps.Contains(rd.GetString(1))) candidates.Add((rec, rd.GetInt64(0), (byte[])rd.GetValue(2)));
+        }
+        var doomed = candidates.Where(x => HoldsTextValue(x.rec, x.seq, x.body)).ToList();
+        int deleted = 0;
+        Batched(doomed, (x, tx) => deleted += Exec(_db, "DELETE FROM events WHERE recording_id = $r AND seq = $s", tx, ("$r", x.rec), ("$s", x.seq)));
         return deleted;
+    }
+
+    /// <summary>Whether a stored event has a value as text in before / after (false when it cannot be read).</summary>
+    private bool HoldsTextValue(string rec, long seq, byte[] body)
+    {
+        try
+        {
+            var o = JsonNode.Parse(Cipher(create: false).Decrypt(body, RowCipher.EventContext(rec, seq)));
+            return (string?)o?["before"]?["kind"] == "Text" || (string?)o?["after"]?["kind"] == "Text";
+        }
+        catch (Exception ex) when (ex is CryptographicException or JsonException or InvalidOperationException) { return false; }
     }
 
     /// <summary>
@@ -351,7 +414,16 @@ public sealed class EventStore : IDisposable
     {
         EnsureValueColumns(_db);
         var verbs = string.Join(", ", RetentionPolicy.ValueVerbs.Select(v => $"'{v}'"));
-        int deleted = Exec(_db, $"DELETE FROM events WHERE has_values = 1 AND t < $c AND verb IN ({verbs})", null, ("$c", cutoff));
+        var doomed = new List<(string rec, long seq)>();
+        using (var cmd = _db.CreateCommand())
+        {
+            cmd.CommandText = $"SELECT recording_id, seq FROM events WHERE has_values = 1 AND t < $c AND verb IN ({verbs})";
+            cmd.Parameters.AddWithValue("$c", cutoff);
+            using var rd = cmd.ExecuteReader();
+            while (rd.Read()) doomed.Add((rd.GetString(0), rd.GetInt64(1)));
+        }
+        int deleted = 0;
+        Batched(doomed, (x, tx) => deleted += Exec(_db, "DELETE FROM events WHERE recording_id = $r AND seq = $s", tx, ("$r", x.rec), ("$s", x.seq)));
         var rows = new List<(string rec, long seq, byte[] body)>();
         using (var cmd = _db.CreateCommand())
         {
@@ -361,15 +433,17 @@ public sealed class EventStore : IDisposable
             while (rd.Read()) rows.Add((rd.GetString(0), rd.GetInt64(1), (byte[])rd.GetValue(2)));
         }
         var cipher = rows.Count > 0 ? Cipher(create: false) : null;
-        foreach (var (rec, seq, body) in rows)
+        Batched(rows, (row, tx) =>
         {
+            var (rec, seq, body) = row;
             var ctx = RowCipher.EventContext(rec, seq);
             string json;
+            // a flagged row that cannot be decrypted cannot be redacted: it is deleted (it is unreadable anyway)
             try { json = cipher!.Decrypt(body, ctx); }
-            catch (CryptographicException) { deleted += Exec(_db, "DELETE FROM events WHERE recording_id = $r AND seq = $s", null, ("$r", rec), ("$s", seq)); continue; }
-            Exec(_db, "UPDATE events SET body = $b, has_values = 0 WHERE recording_id = $r AND seq = $s", null,
+            catch (CryptographicException) { deleted += Exec(_db, "DELETE FROM events WHERE recording_id = $r AND seq = $s", tx, ("$r", rec), ("$s", seq)); return; }
+            Exec(_db, "UPDATE events SET body = $b, has_values = 0 WHERE recording_id = $r AND seq = $s", tx,
                 ("$b", cipher!.Encrypt(RedactWindowData(json), ctx)), ("$r", rec), ("$s", seq));
-        }
+        });
         var elements = new List<(string rec, string id, byte[] body)>();
         using (var cmd = _db.CreateCommand())
         {
@@ -380,16 +454,17 @@ public sealed class EventStore : IDisposable
             using var rd = cmd.ExecuteReader();
             while (rd.Read()) elements.Add((rd.GetString(0), rd.GetString(1), (byte[])rd.GetValue(2)));
         }
-        foreach (var (rec, id, body) in elements)
+        Batched(elements, (row, tx) =>
         {
+            var (rec, id, body) = row;
             var c = Cipher(create: false);
             var ctx = RowCipher.ElementContext(rec, id);
             string json;
             try { json = c.Decrypt(body, ctx); }
-            catch (CryptographicException) { continue; }
-            Exec(_db, "UPDATE elements SET body = $b, has_values = 0 WHERE recording_id = $r AND ref = $i", null,
+            catch (CryptographicException) { return; }
+            Exec(_db, "UPDATE elements SET body = $b, has_values = 0 WHERE recording_id = $r AND ref = $i", tx,
                 ("$b", c.Encrypt(RedactElementNames(json), ctx)), ("$r", rec), ("$i", id));
-        }
+        });
         return deleted;
     }
 

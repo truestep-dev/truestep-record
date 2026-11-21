@@ -97,6 +97,9 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         var values = valueApp ? ValueMode.Label : window ? ValueMode.Window : ValueMode.Masked;
         bool pageText = browser && app != null && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
         var s = e.Subject;
+        // names the browser probe took from page content while the window was on, but the window is not on at the
+        // event's time (it ended in between): the subject without them
+        if (browser && s.HasContentNames && !pageText) s = s with { Name = s.LabelOnlyName, Path = s.LabelOnlyPath };
         var filtered = e with
         {
             App = app,
@@ -111,7 +114,9 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             After = browser ? PageValue(e.After, pageText) : Value(e.After, values),
             Payload = Payload(e.Payload),
         };
-        LastHadWindowData = browser ? pageText
+        // a browser event mapped with content names is flagged even when they were dropped here: the element table
+        // entry the probe registered may hold them
+        LastHadWindowData = browser ? pageText || e.Subject.HasContentNames
             : values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain);
         return f with { Event = filtered };
     }

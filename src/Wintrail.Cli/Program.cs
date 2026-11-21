@@ -330,7 +330,8 @@ public static class Program
     private static int Prune(RecordingStore store, Args a)
     {
         var policy = Retention(a);
-        var r = StoreAdmin.Prune(store.Root, store.Keys, policy, DateTimeOffset.Now);
+        // the --allow-values list of the recordings is not known here: the legacy marker pass is left to the recorder
+        var r = StoreAdmin.Prune(store.Root, store.Keys, policy with { AllowValuesApps = null }, DateTimeOffset.Now);
         Console.WriteLine($"deleted {r.EventsDeleted} events and {r.RecordingsDeleted + r.LegacyRecordingsDeleted} recording(s) "
             + $"(keep {policy.RetainDays} days, max {policy.MaxBytes / (1024 * 1024)} MB; 0 = no limit); store: {r.BytesAfter / 1024.0:0.0} KB in use");
         return 0;
