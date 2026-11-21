@@ -82,6 +82,7 @@ public sealed class EventEncoder(string recordingId, TimeSpan? causalWindow = nu
         RawValue.NotRead => JsonValue.Create("NotRead"),
         RawValue.Empty => JsonValue.Create("Empty"),
         RawValue.Plain p => new JsonObject { ["kind"] = "Text", ["text"] = p.Text },
+        RawValue.Label l => new JsonObject { ["kind"] = "Text", ["text"] = l.Text },
         RawValue.Masked m => m.Hash == null
             ? new JsonObject { ["kind"] = "Masked", ["valueType"] = m.ValueType, ["len"] = m.Length }
             : new JsonObject { ["kind"] = "Masked", ["valueType"] = m.ValueType, ["len"] = m.Length, ["hash"] = m.Hash },

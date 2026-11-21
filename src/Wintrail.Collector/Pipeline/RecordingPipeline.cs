@@ -8,6 +8,13 @@ public sealed class PipelineOptions
     public required string RecordingId { get; init; }
     public required PrivacyOptions Privacy { get; init; }
     public TimeSpan FusionWindow { get; init; } = TimeSpan.FromMilliseconds(300);
+    /// <summary>How long fused events are held before they are written, so late reports (a click whose element UI
+    /// Automation took a moment to identify, a coalesced burst of typing) are still written before their effects.</summary>
+    public TimeSpan ReorderHold { get; init; } = TimeSpan.FromMilliseconds(1500);
+    /// <summary>Element descriptors for elements.json (null = no element table).</summary>
+    public IElementCatalog? Elements { get; init; }
+    /// <summary>Where to write elements.json (every health interval and at stop).</summary>
+    public string? ElementsFile { get; init; }
     /// <summary>Raw events buffered between the sources and the fusion stage; beyond this, events are dropped and counted.</summary>
     public int ChannelCapacity { get; init; } = 10_000;
     public TimeSpan HealthInterval { get; init; } = TimeSpan.FromMinutes(1);
@@ -31,13 +38,24 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         var channel = Channel.CreateBounded<RawEvent>(
             new BoundedChannelOptions(options.ChannelCapacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true },
             _ => Interlocked.Increment(ref _channelDropped));
-        var fusion = new FusionStage(options.FusionWindow);
+        var fusion = new FusionStage(options.FusionWindow, options.ReorderHold);
         var privacy = new PrivacyFilter(options.Privacy);
         var encoder = new EventEncoder(options.RecordingId);
+        var elements = options.Elements is { } catalog && options.ElementsFile != null
+            ? new ElementTableWriter(options.RecordingId, catalog, privacy) : null;
 
         void Emit(FusedEvent f)
         {
-            if (privacy.Apply(f) is { } ok) writer.Write(encoder.Encode(ok));
+            if (privacy.Apply(f) is not { } ok) return;
+            var o = encoder.Encode(ok);
+            writer.Write(o);
+            elements?.Observe(o);
+        }
+        void WriteElements()
+        {
+            if (elements == null || elements.Count == 0) return;
+            try { elements.WriteTo(options.ElementsFile!); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { options.Log($"elements.json: {ex.Message}"); }
         }
         void EmitAll(IEnumerable<FusedEvent> fs) { foreach (var f in fs) Emit(f); }
         void Recorder(string verb, JsonObject payload, string kind = "Recording", string? name = null) =>
@@ -94,7 +112,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                     EmitAll(fusion.Push(raw));
                 }
                 EmitAll(fusion.FlushExpired(now));
-                if (now - lastHealth >= options.HealthInterval) { lastHealth = now; Health(); }
+                if (now - lastHealth >= options.HealthInterval) { lastHealth = now; Health(); WriteElements(); }
             }
         }
         finally
@@ -105,6 +123,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             EmitAll(fusion.FlushAll());
             Health();
             Recorder("recording_state", new JsonObject { ["kind"] = "Recording", ["state"] = "Stopped" });
+            WriteElements();
             options.Log($"recording {options.RecordingId}: {writer.Written} events written, {privacy.Dropped} filtered by privacy rules, {ChannelDropped} dropped (channel full)");
         }
     }

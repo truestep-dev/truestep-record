@@ -116,6 +116,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// Password fields are always masked and never hashed.</summary>
     private RawValue? Value(RawValue? v, bool allowText) => v switch
     {
+        RawValue.Label l => l with { Text = Text(l.Text) ?? "" },
         RawValue.Plain p when allowText && !p.IsPassword => p with { Text = Text(p.Text) ?? "" },
         RawValue.Plain p => new RawValue.Masked(p.ValueType, p.Text.Length, p.IsPassword ? null : Hash(p.Text)),
         _ => v,

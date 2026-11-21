@@ -18,18 +18,25 @@ public sealed record FusedEvent(RawEvent Event, IReadOnlyList<string> Sources, i
 /// </list>
 /// Output order is by first time of each fused event.
 /// </summary>
-public sealed class FusionStage(TimeSpan? window = null)
+public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
 {
     public TimeSpan Window { get; } = window ?? TimeSpan.FromMilliseconds(300);
+
+    /// <summary>How long a fused event is held before it is emitted (at least <see cref="Window"/>). A longer hold lets a
+    /// report that arrives late (e.g. a click whose element took UI Automation 200 ms to identify) still be emitted in
+    /// event-time order, before the effects it caused. Merging still uses <see cref="Window"/>.</summary>
+    public TimeSpan Hold { get; } = hold is { } h && h > (window ?? TimeSpan.FromMilliseconds(300)) ? h : window ?? TimeSpan.FromMilliseconds(300);
 
     private sealed class Pending(RawEvent first)
     {
         public RawEvent Merged = first;
         public readonly DateTimeOffset FirstTime = first.Time;
-        public readonly List<string> Sources = [first.Source];
-        public int Count = 1;
+        public readonly List<string> Sources = [first.Source, .. first.AlsoFrom];
+        /// <summary>Sources that reported (not just contributed to) a merged event: a repeat is a second report from one of them.</summary>
+        public readonly HashSet<string> Reporters = [first.Source];
+        public int Count = Math.Max(1, first.Count);
         public bool AnyComplete = first.PartialReason == null;
-        public int PayloadRank = first.Payload == null ? int.MaxValue : SourceNames.RankOf(first.Source);
+        public int PayloadRank = first.Payload == null ? int.MaxValue : BestRank(first);
     }
 
     private readonly List<Pending> _pending = [];
@@ -57,7 +64,7 @@ public sealed class FusionStage(TimeSpan? window = null)
     /// <summary>Emits everything whose window closed before <paramref name="now"/> (call periodically when idle).</summary>
     public IReadOnlyList<FusedEvent> FlushExpired(DateTimeOffset now)
     {
-        var done = _pending.Where(p => now - p.FirstTime > Window).ToList();
+        var done = _pending.Where(p => now - p.FirstTime > Hold).ToList();
         foreach (var p in done) _pending.Remove(p);
         return done.OrderBy(p => p.FirstTime).Select(ToFused).ToList();
     }
@@ -84,13 +91,14 @@ public sealed class FusionStage(TimeSpan? window = null)
     private static void Merge(Pending p, RawEvent e)
     {
         var m = p.Merged;
-        bool sameSource = p.Sources.Contains(e.Source);
+        bool sameSource = !p.Reporters.Add(e.Source);
         p.Sources.Add(e.Source);
-        if (sameSource) p.Count++; // a repeat from the same source = coalesced; another source = fused (same fact)
+        p.Sources.AddRange(e.AlsoFrom);
+        if (sameSource) p.Count += Math.Max(1, e.Count); // a repeat from the same source = coalesced; another source = fused (same fact)
         p.AnyComplete |= e.PartialReason == null;
 
         JsonObject? payload = m.Payload;
-        int rank = e.Payload == null ? int.MaxValue : SourceNames.RankOf(e.Source);
+        int rank = e.Payload == null ? int.MaxValue : BestRank(e);
         if (e.Payload != null && (payload == null || rank < p.PayloadRank || (sameSource && rank == p.PayloadRank)))
         {
             payload = e.Payload;
@@ -105,6 +113,7 @@ public sealed class FusionStage(TimeSpan? window = null)
             Subject = s with
             {
                 Ref = s.Ref ?? o.Ref,
+                TopLevelRef = s.TopLevelRef ?? o.TopLevelRef,
                 Name = s.Name ?? o.Name,
                 ControlType = s.ControlType ?? o.ControlType,
                 AutomationId = s.AutomationId ?? o.AutomationId,
@@ -118,6 +127,8 @@ public sealed class FusionStage(TimeSpan? window = null)
             Payload = payload,
         };
     }
+
+    private static int BestRank(RawEvent e) => e.AlsoFrom.Count == 0 ? SourceNames.RankOf(e.Source) : e.AlsoFrom.Append(e.Source).Min(SourceNames.RankOf);
 
     private static RawApp? MergeApp(RawApp? a, RawApp? b) =>
         a == null ? b : b == null ? a : a with { Title = b.Title ?? a.Title, Tech = a.Tech ?? b.Tech };

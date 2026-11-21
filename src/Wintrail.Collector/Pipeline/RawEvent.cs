@@ -50,6 +50,9 @@ public abstract record RawValue
     private RawValue() { }
 
     public sealed record Plain(string Text, string ValueType = "string", bool IsPassword = false) : RawValue;
+    /// <summary>Non-sensitive UI text (a label, a window title, a validation message, a state name such as "on"):
+    /// kept as text (schema <c>Text</c>) after the same redaction and length cap as every other label.</summary>
+    public sealed record Label(string Text) : RawValue;
     public sealed record Empty : RawValue;
     public sealed record NotRead : RawValue;
     /// <summary>Masked: type, length and (optionally) a keyed hash. Produced by the privacy filter or by a source that
@@ -70,6 +73,12 @@ public sealed record RawEvent(string Source, DateTimeOffset Time, string Verb, R
     public string? PartialReason { get; init; }
     /// <summary>Schema payload object (<c>{"kind": "...", ...}</c>) or null.</summary>
     public JsonObject? Payload { get; init; }
+    /// <summary>Other sources that contributed to this one report (e.g. a WinEvent enriched by UIA and MSAA is one
+    /// raw event from <c>WinEvent</c> with <c>AlsoFrom = [Uia, Msaa]</c>). They appear in the event's <c>source</c>.</summary>
+    public IReadOnlyList<string> AlsoFrom { get; init; } = [];
+    /// <summary>How many occurrences this report already stands for (a source that coalesces itself, e.g. a burst of
+    /// typing reported as one <c>key</c>). Becomes the event's <c>count</c>.</summary>
+    public int Count { get; init; } = 1;
     /// <summary>True for input facts (click, double_click, right_click, key, shortcut, paste, copy, cut; see
     /// <c>Wintrail.Schema.Verbs.input</c>): the only events later effects are attributed to (causedBy), never merged.</summary>
     public bool IsCause => Wintrail.Schema.Verbs.isInput(Verb);

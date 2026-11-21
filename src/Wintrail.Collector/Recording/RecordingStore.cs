@@ -12,7 +12,7 @@ namespace Wintrail.Collector.Recording;
 ///   control.json                       {"paused": true|false} — written by `wintrail pause/resume`, polled by the recorder
 ///   recordings/&lt;recordingId&gt;/
 ///     events.jsonl                     one event per line (schema/wintrail-event.schema.json)
-///     elements.json                    element table (durable descriptors)  [TODO: written by the UIA source]
+///     elements.json                    element table (durable descriptors of the element refs in events.jsonl)
 ///     recording.json                   {"recordingId","startedAt","stoppedAt"}
 /// </code>
 /// </summary>
@@ -35,6 +35,7 @@ public sealed class RecordingStore(string root)
 
     public string RecordingDir(string id) => Path.Combine(RecordingsDir, id);
     public string EventsFile(string id) => Path.Combine(RecordingDir(id), "events.jsonl");
+    public string ElementsFile(string id) => Path.Combine(RecordingDir(id), "elements.json");
 
     /// <summary>Recording ids, oldest first (ids sort by start time).</summary>
     public IReadOnlyList<string> List() =>
