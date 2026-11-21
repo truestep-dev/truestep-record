@@ -1,0 +1,43 @@
+{
+  "$comment": "Prompt-kind classifier of wintrail (docs/lineage.md#prompt-kinds). Shared by the recorder (C#, desktop AI apps) and the browser extension (TypeScript, imported at build time); both must give the results in tests/shared/prompt-kind-vectors.json. The prompt text is classified locally at send time and then dropped: only the kind (and a keyed hash) is kept.",
+  "version": 1,
+  "normalize": "NFKC, then lowercase (invariant / toLowerCase()). Whitespace is not changed for matching.",
+  "match": "A keyword matches when it occurs in the normalized text. If the keyword starts with an ASCII letter or digit, the character before the match must not be an ASCII letter or digit; if it ends with one, the character after must not be one (so 'code' does not match 'decode', but 'ocrして' matches 'ocr'). Keywords are stored normalized (NFKC, lowercase).",
+  "decide": "The first kind in `order` with at least one matching keyword wins; none = \"other\". Then, if the result is \"transcribe\" and the prompt has an image attachment (kind \"image\" or \"clipboard_image\", or kind \"file\" whose name ends with an `imageExtensions` entry, case-insensitive), the result is \"ocr\" (文字起こし of an image is OCR).",
+  "order": ["ocr", "transcribe", "translate", "table", "summarize", "extract", "code"],
+  "imageExtensions": [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".heic", ".pdf"],
+  "kinds": {
+    "ocr": [
+      "ocr", "読み取", "読みと", "読取", "文字認識", "画像の文字", "画像のテキスト", "画像から文字", "画像からテキスト", "テキスト化", "テキストに起こ", "書かれている文字", "書いてある文字",
+      "read the text", "text from the image", "text from this image", "text in the image", "text in this image", "extract the text", "extract text", "text from the screenshot", "text from this screenshot", "what does the image say", "what does this image say"
+    ],
+    "transcribe": [
+      "文字起こし", "書き起こ", "テープ起こし", "音声をテキスト",
+      "transcribe", "transcription", "transcript"
+    ],
+    "translate": [
+      "翻訳", "訳して", "訳す", "英訳", "和訳", "日本語に", "英語に", "中国語に", "韓国語に",
+      "translate", "translation", "into english", "into japanese", "in english", "in japanese"
+    ],
+    "summarize": [
+      "要約", "まとめて", "まとめる", "まとめを", "要点", "概要", "サマリ", "かいつまんで",
+      "summarize", "summarise", "summary", "tl;dr", "tldr", "key points", "main points", "gist"
+    ],
+    "table": [
+      "表に", "表形式", "表で", "一覧表", "テーブル", "csv", "tsv", "スプレッドシート", "excel形式", "エクセル形式", "列に",
+      "table", "tabular", "spreadsheet", "columns", "as rows"
+    ],
+    "extract": [
+      "抽出", "抜き出", "抜き取", "取り出", "拾って", "洗い出",
+      "extract", "pull out", "list all", "find all"
+    ],
+    "code": [
+      "コード", "プログラム", "関数", "スクリプト", "マクロ", "vba", "正規表現", "sql", "python", "powershell", "javascript", "typescript", "c#", "数式",
+      "code", "function", "script", "program", "regex", "regular expression", "macro", "formula", "compile", "snippet"
+    ]
+  },
+  "hash": {
+    "$comment": "promptHash / conversationHash / nameHash: keyed HMAC-SHA256 over the UTF-8 bytes of the hash-normalized text, lowercase hex of the first 16 bytes (32 characters). Key K_b = HMAC-SHA256(key = the store's data key, message = UTF-8 \"wintrail/browser-hash/v1\"), 32 bytes; the recorder sends it to the extension as `hashKey` (base64) in the policy message and uses the same key for desktop AI apps.",
+    "normalize": "NFKC, trim, every run of whitespace (Unicode White_Space, as matched by JavaScript /\\s+/u and .NET \\s) replaced by one U+0020. No lowercasing."
+  }
+}
