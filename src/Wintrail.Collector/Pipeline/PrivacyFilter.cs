@@ -229,9 +229,21 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" => s,
         "exe" or "ownerExe" => Path.GetFileName(s.Replace('\\', '/')),
         "oldPath" => PathOf(s),
-        "detail" or "error" => Text(ScrubPaths(s)),
+        "detail" or "error" => Diagnostic(ScrubPaths(s)),
         _ => Text(s),
     };
+
+    /// <summary>A recorder diagnostic (source health detail, error): redacted like a label, except that error codes of
+    /// the form <c>0x80010001</c> (HRESULTs: no personal data) survive the digit rule.</summary>
+    internal string Diagnostic(string s)
+    {
+        var parts = HexCode().Split(Tilde(s)); // the capturing group keeps the codes at the odd indexes
+        for (int i = 0; i < parts.Length; i += 2) parts[i] = Redact(parts[i]);
+        return Cap(string.Concat(parts));
+    }
+
+    [GeneratedRegex(@"(\b0x[0-9A-Fa-f]{8}\b)")]
+    private static partial Regex HexCode();
 
     /// <summary>Replaces anything path-like — drive paths (<c>C:\…</c>), UNC paths (<c>\\server\…</c>), <c>~\…</c>
     /// and <c>file:</c> URIs — by "[path]", up to the next quote, colon or line break. For free text that is not a

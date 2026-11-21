@@ -297,3 +297,18 @@ public class IdRedactionTests
         Assert.Equal("x-[number]", step.ClassName);
     }
 }
+
+/// <summary>Final VM run: HRESULTs in source health details became "0x[number]".</summary>
+public class DiagnosticRedactionTests
+{
+    [Fact]
+    public void HexErrorCodesSurviveInDiagnosticsOnly()
+    {
+        var p = new PrivacyFilter(new PrivacyOptions { UserProfile = null });
+        Assert.Equal("WorkbookBeforeSave: 0x80010001", p.PayloadString("detail", "WorkbookBeforeSave: 0x80010001"));
+        Assert.Equal("attach failed hr=0x800401E3; call [number]", p.PayloadString("error", "attach failed hr=0x800401E3; call 090-1234-5678"));
+        Assert.Equal("mail [email] 0x8001010A", p.PayloadString("detail", "mail a@b.example 0x8001010A"));
+        Assert.Equal("0x[number]", p.PayloadString("title", "0x80010001"));            // labels keep the digit rule
+        Assert.Equal("id 0x[number]", p.PayloadString("detail", "id 0x800100011"));      // not an 8-digit code: redacted
+    }
+}
