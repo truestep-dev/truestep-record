@@ -309,7 +309,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
                 info.Name = null; // some edits expose their content as the name
             // the event's window is reliable unless the element was found as "the focused element"; then prefer the
             // element's own window handle, then the window it was last reliably seen in, then the event's window
-            long reliable = ReliableWindow(res.ViaFocused, root, info.NativeHwnd != 0 ? Win.Root((nint)info.NativeHwnd) : 0);
+            long reliable = ReliableWindow(res.ViaFocused, root, res.OwnRoot != 0 ? res.OwnRoot : info.NativeHwnd != 0 ? Win.Root((nint)info.NativeHwnd) : 0);
             nint top = (nint)context.Refs.ResolveTopLevel(context.Refs.Element(info), reliable, root, h => Win.IsWindow((nint)h));
             string topClass = top == root ? f.RootClass : Win.ClassName(top);
             if (top != 0) topRef = context.Refs.TopLevel(top, topClass);

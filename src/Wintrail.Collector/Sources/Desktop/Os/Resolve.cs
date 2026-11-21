@@ -16,6 +16,8 @@ internal sealed record Resolved(ElementInfo Info, string Ref, string? Value, str
     /// <summary>Found as the focused element, not through the event's own window: the event's window says nothing
     /// about where the element lives (a focus WinEvent can still name a dialog that is closing).</summary>
     public bool ViaFocused { get; init; }
+    /// <summary>Root window of the element's nearest ancestor (or itself) with a window handle, 0 = unknown.</summary>
+    public long OwnRoot { get; init; }
 }
 
 /// <summary>
@@ -42,9 +44,14 @@ internal static class Resolve
                     {
                         // the path is relative to the element's own top level, not the event's window (which can be a
                         // closing dialog while the focus is already back in the main window)
-                        long own = info.NativeHwnd != 0 ? Win.Root((nint)info.NativeHwnd) : 0;
-                        long top = PathTopLevel(true, r.TopLevel, own, dc.Refs.KnownTopLevel(dc.Refs.Element(info)));
-                        return Finish(c, f, info, r with { TopLevel = (nint)top }, dc, exe) with { ViaFocused = true };
+                        long known = dc.Refs.KnownTopLevel(dc.Refs.Element(info));
+                        // Office reports focus inside its dialogs on the main window: the element's own window decides.
+                        // Windowless elements (NetUI, WPF) take the nearest ancestor with a handle (a few parent calls,
+                        // element-scope cache), only while the element's window is not known yet
+                        long nativeAncestor = info.NativeHwnd != 0 ? info.NativeHwnd : known == 0 ? Uia.NativeAncestor(c, f) : 0;
+                        long own = nativeAncestor != 0 ? Win.Root((nint)nativeAncestor) : 0;
+                        long top = PathTopLevel(true, r.TopLevel, own, known);
+                        return Finish(c, f, info, r with { TopLevel = (nint)top }, dc, exe) with { ViaFocused = true, OwnRoot = own };
                     }
                 }
             }

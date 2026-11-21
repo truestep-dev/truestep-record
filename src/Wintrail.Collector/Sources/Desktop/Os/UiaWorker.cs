@@ -236,6 +236,23 @@ internal static class Uia
         catch (COMException) { return (null, "read-error"); }
     }
 
+    /// <summary>The window handle of the element's nearest ancestor that has one (parent navigation with an
+    /// element-scope cache, at most <paramref name="maxDepth"/> steps); 0 if none was found.</summary>
+    public static long NativeAncestor(UiaWorker.Ctx c, IUIAutomationElement e, int maxDepth = 8)
+    {
+        var walker = c.Auto.ControlViewWalker;
+        var chain = new List<long>();
+        var cur = e;
+        for (int i = 0; cur != null && i <= maxDepth; i++)
+        {
+            long h = cur.GetCachedPropertyValue(UiaIds.NativeWindowHandle) is int n ? n : 0;
+            chain.Add(h);
+            if (h != 0) break;
+            cur = walker.GetParentElementBuildCache(cur, c.Cache);
+        }
+        return PathBuilder.FirstWindowHandle(chain);
+    }
+
     /// <summary>
     /// The parent chain of <paramref name="e"/> up to the top-level window, with element-scope cache requests only
     /// (O(depth) calls, no subtree or sibling enumeration). Null if the top level was not reached within <paramref name="maxDepth"/>.

@@ -34,6 +34,10 @@ public static class PathBuilder
         return steps;
     }
 
+    /// <summary>The first window handle in a chain from an element upwards (0 = none): the element's own window for
+    /// windowless elements (NetUI controls in Office dialogs, WPF controls).</summary>
+    public static long FirstWindowHandle(IEnumerable<long> nativeHandlesUp) => nativeHandlesUp.FirstOrDefault(h => h != 0);
+
     private static string? Blank(string? s) => string.IsNullOrEmpty(s) ? null : s;
 }
 

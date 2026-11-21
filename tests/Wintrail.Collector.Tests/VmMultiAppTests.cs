@@ -248,3 +248,29 @@ public class VmMultiApp4Tests
         Assert.Null(refs.DialogOpenInfo(refs.TopLevel(0x777, "#32770")));
     }
 }
+
+/// <summary>Focus on an Office dialog's own button (multi4 old seq 187 "Yes", 341 "Save") had topLevelRef w5: Office
+/// raises the focus WinEvent on its main window, and the NetUI button has no window handle of its own.</summary>
+public class VmMultiApp4FocusTests
+{
+    private const long XlMain = 0xDE05B4, FormulaBox = 0x95028A, NetUiInDialog = 0x9502A0;
+
+    [Fact]
+    public void AWindowlessButtonInAnOfficeDialogBelongsToTheDialog()
+    {
+        // Yes (no handle) → pane (no handle) → NetUIHWND (child of the NUIDialog)
+        Assert.Equal(NetUiInDialog, PathBuilder.FirstWindowHandle([0, 0, NetUiInDialog, FormulaBox]));
+        Assert.Equal(0, PathBuilder.FirstWindowHandle([0, 0]));
+
+        var refs = new RefRegistry();
+        var w5 = refs.TopLevel(XlMain, "XLMAIN");
+        var d3 = refs.TopLevel(FormulaBox, "NUIDialog");
+        var yes = refs.Element(new ElementInfo { Pid = 6300, RuntimeId = "42.9831050.2.1", ControlTypeId = UiaIds.ButtonType, Name = "Yes" });
+        long ownRoot = FormulaBox;    // GA_ROOT of the NetUIHWND
+        long reliable = Wintrail.Collector.Sources.Desktop.Os.WinEventSource.ReliableWindow(viaFocused: true, eventRoot: XlMain, elementOwnRoot: ownRoot);
+        long top = refs.ResolveTopLevel(yes, reliable, fallback: XlMain, exists: _ => true);
+        Assert.Equal(d3, refs.TopLevel(top, (string?)null));                          // was w5
+        Assert.Equal(FormulaBox, refs.KnownTopLevel(yes));                             // remembered: no second walk
+        Assert.NotEqual(w5, d3);
+    }
+}
