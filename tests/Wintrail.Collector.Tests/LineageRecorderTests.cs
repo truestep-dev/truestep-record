@@ -145,6 +145,108 @@ public class LineageRecorderTests
         Assert.Null(s.IsBitmap(8));
     }
 
+    // ---- capture arming (review major 1): only the overlay, only its own press / release
+
+    private static readonly CaptureRect Screen = new(0, 0, 1920, 1080);
+
+    [Fact]
+    public void OnlyATopmostFullScreenOverlayArms()
+    {
+        Assert.True(CaptureArming.IsOverlay("ShareX.exe", topmost: true, new CaptureRect(0, 0, 1920, 1080), Screen, Screen));
+        Assert.True(CaptureArming.IsOverlay("ScreenClippingHost.exe", topmost: false, new CaptureRect(-8, -8, 1928, 1088), Screen, Screen));
+        // the ShareX / Greenshot editor, maximized: not the whole screen (taskbar), not topmost
+        Assert.False(CaptureArming.IsOverlay("ShareX.exe", topmost: false, new CaptureRect(0, 0, 1920, 1040), Screen, Screen));
+        Assert.False(CaptureArming.IsOverlay("ShareX.exe", topmost: true, new CaptureRect(100, 100, 900, 700), Screen, Screen));
+        Assert.False(CaptureArming.IsOverlay("mspaint.exe", topmost: true, Screen, Screen, Screen));
+    }
+
+    [Fact]
+    public void StrokesInAnEditorAndMissedReleasesGiveNoRegion()
+    {
+        var a = new CaptureArming();
+        // an editor in front: presses and releases there are never a region
+        a.Foreground(0x20, isOverlay: false, "ShareX.exe", T0);
+        Assert.False(a.Down(false, 10, 10, T0));
+        Assert.Null(a.Up(false, 300, 300, T0.AddSeconds(1)));
+        // the overlay: press and release in it give the region
+        a.Foreground(0x30, isOverlay: true, "ShareX.exe", T0.AddSeconds(2));
+        Assert.Equal(0x30, a.OverlayHwnd);
+        Assert.True(a.Down(true, 100, 100, T0.AddSeconds(3)));
+        Assert.Equal(new CaptureRect(100, 100, 400, 300), a.Up(true, 400, 300, T0.AddSeconds(4)));
+        // a release without its press (missed), or outside the overlay, gives nothing
+        Assert.Null(a.Up(true, 500, 500, T0.AddSeconds(5)));
+        Assert.True(a.Down(true, 100, 100, T0.AddSeconds(6)));
+        Assert.Null(a.Up(false, 400, 300, T0.AddSeconds(7)));
+        // the overlay goes away between press and release: disarmed
+        Assert.True(a.Down(true, 100, 100, T0.AddSeconds(8)));
+        a.Foreground(0x40, isOverlay: false, "notepad.exe", T0.AddSeconds(9));
+        Assert.Equal(0, a.OverlayHwnd);
+        Assert.Null(a.Up(true, 400, 300, T0.AddSeconds(9)));
+        Assert.False(a.OverlayClosedLongAgo(T0.AddSeconds(10)));
+        Assert.True(a.OverlayClosedLongAgo(T0.AddSeconds(13)));
+        Assert.False(a.OverlayClosedLongAgo(T0.AddSeconds(14))); // once
+        // an overlay left in front too long is disarmed
+        a.Foreground(0x30, isOverlay: true, "ShareX.exe", T0.AddSeconds(20));
+        a.Tick(T0.AddSeconds(20) + CaptureArming.MaxArmed + TimeSpan.FromSeconds(1));
+        Assert.Equal(0, a.OverlayHwnd);
+    }
+
+    [Fact]
+    public void OfficeRangeCopiesAreNotImagesAndCapturesBelongToTheirOwner()
+    {
+        Assert.False(LineageState.IsBitmapFormats(["CF_BITMAP", "CF_UNICODETEXT", "Biff12", "HTML Format"])); // Excel cells
+        Assert.False(LineageState.IsBitmapFormats(["CF_DIB", "Rich Text Format"]));
+        Assert.True(LineageState.IsBitmapFormats(["CF_DIB", "CF_BITMAP", "PNG"]));
+        var s = new LineageState();
+        s.StartCapture(new PendingCapture(T0, "ShareX.exe", "region", null, []));
+        Assert.Null(s.TakeCapture(T0.AddSeconds(1), "ScreenClippingHost.exe")); // another tool's image: stays pending
+        Assert.NotNull(s.TakeCapture(T0.AddSeconds(1), "ShareX.exe"));
+        s.StartCapture(new PendingCapture(T0, "ShareX.exe", "region", null, []));
+        s.CancelCapture(); // Escape / overlay closed
+        Assert.Null(s.Capture);
+        // PrintScreen: only an ownerless image completes it, never an application's
+        var print = new PendingCapture(T0, "PrintScreen", "fullscreen", null, []);
+        Assert.Equal("PrintScreen", ClipboardLineage.CaptureFor(print, null, bitmap: true, text: false));
+        Assert.Null(ClipboardLineage.CaptureFor(print, "EXCEL.EXE", bitmap: true, text: false));
+        Assert.True(ClipboardLineage.IsLineageTool("PrintScreen"));
+    }
+
+    [Fact]
+    public void DelayedRenderNumbersStandForTheRecordedUpdate()
+    {
+        var s = new LineageState();
+        s.Alias(42, 41);
+        s.Alias(43, 42);
+        Assert.Equal(41, s.Canonical(43));
+        Assert.Equal(41, s.Canonical(42));
+        Assert.Equal(7, s.Canonical(7));
+    }
+
+    // ---- desktop AI apps: IME and the composer (review major 5)
+
+    [Fact]
+    public void AnImeCommitIsNotASend()
+    {
+        var f = new ImeEnterFilter();
+        Assert.True(f.SendsEnter(KeyClassifier.VK_RETURN));
+        foreach (var _ in Enumerable.Range(0, 4)) Assert.False(f.SendsEnter(ImeEnterFilter.VK_PROCESSKEY)); // composing
+        Assert.False(f.SendsEnter(KeyClassifier.VK_RETURN)); // commits the composition
+        Assert.True(f.SendsEnter(KeyClassifier.VK_RETURN)); // sends
+        f.SendsEnter(ImeEnterFilter.VK_PROCESSKEY);
+        f.SendsEnter(KeyClassifier.VK_LSHIFT); // a modifier does not end it
+        Assert.False(f.SendsEnter(KeyClassifier.VK_RETURN));
+    }
+
+    [Fact]
+    public void OnlyTheComposerSends()
+    {
+        Assert.True(AiAppAdapters.IsComposer("ChatGPT.exe", "Edit", "prompt-textarea", null));
+        Assert.True(AiAppAdapters.IsComposer(@"C:\x\Claude.exe", "Group", null, "ProseMirror break-word"));
+        Assert.False(AiAppAdapters.IsComposer("ChatGPT.exe", "Edit", "search", "SearchBox")); // another field of the app
+        Assert.False(AiAppAdapters.IsComposer("ChatGPT.exe", "Button", "prompt-textarea", null));
+        Assert.False(AiAppAdapters.IsComposer("notepad.exe", "Edit", "prompt-textarea", null));
+    }
+
     // ---- pasted images linked to AI prompts (browser probe)
 
     private static FusedEvent F(RawEvent e) => new(e, [e.Source], 1);

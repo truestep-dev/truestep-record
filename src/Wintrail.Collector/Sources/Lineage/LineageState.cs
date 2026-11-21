@@ -62,15 +62,41 @@ public sealed class LineageState
     public PendingCapture? Capture { get { lock (_lock) return _capture; } }
 
     /// <summary>Takes the capture in progress if it started at most <see cref="CaptureWait"/> before <paramref name="now"/>.</summary>
-    public PendingCapture? TakeCapture(DateTimeOffset now)
+    public PendingCapture? TakeCapture(DateTimeOffset now) => TakeCapture(now, null);
+
+    /// <summary>Takes the capture in progress when it belongs to <paramref name="tool"/> (null = any tool) and started
+    /// at most <see cref="CaptureWait"/> before <paramref name="now"/>. A capture of another tool stays pending.</summary>
+    public PendingCapture? TakeCapture(DateTimeOffset now, string? tool)
     {
         lock (_lock)
         {
             var c = _capture;
+            if (c == null) return null;
+            if (tool != null && !c.Tool.Equals(tool, StringComparison.OrdinalIgnoreCase)) return null;
             _capture = null;
-            return c != null && now - c.Time <= CaptureWait && now >= c.Time - TimeSpan.FromSeconds(1) ? c : null;
+            return now - c.Time <= CaptureWait && now >= c.Time - TimeSpan.FromSeconds(1) ? c : null;
         }
     }
+
+    /// <summary>Cancels the capture in progress (Escape, the overlay closed without an image).</summary>
+    public void CancelCapture() { lock (_lock) _capture = null; }
+
+    private readonly Dictionary<long, long> _aliases = [];
+
+    /// <summary>A delayed render changed the clipboard number of the same content: <paramref name="rendered"/> stands
+    /// for <paramref name="original"/> (the update that was recorded).</summary>
+    public void Alias(long rendered, long original)
+    {
+        lock (_lock)
+        {
+            if (rendered == original) return;
+            if (_aliases.Count > 256) _aliases.Clear();
+            _aliases[rendered] = _aliases.TryGetValue(original, out var o) ? o : original;
+        }
+    }
+
+    /// <summary>The recorded clipboard number for <paramref name="clipSeq"/> (itself, or what a delayed render aliased).</summary>
+    public long Canonical(long clipSeq) { lock (_lock) return _aliases.TryGetValue(clipSeq, out var o) ? o : clipSeq; }
 
     /// <summary>Win+V was pressed (the clipboard history opens): the next clipboard change may be a history item.</summary>
     public void HistoryOpened(DateTimeOffset t) => Interlocked.Exchange(ref _historyTicks, t.UtcTicks);
@@ -94,6 +120,14 @@ public sealed class LineageState
 
     public bool? IsBitmap(long clipSeq) { lock (_lock) return _bitmaps.TryGetValue(clipSeq, out var b) ? b : null; }
 
-    public static bool IsBitmapFormats(IEnumerable<string> formats) =>
-        formats.Any(f => f is "CF_DIB" or "CF_DIBV5" or "CF_BITMAP" or "PNG" or "image/png");
+    /// <summary>An image on the clipboard: a bitmap format and no text format (Office offers CF_BITMAP with copied
+    /// cells and text; that is a text copy, not an image).</summary>
+    public static bool IsBitmapFormats(IEnumerable<string> formats)
+    {
+        var list = formats as IReadOnlyCollection<string> ?? formats.ToList();
+        return list.Any(f => f is "CF_DIB" or "CF_DIBV5" or "CF_BITMAP" or "PNG" or "image/png") && !list.Any(IsTextFormat);
+    }
+
+    public static bool IsTextFormat(string f) =>
+        f is "CF_UNICODETEXT" or "CF_TEXT" or "CF_OEMTEXT" or "HTML Format" or "Rich Text Format" or "Csv" or "CSV" or "text/plain" or "text/html";
 }

@@ -7,7 +7,10 @@ public static class ClipboardLineage
     /// number only) even when they are not in the allow list — they carry no document content of their own.</summary>
     public static bool IsLineageTool(string? exe) =>
         ToolCatalog.IsCaptureOverlay(exe) || ToolCatalog.Of(exe)?.Role == "ocr" && !ToolCatalog.Of(exe)!.Exe.Equals("ONENOTE.EXE", StringComparison.OrdinalIgnoreCase)
-        || ToolCatalog.IsHistoryOwner(exe);
+        || ToolCatalog.IsHistoryOwner(exe) || exe == PrintScreenOwner;
+
+    /// <summary>The pseudo owner of an ownerless image after a PrintScreen key (never the foreground application).</summary>
+    public const string PrintScreenOwner = "PrintScreen";
 
     /// <summary>
     /// The tool of the screen capture that this clipboard change completes, or null: an image owned by a capture tool,
@@ -19,8 +22,9 @@ public static class ClipboardLineage
         bool ownerIsCapture = ToolCatalog.IsCaptureOverlay(ownerExe);
         if (bitmap)
         {
+            // the capture tool's own image; or, without an owner, the image of a pending PrintScreen
             if (ownerIsCapture) return ToolCatalog.Of(ownerExe)!.Exe;
-            return pending?.Tool;
+            return ownerExe == null && pending?.Tool == PrintScreenOwner ? PrintScreenOwner : null;
         }
         if (text && ownerIsCapture)
         {

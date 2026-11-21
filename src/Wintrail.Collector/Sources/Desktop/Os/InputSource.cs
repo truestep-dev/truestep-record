@@ -37,15 +37,21 @@ public sealed class InputSource(DesktopContext context) : ISource
     /// else happens in the callback; the key code is classified (and dropped for typing) on the consumer thread.</summary>
     /// <remarks><c>Stamp</c> is a Stopwatch timestamp taken in the callback: the OS times in the hook structs come from
     /// GetTickCount (15.6 ms steps), too coarse to order a key before the dialog_close it caused a few ms later.</remarks>
-    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, long Stamp, nint Foreground = 0, bool Extended = false, Modifiers Mods = Modifiers.None, long ClipSeq = 0);
+    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, long Stamp, nint Foreground = 0, bool Extended = false, Modifiers Mods = Modifiers.None, long ClipSeq = 0, bool InOverlay = false);
 
     /// <summary>Keys whose press reads the clipboard sequence number in the hook (C, V, X, Insert, Delete: copy / paste /
     /// cut with Ctrl or Shift), before the application acts on them.</summary>
     internal static bool ReadsClipSeq(int vk) => vk is 'C' or 'V' or 'X' or KeyClassifier.VK_INSERT or KeyClassifier.VK_DELETE;
 
-    /// <summary>Set while a capture overlay is in front: the mouse hook then also queues the left button's release (its
-    /// position is the region's corner). Otherwise button releases are passed on untouched, as all movement is.</summary>
-    private volatile bool _captureArmed;
+    /// <summary>The capture overlay window in front (0 = none; <see cref="CaptureArming"/>, decided by the consumer per
+    /// foreground change). The mouse hook compares the foreground window with it — one cheap call — and only then
+    /// queues the left button's release (its position is the region's corner); otherwise releases are passed on
+    /// untouched, as all movement is.</summary>
+    private long _overlayHwnd;
+
+    private readonly CaptureArming _arming = new();
+    private readonly ImeEnterFilter _ime = new();
+    private nint _lastForeground = -1;
 
     /// <summary>Wall-clock time of a Stopwatch timestamp taken earlier (<paramref name="stamp"/>), given the wall clock
     /// <paramref name="now"/> read at Stopwatch time <paramref name="nowStamp"/>. Sub-millisecond resolution.</summary>
@@ -151,11 +157,13 @@ public sealed class InputSource(DesktopContext context) : ISource
         if (code >= 0)
         {
             uint msg = (uint)(nuint)wParam;
-            if (msg is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN || (msg == WM_LBUTTONUP && _captureArmed)) // movement, wheel, other button-ups: untouched
+            long overlay = Interlocked.Read(ref _overlayHwnd);
+            bool inOverlay = overlay != 0 && msg is WM_LBUTTONDOWN or WM_LBUTTONUP && (nint)PInvoke.GetForegroundWindow() == (nint)overlay;
+            if (msg is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN || (msg == WM_LBUTTONUP && inOverlay)) // movement, wheel, other button-ups: untouched
             {
                 long t0 = Stopwatch.GetTimestamp();
                 var s = (MSLLHOOKSTRUCT*)(nint)lParam;
-                Enqueue(new RawInput(true, msg, 0, s->pt.X, s->pt.Y, t0, ClipSeq: msg == WM_LBUTTONDOWN ? CaptureOs.ClipSeq() : 0));
+                Enqueue(new RawInput(true, msg, 0, s->pt.X, s->pt.Y, t0, ClipSeq: msg == WM_LBUTTONDOWN ? CaptureOs.ClipSeq() : 0, InOverlay: inOverlay));
                 Delivery(s->time);
                 Measure(t0);
             }
@@ -261,8 +269,8 @@ public sealed class InputSource(DesktopContext context) : ISource
                     {
                         Write(Slice(slicer.Interrupt()));
                         var button = r.Message == WM_LBUTTONDOWN ? ClickClassifier.Button.Left : r.Message == WM_RBUTTONDOWN ? ClickClassifier.Button.Right : ClickClassifier.Button.Middle;
-                        if (r.Message == WM_LBUTTONUP) { CaptureUp(r.X, r.Y, t); continue; }
-                        if (r.Message == WM_LBUTTONDOWN) CaptureDown(r.X, r.Y, t);
+                        if (r.Message == WM_LBUTTONUP) { CaptureUp(r.InOverlay, r.X, r.Y, t); continue; }
+                        if (r.Message == WM_LBUTTONDOWN) CaptureDown(r.InOverlay, r.X, r.Y, t);
                         if (clicks.Classify(button, t, r.X, r.Y) is { } verb)
                             foreach (var e in Click(verb, t, r.X, r.Y, r.ClipSeq, worker)) Write(e);
                         continue;
@@ -270,6 +278,7 @@ public sealed class InputSource(DesktopContext context) : ISource
                     bool down = r.Message is WM_KEYDOWN or WM_SYSKEYDOWN;
                     if (!down && r.Message is not (WM_KEYUP or WM_SYSKEYUP)) continue;
                     if (context.InputResets != resets) { resets = context.InputResets; keys.Reset(); }
+                    bool imeEnter = down && !_ime.SendsEnter(r.Vk); // an Enter that commits an IME composition sends nothing
                     var fact = keys.OnKey(r.Vk, down, r.Mods, r.Extended, (vk, mods) => Win.TypesCharacter(r.Foreground, vk, mods)); // the key code goes no further than this
                     if (fact.Kind == KeyKind.None) continue;
                     var ctx = Capture(r.Foreground != 0 ? r.Foreground : Win.Foreground());
@@ -280,14 +289,17 @@ public sealed class InputSource(DesktopContext context) : ISource
                         if (fact.Kind is KeyKind.Copy or KeyKind.Cut) context.CopyInputSeen();
                         CaptureKey(fact.Keys, ctx, t);
                         // a prompt sent with Enter in a desktop AI app: the composer is read now (it is emptied right after)
-                        if (fact.Keys == "Enter" && ctx.App is { } ai && ToolCatalog.IsAiChatApp(ai.Exe) && context.Allowed(ai.Exe))
-                            Write(AiPrompt(ctx, t, worker));
+                        if (fact.Keys == "Enter" && !imeEnter && ctx.App is { } ai && ToolCatalog.IsAiChatApp(ai.Exe) && context.Allowed(ai.Exe)
+                            && context.Refs.FocusAt(t) is { } focus && focus.Pid == ai.Pid
+                            && AiAppAdapters.IsComposer(ai.Exe, focus.Subject.ControlType, focus.Subject.AutomationId, focus.Subject.ClassName))
+                            Write(AiPrompt(ctx, t, worker, null));
                         deferred.Enqueue((t, fact, ctx, r.ClipSeq));
                     }
                 }
                 catch (Exception ex) { Health.RecordError($"{ex.GetType().Name}: {ex.Message}"); }
             }
             Flush(stopping);
+            OverlayTick();
             CaptureElement(worker);
             Write(Slice(stopping ? slicer.Interrupt() : slicer.Tick(context.Clock())));
             if (Environment.TickCount64 - lastStats > 10_000) { lastStats = Environment.TickCount64; Health.Detail = Stats(worker); }
@@ -321,6 +333,7 @@ public sealed class InputSource(DesktopContext context) : ISource
     /// of an image into a desktop AI app is remembered for its next prompt.</summary>
     private System.Text.Json.Nodes.JsonObject ClipboardInput(string verb, RawApp app, long window, long clipSeq, string? via, string? keys = null)
     {
+        if (clipSeq != 0) clipSeq = context.Lineage.Canonical(clipSeq); // a delayed render's new number stands for the recorded one
         var range = Path.GetFileName(app.Exe).Equals("EXCEL.EXE", StringComparison.OrdinalIgnoreCase) ? ExcelSelections.Of(app.Pid) : null;
         string? aiTurn = null;
         if (ToolCatalog.IsAiChatApp(app.Exe))
@@ -349,7 +362,17 @@ public sealed class InputSource(DesktopContext context) : ISource
     /// sends a prompt.</summary>
     private IEnumerable<RawEvent> Click(string verb, DateTimeOffset t, int x, int y, long clipSeq, UiaWorker worker)
     {
-        if (ClickOnly(verb, t, x, y, worker, out var res, out var top) is not { } click) yield break;
+        // in a desktop AI app the composer is read before the click is resolved (the press moves the focus to the
+        // button); kept only if the click turns out to be its Send button
+        string? composer = null;
+        nint fgNow = Win.Foreground();
+        if (verb == "click" && fgNow != 0 && Processes.Exe(Win.Pid(fgNow)) is { } fgExe && ToolCatalog.IsAiChatApp(fgExe) && context.Allowed(fgExe)
+            && !context.Options.ValueDenyApps.Contains(Path.GetFileName(fgExe)) && !context.Ping.IsSlow(Win.Pid(fgNow), context.Clock()))
+        {
+            int fgPid = Win.Pid(fgNow);
+            worker.TryRun(c => ComposerText(c, fgPid, fgExe), out composer, out _);
+        }
+        if (ClickOnly(verb, t, x, y, worker, out var res, out var top) is not { } click) { composer = null; yield break; }
         yield return click;
         if (verb != "click" || res == null || click.App is not { } app) yield break;
         if (ClipboardCommands.Classify(res.Info.Name, res.Info.ControlTypeId) is { } command)
@@ -363,8 +386,9 @@ public sealed class InputSource(DesktopContext context) : ISource
             };
         }
         else if (ToolCatalog.IsAiChatApp(app.Exe) && AiAppTurns.IsSendButton(res.Info.Name, res.Info.ControlTypeId)
-                 && AiPrompt(new KeyContext(top, app.Pid, app, null), t + TimeSpan.FromTicks(1), worker) is { } prompt)
+                 && AiPrompt(new KeyContext(top, app.Pid, app, null), t + TimeSpan.FromTicks(1), worker, composer ?? "") is { } prompt)
             yield return prompt;
+        composer = null;
     }
 
     private RawEvent? ClickOnly(string verb, DateTimeOffset t, int x, int y, UiaWorker worker, out Resolved? res, out long topLevel)
@@ -402,47 +426,60 @@ public sealed class InputSource(DesktopContext context) : ISource
 
     // ------------------------------------------------------------------ screen captures (docs/lineage.md#screen-captures)
 
-    private int _downX, _downY;
-    private string? _overlayExe;
     private List<TopWindow>? _zOrder;
     private bool _centreTried = true;
 
-    /// <summary>A left press while a capture tool's overlay is in front (or under the pointer): the region's first
-    /// corner, and the windows in z-order now (the overlay and wintrail excluded). Arms the hook for the release.</summary>
-    private void CaptureDown(int x, int y, DateTimeOffset t)
+    /// <summary>The foreground window, checked once per consumer tick and classified only when it changed: is it a
+    /// capture tool's region overlay? Publishes the overlay handle for the hook; cancels a capture whose overlay closed
+    /// without its image.</summary>
+    private void OverlayTick()
     {
-        _ = t;
-        if (!context.Options.ObserveCaptures || context.IsPaused) { _captureArmed = false; return; }
+        var now = context.Clock();
         nint fg = Win.Foreground();
-        int pid = fg != 0 ? Win.Pid(fg) : 0;
-        var exe = Processes.Exe(pid);
-        if (!ToolCatalog.IsCaptureOverlay(exe))
+        if (fg != _lastForeground)
         {
-            nint under = Win.Root(Win.FromPoint(x, y));
-            pid = under != 0 ? Win.Pid(under) : 0;
-            exe = Processes.Exe(pid);
+            _lastForeground = fg;
+            bool overlay = false;
+            string? exe = null;
+            if (context.Options.ObserveCaptures && !context.IsPaused && fg != 0)
+            {
+                exe = Processes.Exe(Win.Pid(fg));
+                if (ToolCatalog.IsCaptureOverlay(exe) && CaptureOs.Bounds(fg) is { } bounds)
+                    overlay = CaptureArming.IsOverlay(exe, (Win.ExStyle(fg) & 0x8) != 0 /* WS_EX_TOPMOST */, bounds, CaptureOs.PrimaryScreen(), CaptureOs.VirtualScreen());
+            }
+            _arming.Foreground(fg, overlay, exe == null ? null : Path.GetFileName(exe.Replace('\\', '/')), now);
         }
-        if (!ToolCatalog.IsCaptureOverlay(exe)) { _captureArmed = false; _zOrder = null; return; }
-        _overlayExe = Path.GetFileName(exe!.Replace('\\', '/'));
-        _downX = x;
-        _downY = y;
-        _zOrder = CaptureOs.ZOrder(new HashSet<int> { pid, Environment.ProcessId });
-        _captureArmed = true;
+        _arming.Tick(now);
+        if (_arming.OverlayClosedLongAgo(now) && context.Lineage.Capture is { } p && p.Tool != ClipboardLineage.PrintScreenOwner && p.Time < now - CaptureArming.CloseGrace)
+            context.Lineage.CancelCapture();
+        if (_arming.OverlayHwnd == 0) _zOrder = null;
+        Interlocked.Exchange(ref _overlayHwnd, _arming.OverlayHwnd);
     }
 
-    /// <summary>The release in the overlay: a drag is a region, a click a window (the one under the point).</summary>
-    private void CaptureUp(int x, int y, DateTimeOffset t)
+    /// <summary>A left press the hook saw in the overlay: the region's first corner, and the windows in z-order now
+    /// (the overlay and wintrail excluded).</summary>
+    private void CaptureDown(bool inOverlay, int x, int y, DateTimeOffset t)
     {
-        _captureArmed = false;
-        if (_zOrder == null || _overlayExe == null) return;
-        var rect = CaptureRect.FromCorners(_downX, _downY, x, y);
-        bool drag = CaptureRegion.IsDrag(rect);
-        var region = drag ? rect : _zOrder.FirstOrDefault(w => w.Rect.Contains(x, y))?.Rect;
-        var hits = region is { } r ? CaptureRegion.Select(_zOrder, r) : [];
-        context.Lineage.StartCapture(new PendingCapture(t, _overlayExe, drag ? "region" : region != null ? "window" : "unknown", region,
+        if (!_arming.Down(inOverlay, x, y, t)) { _zOrder = null; return; }
+        int overlayPid = Win.Pid((nint)_arming.OverlayHwnd);
+        _zOrder = CaptureOs.ZOrder(new HashSet<int> { overlayPid, Environment.ProcessId });
+    }
+
+    /// <summary>The release in the overlay: a drag is a region, a click a window (the one under the point). A release
+    /// outside the overlay, or without its press, gives nothing.</summary>
+    private void CaptureUp(bool inOverlay, int x, int y, DateTimeOffset t)
+    {
+        var tool = _arming.OverlayExe;
+        var rect = _arming.Up(inOverlay, x, y, t);
+        var z = _zOrder;
+        _zOrder = null;
+        if (rect is not { } rr || z == null || tool == null) return;
+        bool drag = CaptureRegion.IsDrag(rr);
+        var region = drag ? rr : z.FirstOrDefault(w => w.Rect.Contains(x, y))?.Rect;
+        var hits = region is { } r ? CaptureRegion.Select(z, r) : [];
+        context.Lineage.StartCapture(new PendingCapture(t, tool, drag ? "region" : region != null ? "window" : "unknown", region,
             hits.Select(h => CapturedEntry(h.Window)).ToList()));
         _centreTried = !drag;
-        _zOrder = null;
     }
 
     /// <summary>A window under a capture as recorded: exe, ref and title for applications that are recorded, the
@@ -459,6 +496,7 @@ public sealed class InputSource(DesktopContext context) : ISource
     {
         if (keys == null || !context.Options.ObserveCaptures || context.IsPaused) return;
         if (keys == "Win+V") { context.Lineage.HistoryOpened(t); return; }
+        if (keys == "Escape" && context.Lineage.Capture != null) { context.Lineage.CancelCapture(); return; } // the capture was abandoned
         string? mode = keys switch
         {
             "PrintScreen" or "Win+PrintScreen" or "Ctrl+PrintScreen" or "Shift+PrintScreen" => "fullscreen",
@@ -511,13 +549,13 @@ public sealed class InputSource(DesktopContext context) : ISource
 
     /// <summary>A prompt sent in a desktop AI app: the composer (the focused element) is read once, now, to classify and
     /// hash it; the text is kept only while the value window is on (the privacy filter checks again by event time).</summary>
-    private RawEvent? AiPrompt(KeyContext ctx, DateTimeOffset t, UiaWorker worker)
+    private RawEvent? AiPrompt(KeyContext ctx, DateTimeOffset t, UiaWorker worker, string? preRead)
     {
         if (ctx.App is not { } app || context.IsPaused || ctx.Foreground == 0) return null;
         var exe = Path.GetFileName(app.Exe.Replace('\\', '/'));
-        string? text = null;
-        if (!context.Options.ValueDenyApps.Contains(exe) && !context.Ping.IsSlow(app.Pid, context.Clock()))
-            worker.TryRun(c => ComposerText(c, app.Pid), out text, out _);
+        string? text = preRead is { Length: > 0 } ? preRead : null;
+        if (preRead == null && !context.Options.ValueDenyApps.Contains(exe) && !context.Ping.IsSlow(app.Pid, context.Clock()))
+            worker.TryRun(c => ComposerText(c, app.Pid, exe), out text, out _);
         bool keep = context.Options.TemporaryValues?.Invoke() == true;
         var (subject, payload) = context.AiApps.Prompt(app.Exe, ctx.Foreground, Win.Text((nint)ctx.Foreground), text, keep);
         text = null; // the text goes no further than the classifier, the hash and (in the value window) the payload
@@ -530,12 +568,14 @@ public sealed class InputSource(DesktopContext context) : ISource
     }
 
     /// <summary>The focused element's value, when it is an editable, non-password element of <paramref name="pid"/>.</summary>
-    private static string? ComposerText(UiaWorker.Ctx c, int pid)
+    private static string? ComposerText(UiaWorker.Ctx c, int pid, string exe)
     {
         var e = c.Auto.GetFocusedElementBuildCache(c.Cache);
         if (e == null) return null;
         var info = Uia.Extract(e);
         if (info.Pid != pid || info.IsPassword || !info.HasValue) return null;
+        // only the app's composer (its adapter), never another field of the app
+        if (!AiAppAdapters.IsComposer(exe, info.ControlTypeId != 0 ? UiaIds.ControlTypeName(info.ControlTypeId) : null, info.AutomationId, info.ClassName)) return null;
         return e.GetCurrentPropertyValue(UiaIds.ValueValue) as string;
     }
 }

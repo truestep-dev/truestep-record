@@ -23,7 +23,7 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
 
     private long _timeouts, _repeats, _optedOut;
     private ClipboardReports.Content? _previous;
-    private long _copiesAtPrevious;
+    private long _copiesAtPrevious, _previousClipSeq;
 
     public async Task RunAsync(ChannelWriter<RawEvent> output, CancellationToken ct)
     {
@@ -56,45 +56,56 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
         {
             try
             {
-                nint top = owner != 0 ? Win.Root(owner) : Win.Foreground();
-                int pid = top != 0 ? Win.Pid(top) : 0;
-                var exe = owner != 0 || top != 0 ? Processes.Exe(pid) : null;
                 // capture / OCR tools and the clipboard history: recorded as formats and number only (docs/lineage.md),
-                // also when they are not in the allow list; so is an image after a PrintScreen key
+                // also when they are not in the allow list; so is an ownerless image after a PrintScreen key
                 var pending = context.Options.ObserveCaptures ? context.Lineage.Capture : null;
+                bool printScreen = owner == 0 && pending?.Tool == ClipboardLineage.PrintScreenOwner;
+                nint top = owner != 0 ? Win.Root(owner) : printScreen ? 0 : Win.Foreground();
+                int pid = top != 0 ? Win.Pid(top) : 0;
+                var exe = top != 0 ? Processes.Exe(pid) : null;
                 bool tool = context.Options.ObserveCaptures && ClipboardLineage.IsLineageTool(exe);
-                bool allowed = context.Allowed(exe);
-                if (!allowed && !tool && pending == null) continue;
+                bool allowed = !printScreen && context.Allowed(exe);
+                if (!allowed && !tool && !printScreen) continue;
                 if (context.IsPaused) continue; // nothing is recorded while paused: do not even read the clipboard
                 var app = allowed ? Processes.App(pid, top) : null;
-                var (formats, len, hash, partial, optedOut, image) = ReadWithTimeout(allowed && context.Options.ClipboardText, exe, readImageSize: tool || pending != null);
+                var (formats, len, hash, partial, optedOut, image) = ReadWithTimeout(allowed && context.Options.ClipboardText, exe, readImageSize: tool || printScreen);
                 if (optedOut) { Interlocked.Increment(ref _optedOut); continue; } // the owner asked monitors to ignore it
                 bool bitmap = LineageState.IsBitmapFormats(formats);
-                if (!allowed && !tool && !bitmap) continue; // a PrintScreen is pending, but this is not its image
+                if (printScreen && !bitmap) continue; // a PrintScreen is pending, but this is not its image
                 var content = new ClipboardReports.Content(pid, formats, len, hash);
                 long copies = context.CopyInputs;
                 bool repeat = partial == null && ClipboardReports.IsRepeat(_previous, content, copies != _copiesAtPrevious);
                 if (partial == null) { _previous = content; _copiesAtPrevious = copies; }
-                if (repeat) { Interlocked.Increment(ref _repeats); continue; } // a delayed render, not a new copy
+                if (repeat)
+                {
+                    // a delayed render: the same content under a new number; a paste that reads the new number still
+                    // links to the update that was recorded
+                    if (clipSeq != 0 && _previousClipSeq != 0) context.Lineage.Alias(clipSeq, _previousClipSeq);
+                    Interlocked.Increment(ref _repeats);
+                    continue;
+                }
+                if (partial == null) _previousClipSeq = clipSeq;
                 Health.LastEventAt = t;
                 if (clipSeq != 0) context.Lineage.NoteClipboard(clipSeq, bitmap);
-                var exeName = exe == null ? null : Path.GetFileName(exe.Replace('\\', '/'));
-                if (ClipboardLineage.CaptureFor(tool || owner == 0 || allowed ? pending : null, exeName, bitmap, formats.Contains("CF_UNICODETEXT")) is { } toolName)
+                var exeName = printScreen ? ClipboardLineage.PrintScreenOwner : exe == null ? null : Path.GetFileName(exe.Replace('\\', '/'));
+                bool text = formats.Any(LineageState.IsTextFormat);
+                if (context.Options.ObserveCaptures && ClipboardLineage.CaptureFor(pending, printScreen ? null : exeName, bitmap, text) is { } toolName)
                 {
-                    var p = context.Lineage.TakeCapture(t) ?? new PendingCapture(t, toolName, "unknown", null, []);
+                    // the pending capture of this very tool (a capture of another tool stays pending)
+                    var p = context.Lineage.TakeCapture(t, toolName) ?? new PendingCapture(t, toolName, "unknown", null, []);
                     output.TryWrite(new RawEvent(SourceNames.Clipboard, t, "screen_capture", new RawSubject("Process") { Name = toolName })
                     {
                         AlsoFrom = [SourceNames.Input],
                         Payload = CaptureRegion.Payload(toolName, p.Mode, p.Rect, p.Captured, clipSeq != 0 ? clipSeq : null, image),
                     });
                 }
-                bool history = ToolCatalog.IsHistoryOwner(exe) || (owner == 0 && context.Lineage.HistoryOpenSince(t, TimeSpan.FromSeconds(15)));
+                bool history = ToolCatalog.IsHistoryOwner(exe) || (owner == 0 && !printScreen && context.Lineage.HistoryOpenSince(t, TimeSpan.FromSeconds(15)));
                 var range = exeName != null && exeName.Equals("EXCEL.EXE", StringComparison.OrdinalIgnoreCase) ? ExcelSelections.Of(pid) : null;
                 output.TryWrite(new RawEvent(SourceNames.Clipboard, t, "clipboard_update", new RawSubject("Clipboard"))
                 {
                     App = app,
                     PartialReason = partial,
-                    Payload = DesktopEvents.ClipboardPayload(formats, len, hash, exe, clipSeq != 0 ? clipSeq : null, history, range),
+                    Payload = DesktopEvents.ClipboardPayload(formats, len, hash, printScreen ? ClipboardLineage.PrintScreenOwner : exe, clipSeq != 0 ? clipSeq : null, history, range),
                 });
             }
             catch (Exception ex) { Health.RecordError($"{ex.GetType().Name}: {ex.Message}"); }
