@@ -163,8 +163,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
     {
         nint w = f.Root != 0 ? f.Root : f.Hwnd;
         var verb = f.Verb;
-        bool dialog = verb is "dialog_open" or "dialog_close" || context.Refs.IsDialog(w)
-                      || (verb == "window_show" && WinEventMap.IsDialogClass(f.RootClass));
+        bool dialog = verb is "dialog_open" or "dialog_close" || context.Refs.IsDialog(w) || WinEventMap.IsDialogClass(f.RootClass);
         nint owner = Win.Owner(w);
         nint ownerRoot = owner != 0 ? Win.Root(owner) : 0;
         var fact = new WindowFact(w, f.RootClass, f.Title, app, ownerRoot, ownerRoot != 0 && Win.IsWindow(ownerRoot) ? !Win.IsEnabled(ownerRoot) : null);
@@ -235,7 +234,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
             else if (res == null) partial = "no_element";
         }
 
-        var topRef = root != 0 ? context.Refs.TopLevel(root) : null;
+        var topRef = root != 0 ? context.Refs.TopLevel(root, f.RootClass) : null;
         RawSubject subject;
         if (res != null)
         {
@@ -243,6 +242,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
             if (res.Value != null && info.ControlTypeId is UiaIds.EditType or UiaIds.DocumentType && info.Name == res.Value)
                 info.Name = null; // some edits expose their content as the name
             subject = DesktopEvents.ElementSubject(info, context.Refs, topRef, exe, f.RootClass, f.Title);
+            context.Refs.NoteTopLevel(subject.Ref!, root);
         }
         else subject = new RawSubject("Element") { TopLevelRef = topRef, ClassName = f.ClassName.Length > 0 ? f.ClassName : null };
 
@@ -259,7 +259,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         switch (f.Verb)
         {
             case "focus" when res != null:
-                context.Refs.Focus = new FocusFact(f.Pid, subject, e.App);
+                context.Refs.SetFocus(f.T, new FocusFact(f.Pid, subject, e.App));
                 break;
             case "value_change":
                 var after = res == null ? RawValue.NotReadValue : ValuePolicy.ToRaw(res.ValueSkip, res.Value);
@@ -283,7 +283,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
     {
         nint h = f.Hwnd != 0 ? f.Hwnd : f.Root;
         var (hkl, open, conv) = Win.InputState(h);
-        var topRef = f.Root != 0 ? context.Refs.TopLevel(f.Root) : null;
+        var topRef = f.Root != 0 ? context.Refs.TopLevel(f.Root, f.RootClass) : null;
         return new RawEvent(SourceNames.WinEvent, f.T, f.Verb, new RawSubject("Ime") { TopLevelRef = topRef, ClassName = f.ClassName.Length > 0 ? f.ClassName : null })
         {
             App = app,

@@ -37,6 +37,10 @@ public sealed record RawSubject(string Kind)
     public string? Path { get; init; }
     public string? Url { get; init; }
 
+    /// <summary>Refs of ancestors that act for this element (e.g. the Button around the clicked Text). Not written; the
+    /// encoder treats an effect on one of them as <c>sameElement</c>.</summary>
+    public IReadOnlyList<string> AncestorRefs { get; init; } = [];
+
     /// <summary>Identity used to coalesce/fuse reports about the same thing.</summary>
     public string Key => Ref ?? $"{Kind}|{ClassName}|{AutomationId}|{Name}|{Path}";
 }

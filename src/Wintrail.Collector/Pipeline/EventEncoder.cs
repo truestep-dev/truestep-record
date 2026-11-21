@@ -18,7 +18,7 @@ public sealed class EventEncoder(string recordingId, TimeSpan? causalWindow = nu
     public TimeSpan CausalWindow { get; } = causalWindow ?? TimeSpan.FromSeconds(2);
     public long LastSeq { get; private set; }
 
-    private (long seq, DateTimeOffset t, int? pid, string subjectKey)? _lastCause;
+    private (long seq, DateTimeOffset t, int? pid, string subjectKey, IReadOnlyList<string> ancestors)? _lastCause;
 
     /// <summary>Encodes one fused event (after the privacy filter) and returns its JSON object.</summary>
     public JsonObject Encode(FusedEvent f)
@@ -28,12 +28,12 @@ public sealed class EventEncoder(string recordingId, TimeSpan? causalWindow = nu
         long? causedBy = null;
         string? confidence = null;
         if (e.IsCause)
-            _lastCause = (seq, e.Time, e.App?.Pid, e.Subject.Key);
+            _lastCause = (seq, e.Time, e.App?.Pid, e.Subject.Key, e.Subject.AncestorRefs);
         else if (_lastCause is { } c && e.Time - c.t <= CausalWindow && e.Time >= c.t && (c.pid == null || e.App == null || c.pid == e.App.Pid))
         {
             causedBy = c.seq;
             confidence = c.pid == null || e.App == null ? "timeWindowOnly"
-                : c.subjectKey == e.Subject.Key ? "sameElement"
+                : c.subjectKey == e.Subject.Key || (e.Subject.Ref != null && c.ancestors.Contains(e.Subject.Ref)) ? "sameElement"
                 : "sameProcess";
         }
         var actor = Wintrail.Schema.ActorModule.Derive(e.Verb, e.Subject.Kind, e.App != null, confidence);

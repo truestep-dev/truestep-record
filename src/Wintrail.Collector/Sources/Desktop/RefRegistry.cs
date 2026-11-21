@@ -21,8 +21,10 @@ public sealed class RefRegistry : IElementCatalog
     private readonly HashSet<string> _openDialogs = [];
     private readonly Dictionary<string, string> _elements = [];
     private readonly Dictionary<string, ElementDescription> _descriptions = [];
+    private readonly Dictionary<string, long> _elementTop = [];
+    private readonly List<(DateTimeOffset t, FocusFact f)> _focus = [];
     private int _w, _d, _e;
-    private FocusFact? _focus;
+    public const int FocusHistory = 64;
 
     /// <summary>Upper bound on remembered elements (a very long recording starts new refs after this; old refs stay valid in the file).</summary>
     public int MaxElements { get; init; } = 100_000;
@@ -39,13 +41,52 @@ public sealed class RefRegistry : IElementCatalog
         }
     }
 
+    /// <summary>The ref of a top-level window whose class is known: a <c>#32770</c> window is a dialog from its first
+    /// event on (foreground, focus inside it, show), so all of them use the same <c>d</c> ref.</summary>
+    public string TopLevel(long hwnd, string? className) => TopLevel(hwnd, WinEventMap.IsDialogClass(className) || IsDialog(hwnd));
+
     /// <summary>The ref already assigned to <paramref name="hwnd"/>, or null.</summary>
     public string? PeekTopLevel(long hwnd) { lock (_lock) return _windows.GetValueOrDefault(hwnd); }
 
     public bool IsDialog(long hwnd) { lock (_lock) return _windows.TryGetValue(hwnd, out var r) && r[0] == 'd'; }
 
-    /// <summary>Forgets a destroyed window (window handles are reused).</summary>
-    public void Forget(long hwnd) { lock (_lock) _windows.Remove(hwnd); }
+    /// <summary>Forgets a destroyed window (window handles are reused), and which elements lived in it.</summary>
+    public void Forget(long hwnd)
+    {
+        lock (_lock)
+        {
+            _windows.Remove(hwnd);
+            foreach (var k in _elementTop.Where(kv => kv.Value == hwnd).Select(kv => kv.Key).ToList()) _elementTop.Remove(k);
+        }
+    }
+
+    /// <summary>Remembers the top-level window an element was reliably seen in (from its own window handle, a per-window
+    /// UIA subscription, the WinEvent's window, or the window under the pointer).</summary>
+    public void NoteTopLevel(string elementRef, long hwnd)
+    {
+        if (hwnd == 0) return;
+        lock (_lock)
+        {
+            if (_elementTop.Count > MaxElements) _elementTop.Clear();
+            _elementTop[elementRef] = hwnd;
+        }
+    }
+
+    /// <summary>
+    /// The top-level window of an element event: the <paramref name="reliable"/> one when the event names it (and it is
+    /// remembered), else the window the element was last reliably seen in (if it still exists), else
+    /// <paramref name="fallback"/> (the foreground window of the same process, which can be a closing dialog).
+    /// </summary>
+    public long ResolveTopLevel(string elementRef, long reliable, long fallback, Func<long, bool> exists)
+    {
+        if (reliable != 0) { NoteTopLevel(elementRef, reliable); return reliable; }
+        var known = KnownTopLevel(elementRef);
+        return known != 0 && exists(known) ? known : fallback;
+    }
+
+    /// <summary>The top-level window an element was last reliably seen in, or 0. Used for UIA focus events, which carry
+    /// no window: the foreground window at callback time can be a dialog that is just closing.</summary>
+    public long KnownTopLevel(string elementRef) { lock (_lock) return _elementTop.GetValueOrDefault(elementRef); }
 
     /// <summary>Marks a dialog open; returns false when it already was (dialog_open is reported by several WinEvents).</summary>
     public bool DialogOpened(string dialogRef) { lock (_lock) return _openDialogs.Add(dialogRef); }
@@ -92,8 +133,32 @@ public sealed class RefRegistry : IElementCatalog
 
     public ElementDescription? Describe(string localRef) { lock (_lock) return _descriptions.GetValueOrDefault(localRef); }
 
-    /// <summary>The element that has the keyboard focus, as last reported (keys and shortcuts are attributed to it).</summary>
-    public FocusFact? Focus { get { lock (_lock) return _focus; } set { lock (_lock) _focus = value; } }
+    /// <summary>Records a focus change at the time it happened (out-of-order reports are inserted in time order).</summary>
+    public void SetFocus(DateTimeOffset t, FocusFact focus)
+    {
+        lock (_lock)
+        {
+            int i = _focus.Count;
+            while (i > 0 && _focus[i - 1].t > t) i--;
+            _focus.Insert(i, (t, focus));
+            if (_focus.Count > FocusHistory) _focus.RemoveAt(0);
+        }
+    }
+
+    /// <summary>The element that had the keyboard focus at <paramref name="t"/>: the last focus change at or before it.
+    /// Keys are attributed with this, not with the focus at processing time (which may already be a dialog the key opened).</summary>
+    public FocusFact? FocusAt(DateTimeOffset t)
+    {
+        lock (_lock)
+        {
+            for (int i = _focus.Count - 1; i >= 0; i--)
+                if (_focus[i].t <= t) return _focus[i].f;
+            return null;
+        }
+    }
+
+    /// <summary>The latest focus change.</summary>
+    public FocusFact? Focus { get { lock (_lock) return _focus.Count == 0 ? null : _focus[^1].f; } }
 }
 
 /// <summary>The focused element: subject and app, as the focus event reported them.</summary>

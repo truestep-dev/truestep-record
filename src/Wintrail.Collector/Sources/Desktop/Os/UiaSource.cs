@@ -276,19 +276,22 @@ public sealed class UiaSource(DesktopContext context) : ISource
     }
 
     /// <summary>Element subject + app of a callback's sender, or null when it must not be recorded.</summary>
-    private (ElementInfo info, RawSubject subject, RawApp app, string exe)? Describe(IUIAutomationElement sender, long root, int pid)
+    /// <param name="root">the subscribed window the event came from (reliable), or 0 (focus events).</param>
+    /// <param name="fallbackRoot">used only when neither the event nor earlier events tell the element's window.</param>
+    private (ElementInfo info, RawSubject subject, RawApp app, string exe)? Describe(IUIAutomationElement sender, long root, int pid, long fallbackRoot = 0)
     {
         var info = Uia.Extract(sender);
         if (info.Pid == 0) info.Pid = pid;
         if (info.Pid == _ownPid) return null;
         var exe = Processes.Exe(info.Pid);
         if (!context.Allowed(exe)) { Interlocked.Increment(ref _filtered); return null; }
-        nint top = (nint)root;
-        if (top == 0) top = info.NativeHwnd != 0 ? Win.Root((nint)info.NativeHwnd) : 0;
+        long reliable = root != 0 ? root : info.NativeHwnd != 0 ? Win.Root((nint)info.NativeHwnd) : 0;
+        var elementRef = context.Refs.Element(info);
+        nint top = (nint)context.Refs.ResolveTopLevel(elementRef, reliable, fallbackRoot, h => Win.IsWindow((nint)h));
         var app = Processes.App(info.Pid, top, info.FrameworkId);
         if (app == null) return null;
         var topClass = top != 0 ? Win.ClassName(top) : null;
-        var topRef = top != 0 ? context.Refs.TopLevel(top, context.Refs.IsDialog(top) || WinEventMap.IsDialogClass(topClass)) : null;
+        var topRef = top != 0 ? context.Refs.TopLevel(top, topClass) : null;
         var subject = DesktopEvents.ElementSubject(info, context.Refs, topRef, exe, topClass, app.Title);
         return (info, subject, app, exe!);
     }
@@ -309,13 +312,15 @@ public sealed class UiaSource(DesktopContext context) : ISource
         var pidObj = sender.GetCachedPropertyValue(UiaIds.ProcessId);
         int pid = pidObj is int p ? p : 0;
         if (pid == 0 || !Admit(pid)) return;
+        var t = context.Clock();
         var fg = Win.Foreground();
-        long root = fg != 0 && Win.Pid(fg) == pid ? fg : 0;
-        if (Describe(sender, root, pid) is not { } d) return;
-        context.Refs.Focus = new FocusFact(d.info.Pid, d.subject, d.app);
+        long fallback = fg != 0 && Win.Pid(fg) == pid ? fg : 0;
+        if (Describe(sender, 0, pid, fallback) is not { } d) return;
+        context.Refs.SetFocus(t, new FocusFact(d.info.Pid, d.subject, d.app));
+        long root = context.Refs.KnownTopLevel(d.subject.Ref!) is var k && k != 0 ? k : fallback;
         if (_opt.ElementPaths && d.info.RuntimeId != null && d.subject.Path == null && root != 0)
             _pathRequests.Writer.TryWrite((d.info.RuntimeId, d.info.Pid, d.subject.Ref!, (nint)root));
-        Emit(new RawEvent(SourceNames.Uia, context.Clock(), "focus", d.subject)
+        Emit(new RawEvent(SourceNames.Uia, t, "focus", d.subject)
             { App = d.app, Payload = DesktopEvents.ElementPayload(null, d.info.FrameworkId) });
     });
 

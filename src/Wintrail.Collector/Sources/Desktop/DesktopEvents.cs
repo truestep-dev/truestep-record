@@ -60,8 +60,7 @@ public static class DesktopEvents
     public static RawEvent Window(string source, DateTimeOffset t, string verb, WindowFact w, RefRegistry refs,
         IEnumerable<DialogChild>? dialogChildren = null, RawApp? owner = null)
     {
-        bool dialog = verb is "dialog_open" or "dialog_close" || refs.IsDialog(w.Hwnd)
-                      || (verb == "window_show" && WinEventMap.IsDialogClass(w.ClassName));
+        bool dialog = verb is "dialog_open" or "dialog_close" || refs.IsDialog(w.Hwnd) || WinEventMap.IsDialogClass(w.ClassName);
         if (dialog && verb == "window_show") verb = "dialog_open";
         var r = refs.TopLevel(w.Hwnd, dialog);
         var subject = new RawSubject(dialog ? "Dialog" : "Window")

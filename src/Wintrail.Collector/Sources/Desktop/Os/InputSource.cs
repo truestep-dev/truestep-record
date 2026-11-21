@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -17,7 +20,8 @@ namespace Wintrail.Collector.Sources.Desktop.Os;
 /// / Tab → their own <c>key</c> with <c>keys</c>; modifier combinations and F-keys → <c>shortcut</c> ("Ctrl+S", "F5");
 /// Ctrl+C / X / V (and Ctrl+Insert, Shift+Delete, Shift+Insert) → <c>copy</c> / <c>cut</c> / <c>paste</c>.</item>
 /// </list>
-/// The hook callbacks only classify (table lookups) and enqueue; resolution happens on a consumer thread.
+/// The hook callbacks only copy the message, key code / position and time into a lock-free queue; classification and
+/// attribution happen on a consumer thread (polling every 15 ms), so the callback does no lookups and no allocation.
 /// </summary>
 public sealed class InputSource(DesktopContext context) : ISource
 {
@@ -28,20 +32,27 @@ public sealed class InputSource(DesktopContext context) : ISource
     private const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105,
         WM_LBUTTONDOWN = 0x0201, WM_RBUTTONDOWN = 0x0204, WM_MBUTTONDOWN = 0x0207;
 
-    private readonly record struct Fact(bool Mouse, ClickClassifier.Button Button, int X, int Y, KeyFact Key, DateTimeOffset T);
+    /// <summary>What a hook callback captures: the message, the key code or pointer position, and the OS time. Nothing
+    /// else happens in the callback; the key code is classified (and dropped for typing) on the consumer thread.</summary>
+    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, uint Time);
 
-    private readonly Channel<Fact> _facts = Channel.CreateBounded<Fact>(new BoundedChannelOptions(10_000)
-        { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
-    private readonly KeyClassifier _keys = new(); // hook thread only
+    private readonly ConcurrentQueue<RawInput> _queue = new();
+    private int _queued;
+    private const int MaxQueued = 10_000;
     private HOOKPROC? _mouseProc, _keyProc;
     private HHOOK _mouseHook, _keyHook;
     private long _hookCalls, _hookTotalUs, _hookMaxUs, _dropped, _emitted;
+
+    /// <summary>Keys other than typing are attributed after this delay, so a focus change reported just before the key
+    /// (UIA callbacks arrive a few ms after the OS event) is already in the focus history.</summary>
+    internal static readonly TimeSpan KeyAttributionDelay = TimeSpan.FromMilliseconds(150);
 
     public async Task RunAsync(ChannelWriter<RawEvent> output, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows()) { Health.State = HealthState.Unavailable; Health.Detail = "Windows only"; return; }
         using var worker = new UiaWorker("click", _opt.ClickUiaTimeout);
-        var consumer = new Thread(() => Consume(output, worker)) { IsBackground = true, Name = "wintrail-input-consumer" };
+        using var stop = new CancellationTokenSource();
+        var consumer = new Thread(() => Consume(output, worker, stop.Token)) { IsBackground = true, Name = "wintrail-input-consumer" };
         consumer.Start();
         var loop = new MessageLoop("input-hooks", ThreadPriority.AboveNormal);
         try
@@ -50,6 +61,13 @@ public sealed class InputSource(DesktopContext context) : ISource
             {
                 _mouseProc = MouseProc;
                 _keyProc = KeyProc;
+                // compile the callbacks and warm the queue before the first real event (a first-call JIT inside a
+                // low-level hook delays every mouse message of the desktop)
+                RuntimeHelpers.PrepareMethod(typeof(InputSource).GetMethod(nameof(MouseProc), BindingFlags.NonPublic | BindingFlags.Instance)!.MethodHandle);
+                RuntimeHelpers.PrepareMethod(typeof(InputSource).GetMethod(nameof(KeyProc), BindingFlags.NonPublic | BindingFlags.Instance)!.MethodHandle);
+                RuntimeHelpers.PrepareMethod(typeof(InputSource).GetMethod(nameof(Enqueue), BindingFlags.NonPublic | BindingFlags.Instance)!.MethodHandle);
+                _queue.Enqueue(default);
+                _queue.TryDequeue(out var _);
                 var module = (HINSTANCE)(nint)PInvoke.GetModuleHandle((PCWSTR)default);
                 _mouseHook = PInvoke.SetWindowsHookEx(WINDOWS_HOOK_ID.WH_MOUSE_LL, _mouseProc, module, 0);
                 _keyHook = PInvoke.SetWindowsHookEx(WINDOWS_HOOK_ID.WH_KEYBOARD_LL, _keyProc, module, 0);
@@ -65,7 +83,7 @@ public sealed class InputSource(DesktopContext context) : ISource
         }
         finally
         {
-            _facts.Writer.TryComplete();
+            await stop.CancelAsync().ConfigureAwait(false);
             consumer.Join(TimeSpan.FromSeconds(3));
             Health.Detail = Stats(worker);
         }
@@ -75,25 +93,27 @@ public sealed class InputSource(DesktopContext context) : ISource
     {
         long n = Interlocked.Read(ref _hookCalls);
         return $"events={Interlocked.Read(ref _emitted)} dropped={Interlocked.Read(ref _dropped)} " +
-               $"hook{{avgUs={(n == 0 ? 0 : Interlocked.Read(ref _hookTotalUs) / n)} maxUs={Interlocked.Read(ref _hookMaxUs)}}} uia{{{w.Stats()}}}";
+               $"hook{{avgUs={(n == 0 ? 0 : (double)Interlocked.Read(ref _hookTotalUs) / n):F1} maxUs={Interlocked.Read(ref _hookMaxUs)}}} uia{{{w.Stats()}}}";
     }
 
-    // ------------------------------------------------------------------ hook callbacks: classify, enqueue, return
+    // ------------------------------------------------------------------ hook callbacks: copy a few fields, enqueue, return
 
-    private DateTimeOffset HookTime(uint msTime) =>
-        context.Clock().AddMilliseconds(-Math.Max(0, unchecked((int)(Win.TickCount() - msTime))));
+    private void Enqueue(in RawInput r)
+    {
+        if (Interlocked.Increment(ref _queued) > MaxQueued) { Interlocked.Decrement(ref _queued); Interlocked.Increment(ref _dropped); return; }
+        _queue.Enqueue(r);
+    }
 
     private unsafe LRESULT MouseProc(int code, WPARAM wParam, LPARAM lParam)
     {
         if (code >= 0)
         {
             uint msg = (uint)(nuint)wParam;
-            if (msg is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN)
+            if (msg is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN) // movement, wheel, button-up: untouched
             {
                 long t0 = Stopwatch.GetTimestamp();
                 var s = (MSLLHOOKSTRUCT*)(nint)lParam;
-                var button = msg == WM_LBUTTONDOWN ? ClickClassifier.Button.Left : msg == WM_RBUTTONDOWN ? ClickClassifier.Button.Right : ClickClassifier.Button.Middle;
-                if (!_facts.Writer.TryWrite(new Fact(true, button, s->pt.X, s->pt.Y, default, HookTime(s->time)))) Interlocked.Increment(ref _dropped);
+                Enqueue(new RawInput(true, msg, 0, s->pt.X, s->pt.Y, s->time));
                 Measure(t0);
             }
         }
@@ -105,16 +125,8 @@ public sealed class InputSource(DesktopContext context) : ISource
         if (code >= 0)
         {
             long t0 = Stopwatch.GetTimestamp();
-            uint msg = (uint)(nuint)wParam;
             var s = (KBDLLHOOKSTRUCT*)(nint)lParam;
-            bool down = msg is WM_KEYDOWN or WM_SYSKEYDOWN;
-            if (down || msg is WM_KEYUP or WM_SYSKEYUP)
-            {
-                // the virtual-key code goes no further than this classification: a character key leaves only as "typing"
-                var fact = _keys.OnKey((int)s->vkCode, down);
-                if (fact.Kind != KeyKind.None && !_facts.Writer.TryWrite(new Fact(false, default, 0, 0, fact, HookTime(s->time))))
-                    Interlocked.Increment(ref _dropped);
-            }
+            Enqueue(new RawInput(false, (uint)(nuint)wParam, (int)s->vkCode, 0, 0, s->time));
             Measure(t0);
         }
         return PInvoke.CallNextHookEx(_keyHook, code, wParam, lParam);
@@ -122,19 +134,24 @@ public sealed class InputSource(DesktopContext context) : ISource
 
     private void Measure(long t0)
     {
-        long us = (long)Stopwatch.GetElapsedTime(t0).TotalMicroseconds;
+        long ticks = Stopwatch.GetTimestamp() - t0;
+        long us = ticks * 1_000_000 / Stopwatch.Frequency;
         Interlocked.Increment(ref _hookCalls);
         Interlocked.Add(ref _hookTotalUs, us);
         if (us > Interlocked.Read(ref _hookMaxUs)) Interlocked.Exchange(ref _hookMaxUs, us);
     }
 
-    // ------------------------------------------------------------------ consumer thread
+    // ------------------------------------------------------------------ consumer thread: classify, attribute, write
 
-    private void Consume(ChannelWriter<RawEvent> output, UiaWorker worker)
+    private DateTimeOffset OsTime(uint msTime) =>
+        context.Clock().AddMilliseconds(-Math.Max(0, unchecked((int)(Win.TickCount() - msTime))));
+
+    private void Consume(ChannelWriter<RawEvent> output, UiaWorker worker, CancellationToken stop)
     {
+        var keys = new KeyClassifier();
         var slicer = new KeySlicer<long>();
         var clicks = new ClickClassifier(Win.DoubleClickTime(), Win.Metric(SYSTEM_METRICS_INDEX.SM_CXDOUBLECLK), Win.Metric(SYSTEM_METRICS_INDEX.SM_CYDOUBLECLK));
-        var reader = _facts.Reader;
+        var deferred = new Queue<(DateTimeOffset t, KeyFact fact, nint fg)>();
         long lastStats = Environment.TickCount64;
         void Write(RawEvent? e)
         {
@@ -143,46 +160,56 @@ public sealed class InputSource(DesktopContext context) : ISource
             Health.LastEventAt = e.Time;
             output.TryWrite(e);
         }
+        void Flush(bool all)
+        {
+            var now = context.Clock();
+            while (deferred.TryPeek(out var d) && (all || now - d.t >= KeyAttributionDelay))
+            {
+                deferred.Dequeue();
+                Write(KeyEvent(d.fact.Verb!, d.t, d.fg, d.fact.Keys, 1));
+            }
+        }
         while (true)
         {
-            bool more;
-            using (var tick = new CancellationTokenSource(TimeSpan.FromMilliseconds(100)))
+            bool stopping = stop.WaitHandle.WaitOne(15);
+            while (_queue.TryDequeue(out var r))
             {
-                try { more = reader.WaitToReadAsync(tick.Token).AsTask().GetAwaiter().GetResult(); }
-                catch (OperationCanceledException) { more = true; } // idle tick: close a due typing slice
-            }
-            if (!more) break;
-            while (reader.TryRead(out var f))
-            {
+                Interlocked.Decrement(ref _queued);
                 try
                 {
-                    if (f.Mouse)
+                    var t = OsTime(r.Time);
+                    if (r.Mouse)
                     {
                         Write(Slice(slicer.Interrupt()));
-                        if (clicks.Classify(f.Button, f.T, f.X, f.Y) is { } verb) Write(Click(verb, f, worker));
+                        var button = r.Message == WM_LBUTTONDOWN ? ClickClassifier.Button.Left : r.Message == WM_RBUTTONDOWN ? ClickClassifier.Button.Right : ClickClassifier.Button.Middle;
+                        if (clicks.Classify(button, t, r.X, r.Y) is { } verb) Write(Click(verb, t, r.X, r.Y, worker));
+                        continue;
                     }
-                    else if (f.Key.Kind == KeyKind.Typing)
-                    {
-                        long fg = Win.Foreground();
-                        Write(Slice(slicer.Key(f.T, fg)));
-                    }
+                    bool down = r.Message is WM_KEYDOWN or WM_SYSKEYDOWN;
+                    if (!down && r.Message is not (WM_KEYUP or WM_SYSKEYUP)) continue;
+                    var fact = keys.OnKey(r.Vk, down); // the key code goes no further than this
+                    if (fact.Kind == KeyKind.None) continue;
+                    nint fg = Win.Foreground();
+                    if (fact.Kind == KeyKind.Typing) Write(Slice(slicer.Key(t, fg)));
                     else
                     {
                         Write(Slice(slicer.Interrupt()));
-                        Write(KeyEvent(f.Key.Verb!, f.T, Win.Foreground(), f.Key.Keys, 1));
+                        deferred.Enqueue((t, fact, fg));
                     }
                 }
                 catch (Exception ex) { Health.RecordError($"{ex.GetType().Name}: {ex.Message}"); }
             }
-            Write(Slice(slicer.Tick(context.Clock())));
+            Flush(stopping);
+            Write(Slice(stopping ? slicer.Interrupt() : slicer.Tick(context.Clock())));
             if (Environment.TickCount64 - lastStats > 10_000) { lastStats = Environment.TickCount64; Health.Detail = Stats(worker); }
+            if (stopping) break;
         }
-        Write(Slice(slicer.Interrupt()));
     }
 
     private RawEvent? Slice(KeySlicer<long>.Slice? s) => s == null ? null : KeyEvent("key", s.Start, (nint)s.Target, null, s.Count);
 
-    /// <summary>A keyboard fact, attributed to the focused element of the foreground application when known.</summary>
+    /// <summary>A keyboard fact, attributed to the element that had the focus when the key was pressed (the focus
+    /// history at <paramref name="t"/>, not the focus now: the key may have opened a dialog that took the focus).</summary>
     private RawEvent? KeyEvent(string verb, DateTimeOffset t, nint fg, string? keys, int count)
     {
         if (fg == 0) return null;
@@ -190,21 +217,25 @@ public sealed class InputSource(DesktopContext context) : ISource
         var exe = Processes.Exe(pid);
         if (!context.Allowed(exe)) return null;
         var app = Processes.App(pid, fg);
-        var focus = context.Refs.Focus;
-        var subject = focus != null && focus.Pid == pid ? focus.Subject : WindowSubject(fg);
+        var subject = KeySubject(context.Refs.FocusAt(t), pid) ?? WindowSubject(fg);
         return new RawEvent(SourceNames.Input, t, verb, subject) { App = app, Payload = DesktopEvents.InputPayload(keys), Count = count };
     }
 
     private RawSubject WindowSubject(nint top)
     {
-        bool dialog = context.Refs.IsDialog(top) || WinEventMap.IsDialogClass(Win.ClassName(top));
+        var cls = Win.ClassName(top);
+        var r = context.Refs.TopLevel(top, cls);
         var title = Win.Text(top);
-        return new RawSubject(dialog ? "Dialog" : "Window") { Ref = context.Refs.TopLevel(top, dialog), Name = title.Length > 0 ? title : null, ClassName = Win.ClassName(top) };
+        return new RawSubject(r[0] == 'd' ? "Dialog" : "Window") { Ref = r, Name = title.Length > 0 ? title : null, ClassName = cls };
     }
 
-    private RawEvent? Click(string verb, Fact f, UiaWorker worker)
+    /// <summary>The focused element at key time if it belongs to the foreground process.</summary>
+    internal static RawSubject? KeySubject(FocusFact? focusAtKeyTime, int foregroundPid) =>
+        focusAtKeyTime != null && focusAtKeyTime.Pid == foregroundPid ? focusAtKeyTime.Subject : null;
+
+    private RawEvent? Click(string verb, DateTimeOffset t, int x, int y, UiaWorker worker)
     {
-        nint top = Win.Root(Win.FromPoint(f.X, f.Y));
+        nint top = Win.Root(Win.FromPoint(x, y));
         if (top == 0) return null;
         int pid = Win.Pid(top);
         var exe = Processes.Exe(pid);
@@ -213,13 +244,17 @@ public sealed class InputSource(DesktopContext context) : ISource
         string? partial = null;
         Resolved? res = null;
         if (context.Ping.IsSlow(pid, context.Clock())) partial = "target_slow";
-        else if (!worker.TryRun(c => Resolve.FromPoint(c, f.X, f.Y, top, context), out res, out var err)) partial = err;
+        else if (!worker.TryRun(c => Resolve.FromPoint(c, x, y, top, context), out res, out var err)) partial = err;
         var topClass = Win.ClassName(top);
-        var topRef = context.Refs.TopLevel(top, context.Refs.IsDialog(top) || WinEventMap.IsDialogClass(topClass));
-        var subject = res != null && res.Info.Pid == pid
-            ? DesktopEvents.ElementSubject(res.Info, context.Refs, topRef, exe, topClass, app?.Title)
-            : WindowSubject(top);
-        return new RawEvent(SourceNames.Input, f.T, verb, subject)
+        var topRef = context.Refs.TopLevel(top, topClass);
+        RawSubject subject;
+        if (res != null && res.Info.Pid == pid)
+        {
+            subject = DesktopEvents.ElementSubject(res.Info, context.Refs, topRef, exe, topClass, app?.Title) with { AncestorRefs = [.. res.Inner, .. res.Ancestors] };
+            context.Refs.NoteTopLevel(subject.Ref!, top);
+        }
+        else subject = WindowSubject(top);
+        return new RawEvent(SourceNames.Input, t, verb, subject)
         {
             App = app == null ? null : app with { Tech = AppTechMap.Classify(topClass, res?.Info.FrameworkId) },
             AlsoFrom = res != null ? [SourceNames.Uia] : [],

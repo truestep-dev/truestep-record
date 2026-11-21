@@ -19,6 +19,8 @@ public sealed class ElementInfo
     /// <summary>UIA ExpandCollapseState when the pattern is available (0 collapsed, 1 expanded, 2 partial, 3 leaf).</summary>
     public int? ExpandState { get; set; }
     public string? ItemStatus { get; set; }
+    /// <summary>Supports Invoke, Toggle, SelectionItem or ExpandCollapse: something a click acts on.</summary>
+    public bool IsActionable { get; set; }
     /// <summary>MSAA role text when MSAA filled in.</summary>
     public string? MsaaRole { get; set; }
     /// <summary>MSAA contributed (name / role / state / value).</summary>
@@ -36,7 +38,8 @@ public sealed class ElementInfo
 public static class UiaIds
 {
     public const int RuntimeId = 30000, ProcessId = 30002, ControlType = 30003, Name = 30005, IsEnabled = 30010,
-        AutomationId = 30011, ClassName = 30012, HelpText = 30013, ItemStatus = 30026, IsPassword = 30019,
+        AutomationId = 30011, ClassName = 30012, IsInvokePatternAvailable = 30031, IsSelectionItemPatternAvailable = 30036,
+        IsTogglePatternAvailable = 30041, HelpText = 30013, ItemStatus = 30026, IsPassword = 30019,
         NativeWindowHandle = 30020, FrameworkId = 30024, IsExpandCollapsePatternAvailable = 30028,
         IsValuePatternAvailable = 30043, ValueValue = 30045, ExpandCollapseState = 30070,
         SelectionItemIsSelected = 30079, ToggleState = 30086;

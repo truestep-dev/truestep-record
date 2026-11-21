@@ -36,3 +36,26 @@ public static class PathBuilder
 
     private static string? Blank(string? s) => string.IsNullOrEmpty(s) ? null : s;
 }
+
+/// <summary>
+/// The element a click is about. ElementFromPoint returns the innermost element (the Text inside a Button), but the
+/// effect (invoke, toggle, selection, expand) is raised by the control. Walk up at most <see cref="MaxUp"/> parents to
+/// the nearest element that supports Invoke / Toggle / SelectionItem / ExpandCollapse, never past the top-level window;
+/// if there is none, keep the element under the pointer.
+/// </summary>
+public static class ClickTarget
+{
+    public const int MaxUp = 5;
+
+    /// <param name="chainUp">the element under the pointer first, then its parents (as far as they were fetched).</param>
+    /// <returns>Index into <paramref name="chainUp"/> of the element to report.</returns>
+    public static int Pick(IReadOnlyList<(bool actionable, bool topLevel)> chainUp)
+    {
+        for (int i = 0; i < chainUp.Count && i <= MaxUp; i++)
+        {
+            if (chainUp[i].topLevel) break;
+            if (chainUp[i].actionable) return i;
+        }
+        return 0;
+    }
+}

@@ -7,7 +7,13 @@ using Wintrail.Collector.Pipeline;
 namespace Wintrail.Collector.Sources.Desktop.Os;
 
 /// <summary>An element resolved on the UIA worker: plain data, its ref, the value (if read) and the reason it was not.</summary>
-internal sealed record Resolved(ElementInfo Info, string Ref, string? Value, string? ValueSkip);
+internal sealed record Resolved(ElementInfo Info, string Ref, string? Value, string? ValueSkip)
+{
+    /// <summary>Refs of the elements between the one under the pointer and <see cref="Info"/> (click retargeting).</summary>
+    public IReadOnlyList<string> Inner { get; init; } = [];
+    /// <summary>Refs of ancestors above <see cref="Info"/> that were fetched anyway (an effect on them is the same press).</summary>
+    public IReadOnlyList<string> Ancestors { get; init; } = [];
+}
 
 /// <summary>
 /// Resolving the element behind a WinEvent or a click, on a <see cref="UiaWorker"/> thread: UIA first (focused element,
@@ -69,14 +75,44 @@ internal static class Resolve
         return null;
     }
 
-    /// <summary>The element under the mouse (clicks). Never reads values.</summary>
+    /// <summary>
+    /// The element a click is about (never reads values): the element under the pointer, retargeted to the nearest
+    /// ancestor that supports Invoke / Toggle / SelectionItem / ExpandCollapse (at most <see cref="ClickTarget.MaxUp"/>
+    /// parents, element-scope cache requests). The other fetched elements' refs are kept, so an effect on any of them is
+    /// attributed as <c>sameElement</c>.
+    /// </summary>
     public static Resolved? FromPoint(UiaWorker.Ctx c, int x, int y, nint topLevel, DesktopContext dc)
     {
         var e = c.Auto.ElementFromPointBuildCache(new tagPOINT { x = x, y = y }, c.Cache);
         if (e == null) return null;
-        var info = Uia.Extract(e);
+        var chain = new List<(IUIAutomationElement el, ElementInfo info)> { (e, Uia.Extract(e)) };
+        if (!chain[0].info.IsActionable)
+        {
+            try
+            {
+                var walker = c.Auto.ControlViewWalker;
+                for (int i = 0; i < ClickTarget.MaxUp; i++)
+                {
+                    var last = chain[^1];
+                    if (last.info.IsActionable || (topLevel != 0 && last.info.NativeHwnd == topLevel)) break;
+                    var parent = walker.GetParentElementBuildCache(last.el, c.Cache);
+                    if (parent == null) break;
+                    chain.Add((parent, Uia.Extract(parent)));
+                }
+            }
+            catch (Exception ex) when (ex is COMException or ArgumentException) { }
+        }
+        int pick = ClickTarget.Pick(chain.Select(x => (x.info.IsActionable, topLevel != 0 && x.info.NativeHwnd == topLevel)).ToList());
+        var (el, info) = chain[pick];
+        if (info.Pid == 0) info.Pid = chain[0].info.Pid;
+        var exe = Processes.Exe(info.Pid);
         var r = new Request(0, 0, 0, info.Pid, false, false, topLevel);
-        return Finish(c, e, info, r, dc, Processes.Exe(info.Pid));
+        var refs = chain.Select((x, i) => i == pick ? null : dc.Refs.Element(x.info, Describe(x.info, exe, topLevel))).ToList();
+        return Finish(c, el, info, r, dc, exe) with
+        {
+            Inner = refs.Take(pick).OfType<string>().ToList(),
+            Ancestors = refs.Skip(pick + 1).OfType<string>().ToList(),
+        };
     }
 
     private static Resolved Finish(UiaWorker.Ctx c, IUIAutomationElement e, ElementInfo info, Request r, DesktopContext dc, string? exe)

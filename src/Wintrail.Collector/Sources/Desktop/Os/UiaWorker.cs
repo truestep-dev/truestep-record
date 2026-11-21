@@ -174,6 +174,7 @@ internal static class Uia
         UiaIds.RuntimeId, UiaIds.ProcessId, UiaIds.ControlType, UiaIds.Name, UiaIds.AutomationId, UiaIds.ClassName,
         UiaIds.IsPassword, UiaIds.NativeWindowHandle, UiaIds.FrameworkId, UiaIds.IsValuePatternAvailable,
         UiaIds.IsExpandCollapsePatternAvailable, UiaIds.ExpandCollapseState, UiaIds.ItemStatus,
+        UiaIds.IsInvokePatternAvailable, UiaIds.IsTogglePatternAvailable, UiaIds.IsSelectionItemPatternAvailable,
     ];
 
     /// <summary>The event's own element only (TreeScope_Element): one round trip, no tree walk (screenpipe #4350).
@@ -216,6 +217,10 @@ internal static class Uia
         if (e.GetCachedPropertyValue(UiaIds.IsExpandCollapsePatternAvailable) is true && e.GetCachedPropertyValue(UiaIds.ExpandCollapseState) is int es)
             info.ExpandState = es;
         info.ItemStatus = Str(e, UiaIds.ItemStatus);
+        info.IsActionable = e.GetCachedPropertyValue(UiaIds.IsInvokePatternAvailable) is true
+                            || e.GetCachedPropertyValue(UiaIds.IsTogglePatternAvailable) is true
+                            || e.GetCachedPropertyValue(UiaIds.IsSelectionItemPatternAvailable) is true
+                            || e.GetCachedPropertyValue(UiaIds.IsExpandCollapsePatternAvailable) is true;
         return info;
     }
 
