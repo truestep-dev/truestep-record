@@ -57,9 +57,13 @@ A value that was read is recorded as `{"kind":"Masked","valueType":"string","len
   recordings.
 
 Text that *is* kept (UI labels, window titles, dialog titles / buttons / texts, item status such as validation messages,
-file names, and values of value-allowlisted applications)
-goes through the same filter: e-mail addresses become `[email]`, runs of 7 or more digits (phone, account and card
-numbers) become `[number]`, and every string is capped at 200 characters.
+file and folder names, the names in element paths, workbook and sheet names, every other string of an event's payload,
+and values of value-allowlisted applications)
+goes through the same filter: the profile directory becomes `~`, e-mail addresses become `[email]`, runs of 7 or more
+digits (phone, account and card numbers) become `[number]`, and every string is capped at 200 characters. The only
+payload strings left as they are are identifiers wintrail produces itself (window handles, refs, keyed hashes,
+keyboard layout ids, cell addresses). The recorder's own diagnostics (`source_health` details, error messages) also
+lose anything that looks like a path (`C:\…`, `\\server\…`, `~\…`, `file:`), which becomes `[path]`.
 
 ## Encryption at rest
 
@@ -74,8 +78,12 @@ What this protects against:
   disk): they get ciphertext; DPAPI will not unprotect your data key for another account.
 * **Copied files** — `wintrail.db` with or without `data.key` taken to another machine (a lost backup, a synced
   folder, an image of the disk read elsewhere) cannot be decrypted without your Windows credentials.
-* **Tampering** — a modified, swapped or inserted row fails authentication and is left out (and counted) instead of
-  being shown as if it had been recorded.
+* **Tampering with event content** — the encrypted JSON of an event is bound to its recording id and `seq` (the
+  AES-GCM associated data), so a modified row, or one copied or moved to another recording or position, fails
+  authentication and is left out (and counted) instead of being shown as if it had been recorded. This is narrower
+  than it sounds: the clear-text columns (see *Metadata* below: time, verb, executable, …) are not authenticated and
+  can be edited without detection, and **deleting rows is not detected** (nor is truncating a recording). Whoever can
+  write `wintrail.db` can remove events, but cannot forge or alter their content without the data key.
 
 What it does **not** protect against:
 
@@ -86,7 +94,8 @@ What it does **not** protect against:
 * **Metadata.** For queries and retention, these columns are stored in clear text: time, `seq`, verb, actor,
   executable file name (`EXCEL.EXE`), the short refs (`e12`, `w3`) and `causedBy`. They show *when* and *in which
   applications* you worked, not what was on the screen.
-* **Exports.** `wintrail export` writes plain (unencrypted) JSONL, OCEL or XES; protect exported files yourself.
+* **Exports.** `wintrail export` (and the tray's *Export*) decrypts the store with the data key and writes plain
+  (unencrypted) JSONL, OCEL or XES; protect exported files yourself.
 * **The hash key** (`key.bin`, used for value hashes) is not encrypted: whoever can read your files can use it to test
   guesses against hashed values, as before.
 
@@ -97,7 +106,13 @@ protects nothing.
 ## Paths, URLs, executables
 
 * Executables are recorded by file name only (`EXCEL.EXE`), never with their installation path.
-* The user profile directory is written as `~` (`~\Documents\invoice.xlsx`), so user names in paths are not recorded.
+* The user profile directory is written as `~` (`~\Documents\invoice.xlsx`) — in paths and wherever it appears in
+  kept text (window titles, dialog texts, Explorer's address bar) — so your user name is not recorded through it. The
+  match ends at a separator: with the profile `C:\Users\bob`, `C:\Users\bobby` is left as it is.
+* Every file and folder name in a path is redacted like a label (`~\Documents\[number]\invoice.xlsx`), and so is the
+  name in every step of an element path (`/Pane[@AutomationId='list']/ListItem[@Name='[email]']`) — the same rule as in
+  the element table.
+* `--folder` is a folder, not a prefix: `--folder D:\Work` records `D:\Work\a.xlsx` but not `D:\Workshop\a.xlsx`.
 * URLs keep scheme, host and path; query strings and fragments (which often carry ids and tokens) are removed.
 
 ## Exports
@@ -105,8 +120,9 @@ protects nothing.
 `wintrail export --format ocel|xes` ([export.md](export.md)) re-arranges a recording for process-mining tools. It
 **never adds anything that is not already in the recording**:
 
-* It reads only `events.jsonl` and `elements.json` of that recording — no live UI, no files, no `key.bin`. Nothing is
-  re-read, un-masked or looked up.
+* It reads only that recording's events and element table — from the encrypted store (`wintrail.db`, decrypted with
+  the data key, as `wintrail view` does) or from a legacy `events.jsonl` / `elements.json` — and nothing else: no live
+  UI, no other files, no `key.bin`. Nothing is re-read, un-masked or looked up.
 * Values keep their form: `Masked` stays masked (type, `len` and — only when recorded — the keyed `hash`); a password
   field's value stays length-only. Only values the recording holds as `Text` (labels, item status, values of
   value-allowlisted applications) appear as text. XES carries no values at all.
@@ -131,7 +147,7 @@ the same installation. Treat it like the recording.
 | Pause immediately | `wintrail pause` — events are discarded, not buffered; `wintrail resume` to continue. Tray: *Pause*, *Pause for 15 min* (resumes by itself), *Resume* |
 | See it from the tray | *Open today's timeline* (a plain-text copy in `%TEMP%\wintrail`, deleted when the tray app exits or purges), *Export* |
 | Delete one recording | `wintrail purge <recording> --yes` |
-| Delete everything | `wintrail purge --yes` (all recordings, the data key, the hash key and the pause flag; stop the recorder first). Tray: *Delete all data…* (stops, purges, starts a fresh recording) |
+| Delete everything | `wintrail purge --yes` (all recordings, the data key, the hash key, the pause flag and the tray app's diagnostic log `tray.log` / `tray.log.1`; stop the recorder first). Tray: *Delete all data…* (stops, purges, starts a fresh recording) |
 | Delete old events now | `wintrail prune [--retain-days <n>] [--max-size-mb <n>]` (the recorder also does this at start and daily) |
 
 ## Local only

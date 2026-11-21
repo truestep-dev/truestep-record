@@ -105,8 +105,18 @@ wintrail view | Select-String click
 `wintrail-mcp` は読み取り専用の stdio MCP サーバです。アプリを操作することはありません。
 
 ```sh
-claude mcp add wintrail -- wintrail-mcp
+# `dotnet build` の後（Windows。PATH に入れない限りサーバは PATH 上にありません）
+claude mcp add wintrail -- C:\path\to\wintrail\src\Wintrail.Mcp\bin\Debug\net10.0\wintrail-mcp.exe
+
+# または CLI とサーバを同じフォルダに publish し、`wintrail mcp` サブコマンドを使う
+# （wintrail.exe と同じフォルダの wintrail-mcp を起動します）
+dotnet publish src/Wintrail.Cli -o C:\tools\wintrail
+dotnet publish src/Wintrail.Mcp -o C:\tools\wintrail
+claude mcp add wintrail -- C:\tools\wintrail\wintrail.exe mcp
 ```
+
+`claude mcp add wintrail -- wintrail-mcp` は `wintrail-mcp.exe` のフォルダが `PATH` にある場合だけ動きます。コマンドの後の
+引数（`--channels`、`--home <dir>`）はサーバに渡されます。
 
 | ツール | 返すもの |
 |---|---|
@@ -130,4 +140,4 @@ claude mcp add wintrail -- wintrail-mcp
 
 ## ライセンス
 
-[MIT](LICENSE)
+[MIT](LICENSE)。利用しているパッケージのライセンス: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)

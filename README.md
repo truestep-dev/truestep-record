@@ -106,8 +106,18 @@ start `wintrail-tray.exe` (`src/Wintrail.Tray`). It records in the background an
 `wintrail-mcp` is a read-only stdio MCP server. It never controls applications.
 
 ```sh
-claude mcp add wintrail -- wintrail-mcp
+# after `dotnet build` (Windows; the server is not on PATH unless you put it there)
+claude mcp add wintrail -- C:\path\to\wintrail\src\Wintrail.Mcp\bin\Debug\net10.0\wintrail-mcp.exe
+
+# or publish the CLI and the server into one folder and use the `wintrail mcp` subcommand,
+# which starts wintrail-mcp from the folder of wintrail.exe
+dotnet publish src/Wintrail.Cli -o C:\tools\wintrail
+dotnet publish src/Wintrail.Mcp -o C:\tools\wintrail
+claude mcp add wintrail -- C:\tools\wintrail\wintrail.exe mcp
 ```
+
+`claude mcp add wintrail -- wintrail-mcp` works only when the folder of `wintrail-mcp.exe` is on `PATH`. Arguments
+after the command (`--channels`, `--home <dir>`) are passed to the server.
 
 | Tool | What it returns |
 |---|---|
@@ -159,4 +169,4 @@ tests/                       xUnit tests (schema round-trip + JSON Schema valida
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Licenses of the packages wintrail uses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
