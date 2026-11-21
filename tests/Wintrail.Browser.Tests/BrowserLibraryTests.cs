@@ -202,6 +202,17 @@ public class HostInstallTests
             Assert.Equal(local, HostInstall.FindInstalled(null, dataDir)!.ManifestPath);
             Assert.Null(HostInstall.FindInstalled(null, Path.Combine(dir, "nowhere")));
 
+            // Chrome and Edge pointing at different manifests: the union, as the host accepts either
+            const string storeId = "abcdefghijklmnopabcdefghijklmnop";
+            var split = new FakeRegistry();
+            var chromeManifest = HostInstall.Install(new FakeRegistry(), Path.Combine(dir, "chrome"), Path.Combine(dir, "chrome-host.exe"), [storeId]);
+            split.Set(HostInstall.RegistryKeys[0].SubKey, chromeManifest);
+            split.Set(HostInstall.RegistryKeys[1].SubKey, path);
+            var union = HostInstall.FindInstalled(split, dataDir)!;
+            Assert.Equal([HostInstall.DevExtensionId, storeId], union.ExtensionIds);
+            Assert.Equal([host, Path.Combine(dir, "chrome-host.exe")], union.HostPaths);
+            Assert.Equal(HostInstall.RegisteredExtensionIds(split).Order(), union.ExtensionIds.Order());
+
             HostInstall.Uninstall(reg, dir);
             Assert.Empty(HostInstall.RegisteredExtensionIds(reg));
             Assert.Empty(reg.Keys);

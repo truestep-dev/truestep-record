@@ -34,7 +34,11 @@ public sealed class CurrentUserHostRegistry : IHostRegistry
 }
 
 /// <summary>What an installed host manifest says.</summary>
-public sealed record InstalledHost(string ManifestPath, string? HostPath, IReadOnlyList<string> ExtensionIds);
+public sealed record InstalledHost(string ManifestPath, string? HostPath, IReadOnlyList<string> ExtensionIds, IReadOnlyList<string>? OtherHostPaths = null)
+{
+    /// <summary>Every host executable the registered manifests name.</summary>
+    public IEnumerable<string> HostPaths => (HostPath is { } p ? [p] : Array.Empty<string>()).Concat(OtherHostPaths ?? []);
+}
 
 /// <summary>Installs the native-messaging host for Chrome and Edge for the current user (docs/browser.md#install).</summary>
 public static class HostInstall
@@ -134,13 +138,20 @@ public static class HostInstall
 
     /// <summary>The installed host as the browsers find it: the manifest the registry points at (Edge first, then Chrome
     /// — what the host itself checks), else the one in <paramref name="dataDir"/>'s <c>browser</c> folder. When the
-    /// registry names a manifest, it wins: the recorder must check the same host and extension ids the browser runs.</summary>
+    /// registry names a manifest, it wins: the recorder must check the same host and extension ids the browser runs.
+    /// When Chrome and Edge point at different manifests, the result is their union (extension ids and host paths), as
+    /// the host accepts a caller allowed by either.</summary>
     public static InstalledHost? FindInstalled(IHostRegistry? registry, string dataDir)
     {
-        if (registry != null)
-            foreach (var (_, key) in RegistryKeys.Reverse())
-                if (registry.Get(key) is { } path && ReadManifest(path) is { } fromRegistry) return fromRegistry;
-        return ReadManifest(Path.Combine(ManifestDirFor(dataDir), ManifestFileName));
+        var found = registry == null ? [] : RegistryKeys.Reverse().Select(k => registry.Get(k.SubKey)).OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase).Select(ReadManifest).OfType<InstalledHost>().ToList();
+        if (found.Count == 0) return ReadManifest(Path.Combine(ManifestDirFor(dataDir), ManifestFileName));
+        var first = found[0];
+        return first with
+        {
+            ExtensionIds = found.SelectMany(h => h.ExtensionIds).Distinct(StringComparer.Ordinal).ToList(),
+            OtherHostPaths = found.Skip(1).Select(h => h.HostPath).OfType<string>().ToList(),
+        };
     }
 
     /// <summary>Two paths name the same file (full paths, case-insensitive as on Windows).</summary>

@@ -114,7 +114,7 @@ public sealed class Recorder : IDisposable
                 Refs = desktop.Refs,
                 Listener = new PipeBrowserListener(BrowserPipe.NameForCurrentUser())
                 {
-                    VerifyClientImage = image => HostInstall.IsSameFile(image, Installed()?.HostPath),
+                    VerifyClientImage = image => Installed()?.HostPaths.Any(p => HostInstall.IsSameFile(image, p)) == true,
                 },
                 Installed = Installed,
                 Log = log,

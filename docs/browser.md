@@ -126,14 +126,16 @@ The content script turns the event target into a small description; nothing else
   text names an element: `aria-label`; `aria-labelledby` only when it points at a `<label>`, `<legend>`, `<caption>`
   or column header; a form control's `<label>`, `title`, `placeholder`; a fieldset's legend, a table's caption; and the
   own text of buttons, tabs, menu items, switches, checkboxes and radios (a row header — `th scope=row`,
-  `role=rowheader` — is the record's data, not a label). Links, options, tree items, headings, list
+  `role=rowheader`, or a `th` without `scope` that starts a body row with data cells — is the record's data, not a
+  label). Links, options, tree items, headings, list
   items, cells and rows stay unnamed unless they have an `aria-label` — their text is page data (a customer's name in a
   link, an order number in a heading); so do checkboxes and radios inside table / grid rows (their label is the row's
   record), and dialogs titled by a heading. Inside the value window the fuller names are used (any `aria-labelledby`,
-  `alt`, the own text of those roles). Whitespace collapsed, at most 80 characters. The recorder applies the rule
-  again by event time: outside the value window it drops the names of links, options, tree items, headings, list
-  items, cells, rows and headers (also an `aria-label` name, which it cannot tell apart), in the event and in the
-  element table.
+  `alt`, the own text of those roles). Whitespace collapsed, at most 80 characters. Each name (element and path step)
+  carries its source: `nameSource: "label"` (UI text, allowed always) or `"content"` (taken by a value-window rule).
+  The recorder applies the rules again by event time: outside the value window it drops every `content`-sourced or
+  unmarked name, and the names of links, options, tree items, headings, list items, cells, rows and headers whatever
+  their source (also an `aria-label` name), in the event and in the element table.
 * **tag**, **input type**, **id** — the DOM `id` only when it looks stable (no runs of 3 or more digits, no UUID / long
   hex, not a framework-generated id such as `:r1:`, `ember123`, `mui-…`).
 * **path** — a short stable path of at most 6 steps: the landmarks (`main`, `navigation`, `banner`, `contentinfo`,
@@ -156,11 +158,17 @@ The content script turns the event target into a small description; nothing else
   letters, digits, `.`, `_`, `~`, `-`), longer than 24 characters, or right after a people collection (`users`,
   `customers`, `people`, `members`, `accounts`, `profiles`, `employees`, `contacts`, …): `/users/yamada-taro` →
   `/users/:name`. The segment after `search` / `q` / `query` / `tag` becomes `:q`.
-* A letters-only segment right after a plural collection noun (lower-case, ending in `s`: `orders`, `tickets`) is a
-  record key and becomes `:id` (`/orders/sato` → `/orders/:id`), unless it is a common route word (`new`, `edit`,
+* A segment of letters (also with `-`, `.`, `_`) right after a plural collection noun (lower-case, ending in `s`:
+  `orders`, `tickets`) is a record key and becomes `:id` (`/orders/sato`, `/orders/sato-taro` → `/orders/:id`), unless
+  it is a common route word (`new`, `edit`,
   `list`, `view`, `detail`, `settings`, `search`, `pending`, `draft`, … — the same list in both reducers). This can
   template a real route word that is not on the list (`/tickets/escalated` → `/tickets/:id`); losing a route word is
   the price of not recording a customer's name.
+* **Path reduction is best effort.** It recognises identifiers, parameters and names by their shape and position, not
+  by meaning. What can still slip through: a key after a singular or unknown collection (`/order/sato`,
+  `/kunde/sato`), a key that is also a route word (`/orders/open` when `open` is a customer code), a name in a
+  short ASCII slug after a segment that is not a plural collection (`/case/sato-2`). Allow only sites whose URLs
+  you are willing to have recorded in this reduced form; query strings are never recorded.
 * The page title is redacted like window titles (e-mail addresses, 7+ digit runs, 200 characters).
 * The same reduction runs in the extension (TypeScript) and again in the recorder (C#); both are tested against the
   same vectors (`browser-extension/test/vectors/url.json`).
@@ -239,8 +247,9 @@ desktop events, so a click is written before the alert it caused.
 * **Who may talk to the recorder:** the pipe admits the current user only (`PipeOptions.CurrentUserOnly` on both
   ends: the ACL on the server, the owner check on the client). Another user's process can neither connect nor pose as
   the recorder. On Windows the recorder also checks the client process (`GetNamedPipeClientProcessId`): its image
-  must be the host executable named in the installed manifest — the one the browsers' registry keys point at (as the
-  host checks), else `<data dir>\browser\com.wintrail.browser.json` — and
+  must be a host executable named in the installed manifests — the ones the browsers' registry keys point at (as the
+  host checks; when Chrome and Edge point at different manifests, either is accepted), else
+  `<data dir>\browser\com.wintrail.browser.json` — and
   the hello must name an extension id that manifest allows; other clients are disconnected and counted
   (`hosts refused` in `source_health`).
 * **One recorder per user on the pipe:** the recorder creates the pipe with `FirstPipeInstance` and always keeps a
