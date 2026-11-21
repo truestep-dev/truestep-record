@@ -112,7 +112,7 @@ wintrail view | Select-String click
 
 ```text
 cd browser-extension && npm ci && npm run build     # browser-extension/dist を「パッケージ化されていない拡張機能」として読み込む
-wintrail browser install                            # wintrail-browser-host.exe を Chrome と Edge に登録
+wintrail browser install --dev                      # wintrail-browser-host.exe を Chrome と Edge に登録
 wintrail record --allow-domain orders.example.com
 ```
 

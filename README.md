@@ -113,7 +113,7 @@ the time-boxed value window, never passwords or card numbers; the extension neve
 
 ```text
 cd browser-extension && npm ci && npm run build     # then load browser-extension/dist unpacked
-wintrail browser install                            # register wintrail-browser-host.exe for Chrome and Edge
+wintrail browser install --dev                      # register wintrail-browser-host.exe for Chrome and Edge
 wintrail record --allow-domain orders.example.com
 ```
 

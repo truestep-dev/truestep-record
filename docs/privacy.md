@@ -134,10 +134,13 @@ to the running recorder. Filtering happens in the extension **and again** in the
   private (incognito) windows.
 * **Facts, not content.** Navigation (page title and reduced URL), clicks, submits, focus, field changes (the fact),
   validation errors (`aria-invalid`), alerts and live regions (the fact and the role), optionally JS dialogs. Elements
-  are described by role, label, a stable id and a short structural path — never by their content: table cells, list
-  items and other page text are not used as names.
-* **URLs** keep origin and path; query string and fragment are dropped and identifier-like path segments become
-  `:id` (`/orders/48213` → `/orders/:id`), e-mail addresses `:email`. Titles are redacted like window titles.
+  are described by role, label, a stable id and a short structural path — never by their content: outside the value
+  window, links, cells, rows, list items, options, headings and checkboxes in table rows stay unnamed (unless they have
+  an `aria-label`), and `aria-labelledby` is followed only to labels, legends, captions and column headers.
+* **URLs** keep origin and path (and a single-page application's `#/` route); query strings and other fragments
+  are dropped, identifier-like path segments become `:id` (`/orders/48213` → `/orders/:id`), e-mail addresses
+  `:email`, free text and names `:name` (`/users/yamada-taro` → `/users/:name`), search terms `:q`. Titles are
+  redacted like window titles.
 * **Values and page text** (field values, alert text, validation messages, dialog messages) only during the
   time-boxed value window, on allowed sites, and never for password, `autocomplete=cc-*` / one-time-code, or
   card / PIN / OTP-like fields. Outside the window the recorder writes `NotRead` even if text arrived (checked by

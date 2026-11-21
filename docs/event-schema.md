@@ -51,7 +51,9 @@ Enumerations (fieldless unions):
 
 `subject.ref` is a short, recording-local reference: `w…` window, `e…` element, `d…` dialog, `t…` browser tab
 (browser probe). `subject.url` never contains a query string or fragment; browser-probe URLs are also reduced to
-origin + path with identifier-like segments written as `:id` / `:email` ([browser.md](browser.md#urls-and-titles)).
+origin + path with identifier- and name-like segments written as `:id` / `:email` / `:name` / `:q`; the one exception
+to "no fragment" is a single-page application's hash route (`#/orders/:id`), reduced the same way
+([browser.md](browser.md#urls-and-titles)).
 
 `subject.topLevelRef` is the ref of the top-level window (`w…`) or dialog (`d…`) the subject lives in. For a dialog it
 is the same ref as the subject of that dialog's `dialog_open` / `dialog_close`, so a click inside a dialog can be tied
