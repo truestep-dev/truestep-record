@@ -99,6 +99,7 @@ verbs written or reserved today, by family:
 | | `process_start` `process_exit` | `Process`: `exitCode?` |
 | **Recorder** | `mark` | `Mark`: `label` |
 | | `recording_state` | `Recording`: `state` (`Started` `Paused` `Resumed` `Stopped`), `reason?` |
+| | `values_on` `values_off` | `Recording`: `state` (`Started` for on, `Stopped` for off), `reason?` (on: `"15 min, until 10:20:00"`; off: `expired` `stopped` `restarted` `paused` `session` `recording stopped`). Edges of the user's time-boxed value recording ([context.md](context.md#value-recording)): values of events between them may be `Text`. `actor`: `system` |
 | | `source_health` | `SourceHealth`: `source`, `state` (`Healthy` `Degraded` `Stopped` `Unavailable` `Disabled`), `dropped`, `errors`, `detail?` |
 
 Notes:
@@ -398,6 +399,8 @@ last responsiveness. The fold is pure and deterministic: the same events always 
 * Snapshot: open dialogs carry `text`, `owner` (was `ownerExe`) and `modal`; new `values`.
 * Unchanged: `ValueRepr` and every other shape.
 
+* Additive within the 0.2 draft: verbs `values_on` / `values_off` (with the existing `Recording` payload; verbs are an
+  open set) mark the user's time-boxed value recording.
 * Additive within the 0.2 draft: `HealthState` `Disabled` — a source turned off by the user's settings (no folder for
   file events, Excel not allowed, the responsiveness ping disabled). Unlike `Unavailable` (the source cannot see), it
   is not a problem.

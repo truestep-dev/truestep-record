@@ -24,9 +24,10 @@ possible, and that you stay in control of it.
 | Reading field / cell values | **off** (`NotRead`) | `--read-values` |
 | Values never read, even with `--read-values` | password fields, combo boxes, fields whose dropdown (auto-complete list) is open, and applications on the deny list (default `OUTLOOK.EXE`) | `--value-deny <exe,...>` adds applications |
 | Clipboard text length and keyed hash | **off** (formats only) | `--clipboard-text` |
-| Values as text | **never** (masked) | `--allow-values <exe,...>` |
+| Values as text | **never** (masked) | `--allow-values <exe,...>`; or for a limited time, see [Value recording for a limited time](#value-recording-for-a-limited-time) |
 | Password fields | always masked, never hashed | — |
 | How long events are kept | **30 days**, and at most **1 GB** (oldest events first) | `--retain-days <n>`, `--max-size-mb <n>` (0 = no limit) |
+| How long values recorded during a value-recording period are kept | **7 days** | `--value-retain-days <n>` (0 = like other events); tray: `valueRetainDays` |
 | Encryption at rest | **on** (event and element JSON; see [Encryption at rest](#encryption-at-rest)) | — |
 
 ## Keyboard
@@ -83,6 +84,48 @@ digits (phone, account and card numbers) become `[number]`, and every string is 
 payload strings left as they are are identifiers wintrail produces itself (window handles, refs, keyed hashes,
 keyboard layout ids, cell addresses). The recorder's own diagnostics (`source_health` details, error messages) also
 lose anything that looks like a path (`C:\…`, `\\server\…`, `~\…`, `file:`), which becomes `[path]`.
+
+## Value recording for a limited time
+
+You can let wintrail keep typed values **as text** for a period you choose (tray: *Record typed values* → 5 / 15 /
+30 minutes; `wintrail values --for <min>`; `wintrail record --values-for <min>`; at most 60 minutes). It exists for
+asking an AI about what you are doing ([context.md](context.md#value-recording)).
+
+* **Off unless you turn it on, every time.** It ends by itself at the chosen time, and early on *Stop*, pause, screen
+  lock, sign-out, sleep, a remote or console disconnect, and when the recording stops or restarts. It is never
+  resumed by itself. The state lives in `values.json` in the data directory; a missing, damaged or expired file means
+  off.
+* **Visible.** The tray icon turns into a red dot with a white ring; menu and tooltip show *Recording typed values (n
+  min left)*. The recording carries `values_on` / `values_off` events at the edges, so every reader knows which span
+  holds values.
+* **Same limits as `--read-values`.** Only applications allowed for recording; never password fields (masked, never
+  hashed), applications on the value deny list (Outlook by default), combo boxes or fields with an open dropdown;
+  never-recorded applications stay unrecorded. Values are redacted like labels (`~`, `[email]`, `[number]`, 200
+  characters). The clipboard is not affected: it is never recorded as text (and never read from Office).
+* **Stored like everything else** — encrypted in `wintrail.db` — but value-bearing events of such a period
+  (`value_change`, `text_change`, `name_change`, `sheet_change`) are deleted after 7 days.
+
+## Context packs
+
+A context pack ([context.md](context.md)) is a Markdown text built from the recording for you to paste into an AI
+chat. It contains what the recording contains (titles, labels, dialog texts, file names — quoted) and nothing else,
+except:
+
+* **The window in front, read on demand** when you ask for it (tray checkbox, `wintrail context --capture-foreground`):
+  its UI structure, read once with the recorder's read-only rules, only for allowed applications. Names that are
+  content (edit and document names, cells, text inside a document) and typed values are included **only while value
+  recording is on**, under the same never-read rules. Nothing of it is stored; it exists only in the pack.
+* **The MCP server can never read the screen.** Its `context` tool builds the pack from the recording only and cannot
+  start value recording or a capture; values appear only if they were recorded during a value-recording period.
+
+What you do with the pack — paste it into a cloud service — is your decision; review it first (the tray shows it in an
+editable box, with a checkbox per section and item to leave things out).
+
+**Feedback.** When you edit a pack before copying, or leave items out, wintrail stores a note locally: template,
+language, minutes, the ids of the items left out (ids never contain screen text), character counts and the ids of the
+sections you edited, whether a capture was included, and your goal. Never the pack's text or your edits. It is kept in
+the store's `feedback` table, encrypted like events (the goal is your own text), pruned with the events' retention and
+deleted by `wintrail purge`; `wintrail feedback` shows it.
 
 ## Encryption at rest
 
@@ -167,7 +210,9 @@ the same installation. Treat it like the recording.
 | See it from the tray | *Open today's timeline* (a plain-text copy in `%TEMP%\wintrail`, deleted when the tray app exits or purges), *Export* |
 | Delete one recording | `wintrail purge <recording> --yes` |
 | Delete everything | `wintrail purge --yes` (all recordings, the data key, the hash key, the pause flag and the tray app's diagnostic log `tray.log` / `tray.log.1`; stop the recorder first). A pause in effect is **kept** (with its end, for a timed pause): deleting data never resumes recording. Tray: *Delete all data…* (stops, purges, starts a fresh recording — still paused if it was) |
-| Delete old events now | `wintrail prune [--retain-days <n>] [--max-size-mb <n>]` (the recorder also does this at start and daily) |
+| Delete old events now | `wintrail prune [--retain-days <n>] [--max-size-mb <n>] [--value-retain-days <n>]` (the recorder also does this at start and daily) |
+| Stop value recording | `wintrail values --stop`; tray: *Record typed values* → *Stop recording values* (pausing or locking the screen also ends it) |
+| See context-pack feedback | `wintrail feedback` |
 
 ## Local only
 

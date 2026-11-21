@@ -66,6 +66,8 @@ wintrail purge [<記録>] --yes
 wintrail prune [--retain-days 30] [--max-size-mb 1024]   # record は開始時と毎日これを適用
 wintrail migrate                      # 旧版の記録（events.jsonl）をストアに取り込む
 wintrail mcp [--channels]             # stdio の MCP サーバ
+wintrail context --goal "このエラーを解決したい" --template error [--minutes 15] [--copy] [--capture-foreground]
+wintrail values --for 15 | --stop     # 入力値を期間限定で文字のまま記録（実行中の記録に対して）
 ```
 
 `--home <dir>`（または環境変数 `WINTRAIL_HOME`）でデータの置き場所を変えられます。
@@ -89,7 +91,8 @@ wintrail view | Select-String click
 * **アイコン:** 赤い丸 = 記録中、灰色に縦棒 = 一時停止中、黄色の警告 = 取得できない情報源がある（UI Automation が
   使えないなど）か記録が失敗した、灰色の輪 = 記録していない。ツールチップに状態と今日のイベント数・データ量が出ます。
 * **メニュー:** 状態（エラー後はクリックで再試行）、「一時停止」「15 分間一時停止」「再開」「マークを付ける…」
-  （「請求書1件目 完了」のようなラベル付きの `mark` イベント）、「今日のタイムラインを開く」（`wintrail view` の
+  （「請求書1件目 完了」のようなラベル付きの `mark` イベント）、「入力値を記録する」（5 / 15 / 30 分、または停止。
+  記録中はアイコンに白い輪が付きます）、「AIに相談…」（[コンテキストパック](docs/context.md)）、「今日のタイムラインを開く」（`wintrail view` の
   テキストをエディタで表示）、「エクスポート」（記録を JSONL / OCEL 2.0 / XES で保存）、「設定…」（対象アプリ、値の
   読み取りと許可リスト、保存期間、フォルダー。記録の再開時に反映）、「サインイン時に起動」（`HKCU\...\Run`、
   管理者権限不要）、「すべてのデータを削除…」（確認あり）、「終了」。
@@ -99,6 +102,22 @@ wintrail view | Select-String click
   併用できます。`wintrail-tray --home <dir>` で別の置き場所を使えます。
 * 既定で記録するアプリは Excel、Word、PowerPoint、Outlook、Edge、Chrome、エクスプローラー、メモ帳です（同意
   ダイアログに表示、設定で変更可）。値の読み取りはオフです。
+
+## AIに相談（コンテキストパック）
+
+目的だけを入力すれば、残りのプロンプト — いま前面にあるもの、直近数分の操作、関係したアプリやデータ、
+観測できなかったこと — を wintrail が Markdown で書きます。ChatGPT などに貼り付けて使います。各行には、記録された
+事実（`[観測]`）か wintrail の推測（`[推定: 理由]`）かと、根拠のイベント番号（`[#123]`）が付きます。
+
+* トレイ: 「AIに相談…」— 目的、相談の種類（操作方法の整理・エラー相談・効率化相談）、時間。除外したい
+  セクションや項目のチェックを外し、文章を直して「コピー」。前面ウィンドウの内容も含められます（その場で読み取り、
+  保存しません）。
+* コマンド: `wintrail context --goal "…" --template howto|error|improve [--lang ja|en] [--exclude ids] [--copy]`
+* MCP: `context` ツール（画面を読むことも、入力値の記録を始めることもできません）。
+
+入力した値は、**期間限定の入力値の記録**をオンにしたときだけ含まれます（トレイ: 「入力値を記録する」→ 5 / 15 /
+30 分、`wintrail values --for 15`）。時間が来ると自動で終わり、一時停止や画面ロックでも終わります。記録中は
+トレイのアイコンでわかり、パスワード欄や Outlook は対象外です。詳しくは [docs/context.md](docs/context.md)。
 
 ## Claude から使う（MCP）
 
