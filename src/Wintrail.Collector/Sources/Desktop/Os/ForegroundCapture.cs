@@ -79,8 +79,37 @@ public static class ForegroundCapture
     /// <summary>Rows and text: collapsed to "ListItem ×42" when their names are hidden.</summary>
     private static readonly HashSet<int> Collapsible = [50007 /*ListItem*/, 50024 /*TreeItem*/, 50029 /*DataItem*/, 50020 /*Text*/, 50025 /*Custom*/, 50006 /*Image*/];
 
-    /// <summary>Longest text that is taken as the label of an input next to it.</summary>
-    public const int MaxInputLabel = 40;
+    /// <summary>Longest text that is taken as the caption of an input (unless it ends with a colon).</summary>
+    public const int MaxCaption = 20;
+
+    /// <summary>A caption, not a value shown as text: no digits, and at most <see cref="MaxCaption"/> characters or
+    /// ending with ':' / '：' ("Name", "住所:"; not "Yamada Taro, 03-1234-5678").</summary>
+    public static bool IsCaptionLike(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsDigit)) return false;
+        var t = name.Trim();
+        return t.Length <= MaxCaption || ((t.EndsWith(':') || t.EndsWith('：')) && t.Length <= 2 * MaxCaption);
+    }
+
+    /// <summary>
+    /// Which of a parent's children label an input. For each Edit / ComboBox: the element its UIA LabeledBy names
+    /// (<paramref name="labeledBy"/>: the runtime id, or null), else the Text immediately before it — and in both cases
+    /// only a Text that <see cref="IsCaptionLike"/>. Every other Text (a display label such as a name, an address or a
+    /// phone number on a detail form) is not a label.
+    /// </summary>
+    public static HashSet<int> InputLabels(IReadOnlyList<(int ControlType, string? Name, string? RuntimeId)> children, IReadOnlyList<string?> labeledBy)
+    {
+        var labels = new HashSet<int>();
+        for (int i = 0; i < children.Count; i++)
+        {
+            if (children[i].ControlType is not (UiaIds.EditType or UiaIds.ComboBoxType)) continue;
+            int at = -1;
+            if (labeledBy[i] is { } rid) at = children.ToList().FindIndex(c => c.RuntimeId == rid);
+            if (at < 0 && i > 0 && children[i - 1].ControlType == UiaIds.TextType) at = i - 1;
+            if (at >= 0 && children[at].ControlType == UiaIds.TextType && IsCaptionLike(children[at].Name)) labels.Add(at);
+        }
+        return labels;
+    }
 
     /// <summary>Why a window of <paramref name="exe"/> must not be read (null = it may be).</summary>
     public static string? Refusal(string exe, PrivacyOptions privacy)
@@ -98,14 +127,14 @@ public static class ForegroundCapture
     /// <summary>
     /// How a name appears. With values allowed (the value window, an application not value-denied): every name — labels
     /// by the label rule, everything else by the value rule. Otherwise only labels: names of <see cref="LabelTypes"/>
-    /// (unless content), and a Text of at most <see cref="MaxInputLabel"/> characters next to an edit or combo box (its
-    /// label). List and tree rows, cells, other text and anything inside a document stay hidden.
+    /// (unless content), and the caption of an input (<paramref name="inputLabel"/>, see <see cref="InputLabels"/>).
+    /// List and tree rows, cells, other text and anything inside a document stay hidden.
     /// </summary>
-    public static NameShown NameRule(int controlTypeId, bool hasValue, bool insideDocument, bool besideInput, int nameLength, bool valuesAllowed)
+    public static NameShown NameRule(int controlTypeId, bool hasValue, bool insideDocument, bool inputLabel, string? name, bool valuesAllowed)
     {
-        if (nameLength == 0) return NameShown.Hidden;
+        if (string.IsNullOrEmpty(name)) return NameShown.Hidden;
         bool content = NameIsContent(controlTypeId, hasValue, insideDocument);
-        bool label = !content && (LabelTypes.Contains(controlTypeId) || (controlTypeId == UiaIds.TextType && besideInput && nameLength <= MaxInputLabel));
+        bool label = !content && (LabelTypes.Contains(controlTypeId) || (controlTypeId == UiaIds.TextType && inputLabel && IsCaptionLike(name)));
         if (label) return NameShown.Label;
         return valuesAllowed ? NameShown.Value : NameShown.Hidden;
     }
@@ -197,15 +226,15 @@ public static class ForegroundCapture
         var all = c.Auto.CreateTrueCondition();
         bool Out() => nodes.Count >= o.MaxNodes || clock.Elapsed > o.Budget;
 
-        string? Name(ElementInfo info, bool insideDocument, bool besideInput) =>
-            NameRule(info.ControlTypeId, info.HasValue, insideDocument, besideInput, info.Name?.Length ?? 0, values && !info.IsPassword) switch
+        string? Name(ElementInfo info, bool insideDocument, bool inputLabel) =>
+            NameRule(info.ControlTypeId, info.HasValue, insideDocument, inputLabel, info.Name, values && !info.IsPassword) switch
             {
                 NameShown.Label => filter.Text(info.Name),
                 NameShown.Value => filter.ValueText(info.Name),
                 _ => null,
             };
 
-        CapturedNode Node(IUIAutomationElement el, ElementInfo info, int depth, bool insideDocument, bool besideInput)
+        CapturedNode Node(IUIAutomationElement el, ElementInfo info, int depth, bool insideDocument, bool inputLabel)
         {
             string? value = null, withheld = null;
             if (info.HasValue || info.IsPassword)
@@ -215,13 +244,13 @@ public static class ForegroundCapture
                 value = v != null ? filter.ValueText(v) : null;
                 withheld = value == null ? why : null;
             }
-            return new CapturedNode(depth, info.ControlType ?? "Custom", Name(info, insideDocument, besideInput), filter.Text(info.AutomationId), value, withheld);
+            return new CapturedNode(depth, info.ControlType ?? "Custom", Name(info, insideDocument, inputLabel), filter.Text(info.AutomationId), value, withheld);
         }
 
-        void Visit(IUIAutomationElement el, ElementInfo info, int depth, bool insideDocument, bool besideInput)
+        void Visit(IUIAutomationElement el, ElementInfo info, int depth, bool insideDocument, bool inputLabel)
         {
             if (Out()) { truncated = true; return; }
-            nodes.Add(Node(el, info, depth, insideDocument, besideInput));
+            nodes.Add(Node(el, info, depth, insideDocument, inputLabel));
             if (depth >= o.MaxDepth) return; // deeper elements are left out
             IUIAutomationElementArray? found;
             try { found = el.FindAllBuildCache(TreeScope.TreeScope_Children, all, c.Cache); }
@@ -234,27 +263,39 @@ public static class ForegroundCapture
                 var child = found!.GetElement(i);
                 children.Add((child, Uia.Extract(child)));
             }
-            bool inputHere = children.Any(x => x.info.ControlTypeId is UiaIds.EditType or UiaIds.ComboBoxType);
+            var labels = InputLabels(children.Select(x => (x.info.ControlTypeId, x.info.Name, x.info.RuntimeId)).ToList(),
+                children.Select(x => x.info.ControlTypeId is UiaIds.EditType or UiaIds.ComboBoxType ? LabeledBy(x.el) : null).ToList());
             bool inside = insideDocument || info.ControlTypeId == UiaIds.DocumentType;
             for (int i = 0; i < children.Count; i++)
             {
                 if (Out()) { truncated = true; return; }
                 var (cel, cinfo) = children[i];
                 // rows and text whose names are hidden: one line per run ("ListItem ×42"), not walked into
-                if (Collapsible.Contains(cinfo.ControlTypeId) && Name(cinfo, inside, inputHere) == null && !cinfo.HasValue && !cinfo.IsPassword)
+                if (Collapsible.Contains(cinfo.ControlTypeId) && Name(cinfo, inside, labels.Contains(i)) == null && !cinfo.HasValue && !cinfo.IsPassword)
                 {
                     int j = i;
                     while (j + 1 < children.Count && children[j + 1].info.ControlTypeId == cinfo.ControlTypeId
-                           && Name(children[j + 1].info, inside, inputHere) == null && !children[j + 1].info.HasValue) j++;
+                           && Name(children[j + 1].info, inside, labels.Contains(j + 1)) == null && !children[j + 1].info.HasValue) j++;
                     nodes.Add(new CapturedNode(depth + 1, cinfo.ControlType ?? "Custom", null, null, null, null, j - i + 1));
                     i = j;
                     continue;
                 }
-                Visit(cel, cinfo, depth + 1, inside, inputHere);
+                Visit(cel, cinfo, depth + 1, inside, labels.Contains(i));
             }
         }
 
         Visit(root, Uia.Extract(root), 0, false, false);
+
+        // UIA LabeledBy of an input (a read of one property; the element's runtime id), null when none / unreadable
+        static string? LabeledBy(IUIAutomationElement input)
+        {
+            try
+            {
+                return input.GetCurrentPropertyValue(UiaIds.LabeledBy) is IUIAutomationElement label && label.GetRuntimeId() is int[] rid
+                    ? string.Join('.', rid) : null;
+            }
+            catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException) { return null; }
+        }
         return new CaptureResult(target, nodes, truncated, values, null);
     }
 }

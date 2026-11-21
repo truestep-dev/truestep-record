@@ -61,11 +61,39 @@ public class ContextCommandTests
     [InlineData(50007, false, false, false, true, NameShown.Value)]    // value window: rows by the value rule
     [InlineData(50000, false, false, false, true, NameShown.Label)]    // value window: labels stay labels
     public void NamesFollowTheLabelOrValueRule(int controlType, bool hasValue, bool insideDocument, bool besideInput, bool values, NameShown expected) =>
-        Assert.Equal(expected, ForegroundCapture.NameRule(controlType, hasValue, insideDocument, besideInput, 12, values));
+        Assert.Equal(expected, ForegroundCapture.NameRule(controlType, hasValue, insideDocument, besideInput, "Caption", values));
 
+    [Theory]
+    [InlineData("氏名", true)]
+    [InlineData("住所:", true)]
+    [InlineData("Customer reference number：", true)]
+    [InlineData("03-1234-5678", false)]        // digits: a value
+    [InlineData("Yamada Taro, Tokyo Chiyoda-ku", false)] // long, no colon: a value
+    public void CaptionsAreShortDigitFreeOrEndWithAColon(string name, bool caption) =>
+        Assert.Equal(caption, ForegroundCapture.IsCaptionLike(name));
+
+    /// <summary>Round-2 major 1: on a detail form (caption + value label pairs, one edit) only the edit's caption is a
+    /// label — its LabeledBy target, else the Text right before it — never the value labels.</summary>
     [Fact]
-    public void LongTextNextToAnInputIsNotALabel() =>
-        Assert.Equal(NameShown.Hidden, ForegroundCapture.NameRule(50020, false, false, true, ForegroundCapture.MaxInputLabel + 1, false));
+    public void OnADetailFormOnlyTheInputsCaptionIsALabel()
+    {
+        (int, string?, string?)[] form =
+        [
+            (50020, "氏名", "1"), (50020, "山田 太郎", "2"),
+            (50020, "住所:", "3"), (50020, "Tokyo", "4"),
+            (50020, "電話", "5"), (50020, "03-1234-5678", "6"),
+            (50020, "メモ：", "7"), (50004, null, "8"),
+        ];
+        string?[] none = [null, null, null, null, null, null, null, null];
+        Assert.Equal([6], ForegroundCapture.InputLabels(form, none));            // the Text right before the edit
+        string?[] labeledBy = [null, null, null, null, null, null, null, "1"];
+        Assert.Equal([0], ForegroundCapture.InputLabels(form, labeledBy));       // LabeledBy wins
+        (int, string?, string?)[] valueBefore = [(50020, "03-1234-5678", "1"), (50004, null, "2")];
+        Assert.Empty(ForegroundCapture.InputLabels(valueBefore, [null, null])); // a value right before an edit: not a caption
+        foreach (var (i, (ct, name, _)) in form.Index())
+            if (i != 6 && ct == 50020)
+                Assert.Equal(NameShown.Hidden, ForegroundCapture.NameRule(ct, false, false, false, name, false));
+    }
 
     /// <summary>Review major 5: captures follow the recorder's value deny list (Outlook always).</summary>
     [Fact]
@@ -76,10 +104,16 @@ public class ContextCommandTests
         {
             Assert.Equal(["OUTLOOK.EXE"], Recording.RecorderPolicy.ValueDenyFor(root.FullName));
             new Recording.RecorderPolicy(["EXCEL.EXE", "crm.exe"], ["OUTLOOK.EXE", "crm.exe"]).Save(root.FullName);
-            var deny = Recording.RecorderPolicy.ValueDenyFor(root.FullName, ["bank.exe"]);
-            Assert.True(deny.SetEquals(["OUTLOOK.EXE", "CRM.EXE", "bank.exe"]));
             var lines = File.ReadAllLines(Path.Combine(Repo.Root, "samples", "events-sample.jsonl"));
-            Assert.True(ContextCommand.AllowedApps(Args.Parse(["context"]), lines, root.FullName).SetEquals(["EXCEL.EXE", "crm.exe"]));
+            // no recorder running: the file is stale, captures use the conservative defaults
+            Assert.Equal(["OUTLOOK.EXE"], Recording.RecorderPolicy.ValueDenyFor(root.FullName));
+            Assert.DoesNotContain("crm.exe", ContextCommand.AllowedApps(Args.Parse(["context"]), lines, root.FullName));
+            using (Recording.RecorderLock.TryAcquire(root.FullName))
+            {
+                var deny = Recording.RecorderPolicy.ValueDenyFor(root.FullName, ["bank.exe"]);
+                Assert.True(deny.SetEquals(["OUTLOOK.EXE", "CRM.EXE", "bank.exe"]));
+                Assert.True(ContextCommand.AllowedApps(Args.Parse(["context"]), lines, root.FullName).SetEquals(["EXCEL.EXE", "crm.exe"]));
+            }
             var store = new Recording.RecordingStore(root.FullName);
             store.Purge();
             Assert.Null(Recording.RecorderPolicy.Load(root.FullName));
