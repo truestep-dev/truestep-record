@@ -1,0 +1,9 @@
+M:System.Runtime.InteropServices.Marshal.FinalReleaseComObject(System.Object);Never. RCWs are shared per COM identity; use IComOwner<T>.Dispose (Wintrail.Com) which releases exactly one count.
+M:System.Runtime.InteropServices.Marshal.ReleaseComObject(System.Object);Use an owner from Wintrail.Com (ComRef<T> / ComScope) instead of releasing by hand.
+M:System.Runtime.InteropServices.Marshal.GetObjectForIUnknown(System.IntPtr);Use Wintrail.Com.Com.CreateFromIUnknown (returns an owner).
+M:System.Runtime.InteropServices.Marshal.GetUniqueObjectForIUnknown(System.IntPtr);Use Wintrail.Com.Com.CreateUniqueFromIUnknown (returns an owner).
+M:System.Runtime.InteropServices.Marshal.GetTypedObjectForIUnknown(System.IntPtr,System.Type);Use Wintrail.Com.Com.CreateFromIUnknown.
+M:System.Runtime.InteropServices.Marshal.GetObjectForNativeVariant(System.IntPtr);Use Wintrail.Com.Dispatch (object results come back as owners).
+M:System.Runtime.InteropServices.Marshal.GetObjectForNativeVariant``1(System.IntPtr);Use Wintrail.Com.Dispatch (object results come back as owners).
+M:System.Runtime.InteropServices.Marshal.Release(System.IntPtr);Raw refcounting belongs in Wintrail.Com (NativeComPtr).
+M:System.Runtime.InteropServices.Marshal.AddRef(System.IntPtr);Raw refcounting belongs in Wintrail.Com (NativeComPtr).

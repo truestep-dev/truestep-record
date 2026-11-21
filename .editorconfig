@@ -1,0 +1,33 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{json,props,targets,csproj,fsproj,slnx,yml,yaml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+# A COM owner (IComOwner<T> / ComRef<T> / ComScope / NativeComPtr) that goes out of scope undisposed is a COM leak:
+# the target process (e.g. EXCEL.EXE) stays alive. CA2000 has no per-type switch, so it is an error for every IDisposable.
+dotnet_diagnostic.CA2000.severity = error
+# Ownership rule borrowed from IMemoryOwner<T>: a method that TAKES an owner consumes it (e.g. ComScope.Own(owner)).
+dotnet_code_quality.CA2000.dispose_ownership_transfer_at_method_call = true
+# Banned APIs (BannedSymbols.txt): raw RCW lifetime calls outside Wintrail.Com.
+dotnet_diagnostic.RS0030.severity = error
+# Windows-only APIs are guarded at runtime (OperatingSystem.IsWindows) or live in net10.0-windows projects.
+dotnet_diagnostic.CA1416.severity = none
+
+[**/obj/**.cs]
+generated_code = true
+
+[tests/**.cs]
+# tests deliberately create and drop owners to exercise the leak tracker
+dotnet_diagnostic.CA2000.severity = none

@@ -1,0 +1,27 @@
+<Project>
+  <!-- Shared settings for every project in the repository. -->
+  <PropertyGroup>
+    <LangVersion Condition="'$(MSBuildProjectExtension)' == '.csproj'">latest</LangVersion>
+    <Nullable Condition="'$(MSBuildProjectExtension)' == '.csproj'">enable</Nullable>
+    <ImplicitUsings Condition="'$(MSBuildProjectExtension)' == '.csproj'">enable</ImplicitUsings>
+    <!-- Windows-only projects (net10.0-windows) must still build on Linux/macOS CI. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Deterministic>true</Deterministic>
+    <Authors>wintrail contributors</Authors>
+    <Copyright>Copyright (c) 2026 Tomoya Kawanishi</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <IsSrcProject Condition="$(MSBuildProjectDirectory.Replace('\', '/').Contains('/src/'))">true</IsSrcProject>
+    <IsTestProject Condition="$(MSBuildProjectDirectory.Replace('\', '/').Contains('/tests/'))">true</IsTestProject>
+  </PropertyGroup>
+
+  <!-- Product code: warnings are errors. Tests keep warnings as warnings. -->
+  <PropertyGroup Condition="'$(IsSrcProject)' == 'true'">
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild Condition="'$(MSBuildProjectExtension)' == '.csproj'">true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(IsTestProject)' == 'true'">
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>
