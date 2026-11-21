@@ -142,7 +142,12 @@ let ``channel push survives failing iterations and stops only when cancelled`` (
     task {
         let logs = Collections.Concurrent.ConcurrentQueue<string>()
         let mutable calls = 0
-        let recovered = TaskCompletionSource()
+        // completed by the loop's own recovery line, not from inside the 7th step: the loop logs "working again" only
+        // after that step has returned, so a signal from the step races with the log (seen under parallel load)
+        let recovered = TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+        let log (line: string) =
+            logs.Enqueue line
+            if line.Contains "working again" then recovered.TrySetResult() |> ignore
         use cts = new CancellationTokenSource()
         let step () : Task =
             task {
@@ -150,11 +155,10 @@ let ``channel push survives failing iterations and stops only when cancelled`` (
                 match calls with
                 | n when n <= 5 -> raise (IOException $"store busy {n}")
                 | 6 -> raise (InvalidOperationException "transport closed")
-                | 7 -> recovered.TrySetResult() |> ignore
                 | _ -> ()
             }
         let loop =
-            Channels.poll (TimeSpan.FromMilliseconds 1.0) (TimeSpan.FromMilliseconds 20.0) (TimeSpan.FromMinutes 5.0) logs.Enqueue cts.Token step
+            Channels.poll (TimeSpan.FromMilliseconds 1.0) (TimeSpan.FromMilliseconds 20.0) (TimeSpan.FromMinutes 5.0) log cts.Token step
         do! recovered.Task.WaitAsync(TimeSpan.FromSeconds 10.0)
         Assert.False(loop.IsCompleted)                              // still running after six failures
         let lines = List.ofSeq logs

@@ -84,17 +84,6 @@ public class EncoderAndPipelineTests
         Assert.Null(clip["actor"]);                        // no app, no same-process cause: unknown
     }
 
-    private sealed class ScriptedSource(IEnumerable<RawEvent> events) : ISource
-    {
-        public string Name => SourceNames.Uia;
-        public SourceHealth Health { get; } = new();
-        public async Task RunAsync(ChannelWriter<RawEvent> output, CancellationToken ct)
-        {
-            foreach (var e in events) await output.WriteAsync(e, ct);
-            await Task.Delay(Timeout.Infinite, ct);
-        }
-    }
-
     [Fact]
     public async Task PipelineWritesSchemaValidJsonlAndAppliesPrivacyRules()
     {
@@ -107,14 +96,13 @@ public class EncoderAndPipelineTests
         ]);
         var sw = new StringWriter();
         using var writer = new JsonlWriter(sw);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1.5));
         var pipeline = new RecordingPipeline([src], new PipelineOptions
         {
             RecordingId = "rec-test",
             Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "SampleOrderApp.exe" }, HashKey = new byte[32] },
             Clock = () => now = now.AddMilliseconds(100),
         }, writer);
-        await pipeline.RunAsync(cts.Token);
+        await pipeline.RunUntilAsync(src.Written); // stopped once everything is in: the stop flushes what is held
 
         var lines = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
         var nodes = lines.Select(l => JsonNode.Parse(l)!).ToList();
@@ -136,24 +124,25 @@ public class EncoderAndPipelineTests
         var now = T0;
         bool paused = false;
         var sw = new StringWriter();
-        using var writer = new JsonlWriter(sw);
-        using var cts = new CancellationTokenSource();
+        using var jsonl = new JsonlWriter(sw);
+        var writer = new WatchedSink(jsonl);
         var pipeline = new RecordingPipeline([new ScriptedSource([])], new PipelineOptions
         {
             RecordingId = "rec-test",
             Privacy = new PrivacyOptions(),
-            IsPaused = () => paused,
+            IsPaused = () => Volatile.Read(ref paused),
             Clock = () => now = now.AddMilliseconds(400),
         }, writer);
-        var run = pipeline.RunAsync(cts.Token);
-        pipeline.Mark("invoice 1 done");
-        await WaitFor(() => sw.ToString().Contains("invoice 1 done"));
-        paused = true;
-        await WaitFor(() => sw.ToString().Contains("\"Paused\""));
-        pipeline.Mark("while paused");
-        await Task.Delay(600);
-        await cts.CancelAsync();
-        await run;
+        await pipeline.RunUntilAsync(Script());
+        async Task Script()
+        {
+            pipeline.Mark("invoice 1 done");
+            await writer.WhenWritten(WatchedSink.Verb("mark"));
+            Volatile.Write(ref paused, true);
+            await writer.WhenWritten(WatchedSink.State("Paused"));
+            pipeline.Mark("while paused");
+            await writer.AfterTicks(2); // marks are taken on every tick: this one has been taken (and dropped)
+        }
 
         var nodes = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).ToList();
         foreach (var n in nodes) Assert.Empty(Repo.SchemaErrors(n));
@@ -161,12 +150,6 @@ public class EncoderAndPipelineTests
         Assert.Equal("invoice 1 done", (string?)mark["payload"]!["label"]);
         Assert.Equal("user", (string?)mark["actor"]);
         Assert.DoesNotContain("while paused", sw.ToString());
-    }
-
-    private static async Task WaitFor(Func<bool> condition)
-    {
-        for (int i = 0; i < 100 && !condition(); i++) await Task.Delay(50);
-        Assert.True(condition());
     }
 }
 

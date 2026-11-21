@@ -111,25 +111,25 @@ public sealed class ElementTableGrowthTests : IDisposable
         var e1 = refs.Element(new ElementInfo { Pid = 1, RuntimeId = "1" }, Desc(1));
         var e2 = refs.Element(new ElementInfo { Pid = 1, RuntimeId = "2" }, Desc(2));
         var saves = new List<string>();
+        var saved = new SemaphoreSlim(0);
         var src = new Paced(
         [
             new RawEvent(SourceNames.Input, DateTimeOffset.Now, "click", new RawSubject("Element") { Ref = e1 }) { App = App },
             new RawEvent(SourceNames.Input, DateTimeOffset.Now, "click", new RawSubject("Element") { Ref = e2 }) { App = App },
             new RawEvent(SourceNames.Input, DateTimeOffset.Now, "click", new RawSubject("Element") { Ref = e1 }) { App = App },
-        ], TimeSpan.FromMilliseconds(600));
+        ], ct => saved.WaitAsync(ct)); // the next click only once the previous one was written and saved
         using (var sink = new StoreEventSink(store.OpenWriter(Id, new StoreWriterOptions())))
-        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2.5)))
         {
             await new RecordingPipeline([src], new PipelineOptions
             {
                 RecordingId = Id,
                 Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, HashKey = new byte[32] },
                 Elements = refs,
-                SaveElements = t => { saves.Add(string.Join(",", t.elements.Select(e => e.@ref))); sink.SaveElements(t); },
+                SaveElements = t => { saves.Add(string.Join(",", t.elements.Select(e => e.@ref))); sink.SaveElements(t); saved.Release(); },
                 ElementSaveBatch = 1,                                   // save as soon as anything changed
                 FusionWindow = TimeSpan.FromMilliseconds(10),
                 ReorderHold = TimeSpan.FromMilliseconds(10),
-            }, sink).RunAsync(cts.Token);
+            }, sink).RunUntilAsync(src.Done);
         }
         Assert.Equal([e1, e2, e1], saves);                            // one entry per save, never the whole table
         var table = Wintrail.Schema.Json.deserialize<Wintrail.Schema.ElementTable>(store.Reader.ReadElementsJson(Id)!);
@@ -140,17 +140,22 @@ public sealed class ElementTableGrowthTests : IDisposable
         Assert.Equal((seqs.Min(), seqs.Max()), (table.elements.Head.firstSeq, table.elements.Head.lastSeq));
     }
 
-    private sealed class Paced(IEnumerable<RawEvent> events, TimeSpan gap) : ISource
+    /// <summary>Writes one event at a time, each after <paramref name="next"/> lets it (instead of after a fixed gap,
+    /// which a loaded machine may not keep), then reports <see cref="Done"/>.</summary>
+    private sealed class Paced(IEnumerable<RawEvent> events, Func<CancellationToken, Task> next) : ISource
     {
+        private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string Name => SourceNames.Input;
         public SourceHealth Health { get; } = new();
+        public Task Done => _done.Task;
         public async Task RunAsync(ChannelWriter<RawEvent> output, CancellationToken ct)
         {
             foreach (var e in events)
             {
                 await output.WriteAsync(e with { Time = DateTimeOffset.Now }, ct);
-                await Task.Delay(gap, ct);
+                await next(ct);
             }
+            _done.TrySetResult();
             await Task.Delay(Timeout.Infinite, ct);
         }
     }

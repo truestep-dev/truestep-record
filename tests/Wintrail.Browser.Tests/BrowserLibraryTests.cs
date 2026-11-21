@@ -344,6 +344,9 @@ public sealed class HostRelayTests : IAsyncDisposable
         await Framing.WriteAsync(_browserWrites, new JsonObject { ["type"] = "hello" });
         await accept.WaitAsync(TimeSpan.FromSeconds(10));
         await Read(server); // hello
+        // the relay counts the recorder as connected only after its hello is written (then tells the browser):
+        // events sent before that are dropped, so wait for it instead of racing it
+        await ReadBrowserUntil(m => Framing.TypeOf(m) == "status" && m["recorder"]!.GetValue<bool>());
         JsonObject Ev(int i, int size) => new() { ["verb"] = "click", ["i"] = i, ["title"] = new string('請', size) };
         // each of 0..2 fits (~0.8 KB as UTF-8), together they do not; 3 alone is too large; 4 is small
         await Framing.WriteAsync(_browserWrites, new JsonObject { ["type"] = "events", ["events"] = new JsonArray(Ev(0, 250), Ev(1, 250), Ev(2, 250), Ev(3, 1_000), Ev(4, 1)) });

@@ -323,32 +323,35 @@ public class VmRegression5Tests
     {
         var catalog = new LateCatalog();
         var now = At(19.0);
-        var ch = Channel.CreateUnbounded<RawEvent>();
-        var src = new OneShot(new RawEvent(SourceNames.Uia, At(19.0283), "value_change", new RawSubject("Element") { Ref = "e2", TopLevelRef = "w1" }) { App = App },
-            () => catalog.Path = [new PathStepInfo("Edit", AutomationId: "txtCustomer")]);
         var sw = new StringWriter();
-        using (var writer = new JsonlWriter(sw))
-        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
-            await new RecordingPipeline([src], new PipelineOptions
-            {
-                RecordingId = "rec-x",
-                Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" } },
-                Elements = catalog,
-                Clock = () => now = now.AddMilliseconds(50),
-            }, writer).RunAsync(cts.Token);
+        using var jsonl = new JsonlWriter(sw);
+        var writer = new WatchedSink(jsonl);
+        var src = new OneShot(new RawEvent(SourceNames.Uia, At(19.0283), "value_change", new RawSubject("Element") { Ref = "e2", TopLevelRef = "w1" }) { App = App },
+            () => writer.AfterTicks(2),                                                  // the pipeline holds the event
+            () => catalog.Path = [new PathStepInfo("Edit", AutomationId: "txtCustomer")]);
+        await new RecordingPipeline([src], new PipelineOptions
+        {
+            RecordingId = "rec-x",
+            Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" } },
+            Elements = catalog,
+            Clock = () => now = now.AddMilliseconds(50),
+        }, writer).RunUntilAsync(src.Done);
         var change = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).Single(n => (string)n["verb"]! == "value_change");
         Assert.Equal("/Edit[@AutomationId='txtCustomer']", (string?)change["subject"]!["path"]);
     }
 
-    private sealed class OneShot(RawEvent e, Action afterWrite) : ISource
+    private sealed class OneShot(RawEvent e, Func<Task> held, Action afterWrite) : ISource
     {
+        private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string Name => SourceNames.Uia;
         public SourceHealth Health { get; } = new();
+        public Task Done => _done.Task;
         public async Task RunAsync(System.Threading.Channels.ChannelWriter<RawEvent> output, CancellationToken ct)
         {
             await output.WriteAsync(e, ct);
-            await Task.Delay(100, ct);
+            await held().WaitAsync(ct);
             afterWrite();                                                                 // the path arrives after the event
+            _done.TrySetResult();
             await Task.Delay(Timeout.Infinite, ct);
         }
     }
