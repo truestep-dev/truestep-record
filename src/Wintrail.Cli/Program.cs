@@ -16,12 +16,17 @@ public static class Program
         Usage:
           wintrail record [--allow <exe,...>] [--allow-values <exe,...>] [--folder <dir>]... [--read-values] [--duration <s>]
                           [--value-deny <exe,...>] [--uia-structure <exe,...>] [--clipboard-text] [--no-paths] [--keep-chrome-changes]
-                          [--retain-days <n>] [--max-size-mb <n>]
+                          [--retain-days <n>] [--max-size-mb <n>] [--value-retain-days <n>] [--values-for <min>]
                                       start a recording (Windows). Nothing is recorded from an application unless allowed.
+                                      --values-for: record typed values as text for <min> minutes (see `wintrail values`).
                                       Retention runs at start and daily: events older than --retain-days (default 30) and,
                                       beyond --max-size-mb (default 1024), the oldest events are deleted (0 = no limit).
           wintrail status             recordings, size, paused or not
           wintrail pause | resume     pause/resume the running recording (events are discarded while paused)
+          wintrail values [--for <min> | --stop]
+                                      time-boxed permission for the running recorder to record typed values as text in the
+                                      allowed applications (1-60 min; ends early on --stop, pause, lock, sign-out or stop).
+                                      Without options: show whether it is on. Never for password fields or --value-deny apps.
           wintrail view [<id>] [--since <seq>] [--budget <tokens>] [--ascii]
                                       print the timeline as text (what Claude sees through MCP)
           wintrail export [<id>] --out <file> [--format jsonl|ocel|xes] [--elements <file>] [--case window|day] [--include-recorder]
@@ -52,6 +57,7 @@ public static class Program
                 "status" => Status(store),
                 "pause" => SetPaused(store, true),
                 "resume" => SetPaused(store, false),
+                "values" => Values(store, a),
                 "view" => View(store, a),
                 "export" => Export(store, a),
                 "purge" => Purge(store, a),
@@ -115,6 +121,7 @@ public static class Program
             ElementPaths = !a.Flag("--no-paths"),
             KeepChromeChanges = a.Flag("--keep-chrome-changes") || a.Flag("--office-command-bars"), // old name kept as an alias
             Retention = Retention(a),
+            ValuesForMinutes = (int)Whole(a, "--values-for", 0, max: ValuePermission.MaxMinutes),
         };
         void Log(string m) => Console.Error.WriteLine($"[wintrail] {m}");
         using var recorder = Recorder.TryOpen(store, config, Log);
@@ -134,7 +141,8 @@ public static class Program
     /// <summary><c>--retain-days</c> / <c>--max-size-mb</c> (defaults: <see cref="RetentionPolicy.Default"/>; 0 = no limit).</summary>
     internal static RetentionPolicy Retention(Args a) => new(
         RetainDays: (int)Whole(a, "--retain-days", RetentionPolicy.Default.RetainDays),
-        MaxBytes: Whole(a, "--max-size-mb", RetentionPolicy.Default.MaxBytes / (1024 * 1024)) * 1024 * 1024);
+        MaxBytes: Whole(a, "--max-size-mb", RetentionPolicy.Default.MaxBytes / (1024 * 1024)) * 1024 * 1024,
+        ValueRetainDays: (int)Whole(a, "--value-retain-days", RetentionPolicy.Default.ValueRetainDays));
 
     /// <summary>A whole-number option from <paramref name="min"/> to <paramref name="max"/>, or <paramref name="fallback"/>
     /// when absent. Anything else is a usage error (exit 2).</summary>
@@ -161,6 +169,37 @@ public static class Program
             var legacy = r.Origin == "jsonl" ? "  (events.jsonl; `wintrail migrate` imports it)" : "";
             Console.WriteLine($"  {r.Id}  {r.Events} events  {r.Bytes / 1024.0:0.0} KB{span}{legacy}");
         }
+        return 0;
+    }
+
+    private static int Values(RecordingStore store, Args a)
+    {
+        var now = DateTimeOffset.Now;
+        if (a.Flag("--stop"))
+        {
+            store.Values.Stop();
+            Console.WriteLine("value recording: off");
+            return 0;
+        }
+        if (a.Option("--for") != null)
+        {
+            int minutes = (int)Whole(a, "--for", 0, min: 1, max: ValuePermission.MaxMinutes);
+            if (!RecorderLock.IsHeld(store.Root))
+            {
+                Console.Error.WriteLine("no recorder is running (it would end the permission when it starts). Start one with `wintrail record --values-for <min>`.");
+                return 1;
+            }
+            if (store.IsPaused())
+            {
+                Console.Error.WriteLine("the recording is paused; resume it first.");
+                return 1;
+            }
+            var w = store.Values.Start(minutes, now);
+            Console.WriteLine($"value recording: on until {w.Until:HH:mm} ({minutes} min). Typed values in the allowed applications are recorded as text; `wintrail values --stop` ends it.");
+            return 0;
+        }
+        var cur = store.Values.Read(now);
+        Console.WriteLine(cur is { } c ? $"value recording: on until {c.Until:HH:mm} ({Math.Ceiling(c.Remaining(now).TotalMinutes)} min left)" : "value recording: off");
         return 0;
     }
 
@@ -303,7 +342,7 @@ public static class Program
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii", "--stop"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }

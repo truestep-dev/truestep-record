@@ -7,6 +7,10 @@ public sealed class DesktopOptions
     /// never for password fields, <see cref="ValueDenyApps"/>, combo boxes or controls whose dropdown is open.</summary>
     public bool ReadValues { get; init; }
 
+    /// <summary>True while the user's time-boxed value permission is on (<see cref="Recording.ValuePermission"/>):
+    /// values are read as with <see cref="ReadValues"/>, under the same never-read rules.</summary>
+    public Func<bool>? TemporaryValues { get; init; }
+
     /// <summary>Applications whose values are never read (reading Outlook's recipient box accepted an auto-complete
     /// suggestion in screenpipe #3121).</summary>
     public HashSet<string> ValueDenyApps { get; init; } = new(StringComparer.OrdinalIgnoreCase) { "OUTLOOK.EXE" };

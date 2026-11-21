@@ -14,13 +14,22 @@ public sealed class ExcelSourceOptions
 
     /// <summary>Options that follow the user's choices: attach only when EXCEL.EXE is allowed; read cell values only
     /// when values are on and EXCEL.EXE is not on the value deny list.</summary>
-    public static ExcelSourceOptions ForPrivacy(Func<string, bool> isAllowed, bool readValues, IEnumerable<string> valueDenyApps, Action<string> log, Func<bool>? isPaused = null) => new()
+    public static ExcelSourceOptions ForPrivacy(Func<string, bool> isAllowed, bool readValues, IEnumerable<string> valueDenyApps, Action<string> log, Func<bool>? isPaused = null, Func<bool>? temporaryValues = null)
     {
-        IsPaused = isPaused ?? (static () => false),
-        Enabled = isAllowed("EXCEL.EXE"),
-        ReadValues = readValues && !valueDenyApps.Contains("EXCEL.EXE", StringComparer.OrdinalIgnoreCase),
-        Log = log,
-    };
+        bool denied = valueDenyApps.Contains("EXCEL.EXE", StringComparer.OrdinalIgnoreCase);
+        return new()
+        {
+            IsPaused = isPaused ?? (static () => false),
+            Enabled = isAllowed("EXCEL.EXE"),
+            ReadValues = readValues && !denied,
+            TemporaryValues = !denied && temporaryValues != null ? temporaryValues : static () => false,
+            Log = log,
+        };
+    }
+
+    /// <summary>The user's time-boxed value permission is on (<see cref="Recording.ValuePermission"/>): read values
+    /// as if <see cref="ReadValues"/> were set. Never when EXCEL.EXE is on the value deny list.</summary>
+    public Func<bool> TemporaryValues { get; init; } = static () => false;
 
     /// <summary>Read the value of a changed single cell (masked by the privacy filter unless allowlisted). Off by default.</summary>
     public bool ReadValues { get; init; }

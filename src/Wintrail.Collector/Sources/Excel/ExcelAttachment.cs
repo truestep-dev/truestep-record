@@ -326,7 +326,7 @@ internal sealed class ExcelAttachment
         if (TryGet(target, static t => Dispatch.GetValue(t, "Range", "HasFormula"), out var hf)) info.HasFormula = hf as bool?;
         // Values are NOT read by default. When enabled, a single cell's value is handed to the privacy filter, which masks
         // it (type + length + keyed hash) unless the user allowlisted Excel for values.
-        info.Value = !_opt.ReadValues || cells != 1 ? RawValue.NotReadValue : ToRawValue(Dispatch.GetValue(target, "Range", "Value2"));
+        info.Value = !(_opt.ReadValues || _opt.TemporaryValues()) || cells != 1 ? RawValue.NotReadValue : ToRawValue(Dispatch.GetValue(target, "Range", "Value2"));
     }
 
     internal static RawValue ToRawValue(object? v) => v switch

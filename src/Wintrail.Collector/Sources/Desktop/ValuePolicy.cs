@@ -5,15 +5,18 @@ namespace Wintrail.Collector.Sources.Desktop;
 /// Outlook's recipient box accepted an auto-complete suggestion (screenpipe #3121). Values are off by default; when on,
 /// never for password fields, deny-listed applications, combo boxes, or controls whose dropdown is open.
 /// </summary>
-public sealed class ValuePolicy(bool readValues, IEnumerable<string>? denyApps = null)
+public sealed class ValuePolicy(bool readValues, IEnumerable<string>? denyApps = null, Func<bool>? temporary = null)
 {
     public bool ReadValues { get; } = readValues;
+
+    /// <summary>Values are read now: <see cref="ReadValues"/>, or the user's time-boxed value permission is on.</summary>
+    public bool ReadsValues => ReadValues || (temporary?.Invoke() ?? false);
     public HashSet<string> DenyApps { get; } = new(denyApps ?? ["OUTLOOK.EXE"], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Null when the value may be read; otherwise why not: off | password | deny-app | combobox | dropdown-open.</summary>
     public string? DenyReason(bool isPassword, string? exe, int controlTypeId, int? expandState)
     {
-        if (!ReadValues) return "off";
+        if (!ReadsValues) return "off";
         if (isPassword) return "password";
         var file = exe == null ? "" : Path.GetFileName(exe.Replace('\\', '/'));
         if (file.Length > 0 && DenyApps.Contains(file)) return "deny-app";

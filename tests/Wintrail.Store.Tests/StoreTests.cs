@@ -143,6 +143,27 @@ public class RetentionTests
         Assert.Equal(53, s.ReadEvents("rec-new").Lines.Count);
     }
 
+    /// <summary>Value-bearing events inside a value permission window (values_on .. values_off) are kept for
+    /// ValueRetainDays only; the markers and everything outside the window stay.</summary>
+    [Fact]
+    public void ValuesRecordedDuringAPermissionHaveAShorterRetention()
+    {
+        using var root = new TempRoot();
+        using var s = root.Open();
+        var rows = Rows().Select(r => r.Seq switch { 11 => r with { Verb = "values_on" }, 21 => r with { Verb = "values_off" }, _ => r }).ToList();
+        s.Append("rec-v", rows);
+        Assert.Equal(0, s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(6)).EventsDeleted);
+        var r = s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
+        Assert.Equal(3, r.EventsDeleted); // seq 13, 14 (value_change) and 20 (name_change); not 5-7, 38-40 (outside)
+        var left = s.ReadEvents("rec-v").Lines.Select(EventRow.Parse).Select(x => x.Seq).ToHashSet();
+        Assert.DoesNotContain(13L, left);
+        Assert.DoesNotContain(20L, left);
+        Assert.Contains(11L, left);
+        Assert.Contains(5L, left);
+        Assert.Contains(38L, left);
+        Assert.Equal(0, s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 0), Sample.AddDays(9)).EventsDeleted);
+    }
+
     [Fact]
     public void StatsCountEventsSinceAPointInTimeWithoutTheKey()
     {

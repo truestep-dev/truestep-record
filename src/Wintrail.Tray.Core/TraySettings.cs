@@ -30,6 +30,8 @@ public sealed record TraySettings
     public IReadOnlyList<string> ValueApps { get; init; } = [];
     public int RetainDays { get; init; } = RetentionPolicy.Default.RetainDays;
     public int MaxSizeMb { get; init; } = (int)(RetentionPolicy.Default.MaxBytes / (1024 * 1024));
+    /// <summary>Days to keep values recorded during a time-boxed value permission (0 = as long as other events).</summary>
+    public int ValueRetainDays { get; init; } = RetentionPolicy.Default.ValueRetainDays;
     public IReadOnlyList<string> Folders { get; init; } = [];
 
     public bool MayRecord => Consent == Consent.Accepted;
@@ -42,6 +44,7 @@ public sealed record TraySettings
         Folders = Folders.Select(f => f.Trim()).Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
         RetainDays = Math.Clamp(RetainDays, 0, 3650),
         MaxSizeMb = Math.Clamp(MaxSizeMb, 0, 1024 * 1024),
+        ValueRetainDays = Math.Clamp(ValueRetainDays, 0, 3650),
     };
 
     private static List<string> Apps(IEnumerable<string> apps) => apps
@@ -62,7 +65,7 @@ public sealed record TraySettings
         ValueApps = ReadValues ? ValueApps : [],
         Folders = Folders.Select(Environment.ExpandEnvironmentVariables).ToList(),
         ReadValues = ReadValues,
-        Retention = new RetentionPolicy(RetainDays, (long)MaxSizeMb * 1024 * 1024),
+        Retention = new RetentionPolicy(RetainDays, (long)MaxSizeMb * 1024 * 1024, ValueRetainDays),
         ResumeOnStart = false, // a pause survives a restart of the tray app (sign-out, reboot)
     };
 }
@@ -149,6 +152,7 @@ public sealed class TraySettingsStore(string root)
             ValueApps = List("valueApps", d.ValueApps),
             RetainDays = Int("retainDays", d.RetainDays),
             MaxSizeMb = Int("maxSizeMb", d.MaxSizeMb),
+            ValueRetainDays = Int("valueRetainDays", d.ValueRetainDays),
             Folders = List("folders", d.Folders),
         };
     }
@@ -163,6 +167,7 @@ public sealed class TraySettingsStore(string root)
         ["valueApps"] = new JsonArray(s.ValueApps.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
         ["retainDays"] = s.RetainDays,
         ["maxSizeMb"] = s.MaxSizeMb,
+        ["valueRetainDays"] = s.ValueRetainDays,
         ["folders"] = new JsonArray(s.Folders.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
     };
 

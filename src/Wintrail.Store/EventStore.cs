@@ -7,9 +7,14 @@ using Microsoft.Data.Sqlite;
 namespace Wintrail.Store;
 
 /// <summary>What <see cref="EventStore.Prune"/> keeps: events younger than <see cref="RetainDays"/> days, and at most
-/// <see cref="MaxBytes"/> of database pages (oldest events go first). 0 = no limit.</summary>
-public sealed record RetentionPolicy(int RetainDays = 30, long MaxBytes = 1L << 30)
+/// <see cref="MaxBytes"/> of database pages (oldest events go first). 0 = no limit. Value-bearing events recorded while
+/// the user's time-boxed value permission was on (between <c>values_on</c> and <c>values_off</c>) are kept only
+/// <see cref="ValueRetainDays"/> days (0 = as long as other events).</summary>
+public sealed record RetentionPolicy(int RetainDays = 30, long MaxBytes = 1L << 30, int ValueRetainDays = 7)
 {
+    /// <summary>Verbs whose events can carry a typed value (before / after).</summary>
+    public static IReadOnlyList<string> ValueVerbs { get; } = ["value_change", "text_change", "name_change", "sheet_change"];
+
     public static RetentionPolicy Default { get; } = new();
 }
 
@@ -238,6 +243,7 @@ public sealed class EventStore : IDisposable
         long before = UsedBytes();
         long cutoff = policy.RetainDays > 0 ? now.AddDays(-policy.RetainDays).ToUnixTimeMilliseconds() : long.MinValue;
         long deleted = policy.RetainDays > 0 ? Exec(_db, "DELETE FROM events WHERE t < $c", null, ("$c", cutoff)) : 0;
+        if (policy.ValueRetainDays > 0) deleted += PruneValueWindows(now.AddDays(-policy.ValueRetainDays).ToUnixTimeMilliseconds());
         for (int i = 0; policy.MaxBytes > 0 && i < 64; i++)
         {
             long used = UsedBytes();
@@ -259,6 +265,20 @@ public sealed class EventStore : IDisposable
             """, null, ("$keep", keepRecordingId ?? ""), ("$c", cutoff));
         Exec(_db, "PRAGMA incremental_vacuum;");
         return new PruneResult(deleted, recordings, 0, before, UsedBytes());
+    }
+
+    /// <summary>Deletes value-bearing events (<see cref="RetentionPolicy.ValueVerbs"/>) older than <paramref name="cutoff"/>
+    /// that lie inside a value window: the latest <c>values_on</c> / <c>values_off</c> before them in their recording is a
+    /// <c>values_on</c>. Uses the clear-text columns only (verb, seq, t). The window markers themselves are kept.</summary>
+    private int PruneValueWindows(long cutoff)
+    {
+        var verbs = string.Join(", ", RetentionPolicy.ValueVerbs.Select(v => $"'{v}'"));
+        return Exec(_db, $"""
+            DELETE FROM events WHERE t < $c AND verb IN ({verbs})
+              AND (SELECT m.verb FROM events m
+                   WHERE m.recording_id = events.recording_id AND m.seq < events.seq AND m.verb IN ('values_on', 'values_off')
+                   ORDER BY m.seq DESC LIMIT 1) = 'values_on'
+            """, null, ("$c", cutoff));
     }
 
     /// <summary>Bytes of database pages in use (the file may be larger until freed pages are returned).</summary>
