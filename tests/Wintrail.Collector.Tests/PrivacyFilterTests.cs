@@ -126,4 +126,57 @@ public class PrivacyFilterTests
         Assert.NotNull(p.Apply(F(new RawEvent(SourceNames.Recorder, T0, "mark", new RawSubject("Recording")))));
         Assert.Null(p.Apply(F(new RawEvent(SourceNames.Clipboard, T0, "clipboard_update", new RawSubject("Clipboard")))));
     }
+
+    private sealed class Catalog(ElementDescription d) : IElementCatalog
+    {
+        public ElementDescription? Describe(string localRef) => localRef == "e1" ? d : null;
+    }
+
+    [Fact]
+    public void ElementPathStepNamesAreRedactedLikeNames()
+    {
+        var p = new PrivacyFilter(Opts("app.exe"));
+        // a path step learned from raw UIA names (DesktopEvents.ElementSubject / RecordingPipeline.WithKnownPath)
+        IReadOnlyList<PathStepInfo> steps =
+        [
+            new("Pane", AutomationId: "form"),
+            new("TreeItem", Name: "Mail from a.b@example.com"),
+            new("ListItem", Name: "Tanaka 090-1234-5678"),
+            new("Edit", Index: 2),
+        ];
+        var e = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element") { Ref = "e1", Path = PathStepInfo.Render(steps) })
+        { App = new RawApp(1, "app.exe") };
+        var path = p.Apply(F(e))!.Event.Subject.Path;
+        Assert.Equal("/Pane[@AutomationId='form']/TreeItem[@Name='Mail from [email]']/ListItem[@Name='Tanaka [number]']/Edit[2]", path);
+
+        // the element table renders the same path for the same element
+        var table = new ElementTableWriter("rec-x", new Catalog(new ElementDescription(null, null, "Edit", null, null, steps, "app.exe")), p);
+        table.Observe(new JsonObject { ["seq"] = 1, ["subject"] = new JsonObject { ["ref"] = "e1" } });
+        var entry = Assert.Single(table.ToTable().elements);
+        Assert.Equal(path, Wintrail.Schema.ElementPath.render(entry.descriptor.path.Value));
+    }
+
+    [Fact]
+    public void ElementPathsThatDoNotParseAreRedactedAsAWhole()
+    {
+        var p = new PrivacyFilter(Opts("app.exe"));
+        var e = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element") { Ref = "e1", Path = "/Edit[@Name='a.b@example.com" })
+        { App = new RawApp(1, "app.exe") };
+        Assert.Equal("/Edit[@Name='[email]", p.Apply(F(e))!.Event.Subject.Path);
+    }
+
+    [Fact]
+    public void FileAndFolderNamesInPathsAreRedacted()
+    {
+        var p = new PrivacyFilter(Opts("EXCEL.EXE"));
+        var file = new RawEvent(SourceNames.FileSystem, T0, "file_changed",
+            new RawSubject("File") { Path = @"C:\Users\someone\Documents\a.b@example.com\invoice 0312345678.xlsx" });
+        Assert.Equal(@"~\Documents\[email]\invoice [number].xlsx", p.Apply(F(file))!.Event.Subject.Path);
+        var book = new RawEvent(SourceNames.Com, T0, "workbook_open",
+            new RawSubject("Workbook") { Name = "090-1234-5678.xlsx", Path = @"\\server\share\090-1234-5678\090-1234-5678.xlsx" })
+        { App = new RawApp(1, "EXCEL.EXE") };
+        var s = p.Apply(F(book))!.Event.Subject;
+        Assert.Equal(@"\\server\share\[number]\[number].xlsx", s.Path);
+        Assert.Equal("[number].xlsx", s.Name);
+    }
 }

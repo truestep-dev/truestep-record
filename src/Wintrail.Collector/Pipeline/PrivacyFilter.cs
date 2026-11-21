@@ -2,6 +2,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Microsoft.FSharp.Collections;
+using Microsoft.FSharp.Core;
+using Wintrail.Schema;
 
 namespace Wintrail.Collector.Pipeline;
 
@@ -70,7 +73,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         var filtered = e with
         {
             App = app,
-            Subject = s with { Name = Text(s.Name), Path = PathOf(s.Path), Url = UrlOf(s.Url) },
+            Subject = s with { Name = Text(s.Name), Path = SubjectPath(s.Kind, s.Path), Url = UrlOf(s.Url) },
             Before = Value(e.Before, values),
             After = Value(e.After, values),
             Payload = Payload(e.Payload),
@@ -85,14 +88,37 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         return p != null && Options.AllowedFolders.Any(f => p.StartsWith(f, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary><c>subject.path</c>: an element path (built from raw UI Automation names) or a file-system path.</summary>
+    internal string? SubjectPath(string kind, string? p) => kind == "Element" ? ElementPathOf(p) : PathOf(p);
+
+    /// <summary>A file-system path: the profile directory becomes "~", and every file / folder name segment is
+    /// redacted like a label (a folder named after a customer's phone number or e-mail address is personal data).</summary>
     internal string? PathOf(string? p)
     {
         if (p == null) return null;
         var profile = Options.UserProfile;
         if (!string.IsNullOrEmpty(profile) && p.StartsWith(profile, StringComparison.OrdinalIgnoreCase))
             p = "~" + p[profile.Length..];
-        return Cap(p);
+        return Cap(PathSegment().Replace(p, m => Redact(m.Value)));
     }
+
+    /// <summary>An element path ("/Pane[@AutomationId='form']/Edit[@Name='…']"): each step's Name goes through
+    /// <see cref="Text"/>, exactly as in the element table (<see cref="RedactStep(PathStepInfo)"/>). A path that does not
+    /// parse is redacted as a whole.</summary>
+    internal string? ElementPathOf(string? p)
+    {
+        if (p == null) return null;
+        var steps = ElementPath.tryParse(p);
+        if (steps == null) return Cap(Redact(p));
+        return Cap(ElementPath.render(ListModule.OfSeq(steps.Value.Select(RedactSchemaStep))));
+    }
+
+    /// <summary>A path step as recorded: its Name redacted and capped like any label.</summary>
+    internal PathStepInfo RedactStep(PathStepInfo s) => s with { Name = Text(s.Name) };
+
+    private PathStep RedactSchemaStep(PathStep s) =>
+        new(s.controlType, s.automationId, Text(s.name?.Value) is { Length: > 0 } n ? FSharpOption<string>.Some(n) : FSharpOption<string>.None,
+            s.className, s.index);
 
     /// <summary>Scheme + host + path only: query strings and fragments often carry personal data.</summary>
     private string? UrlOf(string? url)
@@ -149,6 +175,9 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             if (copy[key] is JsonValue jv && jv.TryGetValue<string>(out var p)) copy[key] = PathOf(p);
         return copy;
     }
+
+    [GeneratedRegex(@"[^\\/]+")]
+    private static partial Regex PathSegment();
 
     [GeneratedRegex(@"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")]
     private static partial Regex Email();
