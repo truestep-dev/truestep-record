@@ -108,3 +108,22 @@ public class ExcelPrivacyGateTests
         Assert.Equal(0, new ExcelSource(new ExcelSourceOptions()).AttachedNow);
     }
 }
+
+/// <summary>Final VM run: the Com source went Degraded from RPC_E_CALL_REJECTED while Excel showed a modal dialog.</summary>
+public class ExcelBusyTests
+{
+    [Fact]
+    public void BusyRefusalsAreCountedWithoutDegrading()
+    {
+        Assert.True(ExcelBusy.IsBusy(unchecked((int)0x80010001)));   // RPC_E_CALL_REJECTED
+        Assert.True(ExcelBusy.IsBusy(unchecked((int)0x8001010A)));   // RPC_E_SERVERCALL_RETRYLATER
+        Assert.True(ExcelBusy.IsBusy(unchecked((int)0x800AC472)));   // VBA_E_IGNORE (cell in edit mode)
+        Assert.False(ExcelBusy.IsBusy(unchecked((int)0x80020009)));  // DISP_E_EXCEPTION: a real fault
+        var h = new SourceHealth();
+        h.RecordBusy();
+        h.RecordBusy();
+        Assert.Equal((HealthState.Healthy, 2L, 0L), (h.State, h.Busy, h.Errors));
+        h.RecordError("WorkbookBeforeSave: 0x80020009");
+        Assert.Equal(HealthState.Degraded, h.State);
+    }
+}

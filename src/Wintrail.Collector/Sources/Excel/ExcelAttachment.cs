@@ -213,7 +213,13 @@ internal sealed class ExcelAttachment
             ProcessErrors++;
             partial = $"com_0x{ce.HResult:X8}";
             _opt.Log($"excel pid={Pid}: {name} could not be read: 0x{ce.HResult:X8} {ce.Message} (args {ev.ArgVts})");
-            _health.RecordError($"{name}: 0x{ce.HResult:X8}");
+            if (ExcelBusy.IsBusy(ce.HResult))
+            {
+                // Excel refuses calls while a modal dialog is open (BeforeSave / BeforeClose): normal, not a fault
+                long busy = _health.RecordBusy();
+                _health.Detail = $"attached to {AttachedCount()} Excel instance(s); busy={busy} (calls refused while Excel showed a dialog)";
+            }
+            else _health.RecordError($"{name}: 0x{ce.HResult:X8}");
         }
         catch (Exception ex)
         {
@@ -565,4 +571,13 @@ internal sealed class LastWorkbook
 
     public (string? book, string? path) Fill(string? book, string? path) =>
         string.IsNullOrEmpty(book) ? (Book, path ?? Path) : (book, path);
+}
+
+/// <summary>HRESULTs with which a busy Excel refuses a call (a modal dialog is open, a cell is being edited).</summary>
+internal static class ExcelBusy
+{
+    public const int RPC_E_CALL_REJECTED = unchecked((int)0x80010001), RPC_E_SERVERCALL_RETRYLATER = unchecked((int)0x8001010A),
+        VBA_E_IGNORE = unchecked((int)0x800AC472);
+
+    public static bool IsBusy(int hresult) => hresult is RPC_E_CALL_REJECTED or RPC_E_SERVERCALL_RETRYLATER or VBA_E_IGNORE;
 }

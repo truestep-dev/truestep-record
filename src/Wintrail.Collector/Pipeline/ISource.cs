@@ -14,6 +14,12 @@ public sealed class SourceHealth
     public long Errors => Interlocked.Read(ref _errors);
     public DateTimeOffset? LastEventAt { get; set; }
     public void RecordError(string detail) { Interlocked.Increment(ref _errors); Detail = detail; if (State == HealthState.Healthy) State = HealthState.Degraded; }
+
+    private long _busy;
+    /// <summary>Times the observed application was busy and refused a call (expected, e.g. Excel with a modal dialog):
+    /// counted, but the source still sees — the state is not degraded.</summary>
+    public long Busy => Interlocked.Read(ref _busy);
+    public long RecordBusy() => Interlocked.Increment(ref _busy);
 }
 
 /// <summary>
