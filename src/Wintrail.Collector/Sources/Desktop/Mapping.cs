@@ -73,11 +73,18 @@ public static partial class WinEventMap
     /// <summary>
     /// Application chrome whose value and name changes reflect state the application displays, not something the user
     /// changed there: Office command bars (Ribbon, status bar, quick-access toolbar; windows below <c>MsoCommandBar</c> —
-    /// Ctrl+N in Excel raised ten of them) and status bars (Win32 <c>msctls_statusbar32</c>: Notepad's "Ln 1, Col 2" on
-    /// every keystroke). Checked on the event window's class chain before any UIA call.
+    /// Ctrl+N in Excel raised ten of them), status bars (Win32 <c>msctls_statusbar32</c>: Notepad's "Ln 1, Col 2" on
+    /// every keystroke) and the shell's taskbar and notification area (explorer.exe: "Action Center, 2 new
+    /// notifications"; File Explorer windows, <c>CabinetWClass</c>, are not chrome). Checked on the event window's class
+    /// chain before any UIA call.
     /// </summary>
-    public static bool IsChrome(IEnumerable<string> ancestorClasses) =>
-        ancestorClasses.Any(c => c is "MsoCommandBar" or "msctls_statusbar32");
+    public static bool IsChrome(IEnumerable<string> ancestorClasses) => ancestorClasses.Any(ChromeClasses.Contains);
+
+    public static readonly HashSet<string> ChromeClasses = new(StringComparer.Ordinal)
+    {
+        "MsoCommandBar", "msctls_statusbar32",
+        "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow", "TrayNotifyWnd",
+    };
 
     /// <summary>The same rule on an element: a StatusBar control type on the element or in its path, or an Office
     /// Ribbon / status bar pane in its path (English and Japanese Office).</summary>

@@ -173,6 +173,8 @@ interop FlaUI also builds on).
   toolbar: windows below an `MsoCommandBar`) and status bars (`msctls_statusbar32` windows, or a UIA `StatusBar` on the
   element or in its path) are not recorded by default: they follow the selection, the caret, the document and the zoom
   (Ctrl+N in Excel raised ten of them; Notepad's "Ln 1, Col 3" changes on every keystroke), not the user's input. The
+  shell's taskbar and notification area (`Shell_TrayWnd`, `Shell_SecondaryTrayWnd`, `TrayNotifyWnd`,
+  `NotifyIconOverflowWindow`: "Action Center, 2 new notifications") are chrome too; File Explorer windows are not. The
   window check runs before any UIA call; the `Ribbon` / `Status Bar` / `StatusBar` path is a second check.
   `--keep-chrome-changes` records them (`--office-command-bars` is an alias).
 * **Keyboard:** see [privacy.md](privacy.md#keyboard). The hook callbacks only copy the message, key code / position

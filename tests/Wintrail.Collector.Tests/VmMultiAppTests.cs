@@ -393,3 +393,19 @@ public class ChromeNoiseTests
         Assert.All(kept, e => Assert.Equal("value_change", e.verb));
     }
 }
+
+/// <summary>Tray check: explorer.exe (allowed by the tray's defaults) reported "Action Center, 2 new notifications"
+/// value changes from the taskbar again and again.</summary>
+public class ShellChromeTests
+{
+    [Theory]
+    [InlineData(new[] { "Shell_TrayWnd" }, true)]                                              // taskbar itself
+    [InlineData(new[] { "TrayButton", "Shell_TrayWnd" }, true)]                                // Action Center button
+    [InlineData(new[] { "ToolbarWindow32", "SysPager", "TrayNotifyWnd", "Shell_TrayWnd" }, true)] // notification icons
+    [InlineData(new[] { "Shell_SecondaryTrayWnd" }, true)]                                     // taskbar on a second monitor
+    [InlineData(new[] { "ToolbarWindow32", "NotifyIconOverflowWindow" }, true)]                // hidden icons flyout
+    [InlineData(new[] { "DirectUIHWND", "DUIViewWndClassName", "ShellTabWindowClass", "CabinetWClass" }, false)] // File Explorer
+    [InlineData(new[] { "Edit", "Notepad" }, false)]
+    public void ShellTaskbarAndNotificationAreaAreChrome(string[] classes, bool chrome) =>
+        Assert.Equal(chrome, W.IsChrome(classes));
+}
