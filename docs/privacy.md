@@ -42,9 +42,10 @@ it and the code goes no further than that classification:
   legacy business applications use them as commands) — are recorded with the combination (`"Ctrl+S"`, `"F5"`);
   Ctrl+C / X / V become `copy` / `cut` / `paste`.
 
-The keyboard state is reset when the session is locked or unlocked and when the desktop switches (Ctrl+Alt+Del, UAC),
-and modifiers the system reports as released are released: a key-up that happened on the secure desktop must not make
-later typing look like shortcuts. Alt + numeric keypad (Alt codes) is typing, not a shortcut.
+Modifiers (Ctrl, Alt, Shift, Win) are taken from the system's key state at the moment of each key press, so a key-up
+that happened on the secure desktop (Win+L, Ctrl+Alt+Del, UAC) cannot make later typing look like shortcuts.
+Alt + numeric keypad (Alt codes) is typing, and so is Ctrl+Alt + a key that the current keyboard layout turns into a
+character (AltGr, e.g. Ctrl+Alt+Q = @ on German layouts).
 
 ## Clipboard
 

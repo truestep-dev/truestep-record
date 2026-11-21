@@ -36,7 +36,7 @@ public sealed class InputSource(DesktopContext context) : ISource
     /// else happens in the callback; the key code is classified (and dropped for typing) on the consumer thread.</summary>
     /// <remarks><c>Stamp</c> is a Stopwatch timestamp taken in the callback: the OS times in the hook structs come from
     /// GetTickCount (15.6 ms steps), too coarse to order a key before the dialog_close it caused a few ms later.</remarks>
-    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, long Stamp, nint Foreground = 0, bool Extended = false);
+    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, long Stamp, nint Foreground = 0, bool Extended = false, Modifiers Mods = Modifiers.None);
 
     /// <summary>Wall-clock time of a Stopwatch timestamp taken earlier (<paramref name="stamp"/>), given the wall clock
     /// <paramref name="now"/> read at Stopwatch time <paramref name="nowStamp"/>. Sub-millisecond resolution.</summary>
@@ -160,11 +160,28 @@ public sealed class InputSource(DesktopContext context) : ISource
         {
             long t0 = Stopwatch.GetTimestamp();
             var s = (KBDLLHOOKSTRUCT*)(nint)lParam;
-            Enqueue(new RawInput(false, (uint)(nuint)wParam, (int)s->vkCode, 0, 0, t0, PInvoke.GetForegroundWindow(), ((uint)s->flags & 0x01) != 0 /* LLKHF_EXTENDED */));
+            Enqueue(new RawInput(false, (uint)(nuint)wParam, (int)s->vkCode, 0, 0, t0, PInvoke.GetForegroundWindow(),
+                ((uint)s->flags & 0x01) != 0 /* LLKHF_EXTENDED */, ModifiersNow()));
             Delivery(s->time);
             Measure(t0);
         }
         return PInvoke.CallNextHookEx(_keyHook, code, wParam, lParam);
+    }
+
+    /// <summary>The modifiers down at this moment (8 GetAsyncKeyState calls: cheap, no allocation). In a low-level hook
+    /// the state already includes earlier key events, not the one being reported.</summary>
+    private static Modifiers ModifiersNow()
+    {
+        var m = Modifiers.None;
+        if (PInvoke.GetAsyncKeyState(KeyClassifier.VK_LCONTROL) < 0) m |= Modifiers.LCtrl;
+        if (PInvoke.GetAsyncKeyState(KeyClassifier.VK_RCONTROL) < 0) m |= Modifiers.RCtrl;
+        if (PInvoke.GetAsyncKeyState(KeyClassifier.VK_LMENU) < 0) m |= Modifiers.LAlt;
+        if (PInvoke.GetAsyncKeyState(KeyClassifier.VK_RMENU) < 0) m |= Modifiers.RAlt;
+        if (PInvoke.GetAsyncKeyState(KeyClassifier.VK_LSHIFT) < 0) m |= Modifiers.LShift;
+        if (PInvoke.GetAsyncKeyState(KeyClassifier.VK_RSHIFT) < 0) m |= Modifiers.RShift;
+        if (PInvoke.GetAsyncKeyState(KeyClassifier.VK_LWIN) < 0) m |= Modifiers.LWin;
+        if (PInvoke.GetAsyncKeyState(KeyClassifier.VK_RWIN) < 0) m |= Modifiers.RWin;
+        return m;
     }
 
     /// <summary>How late the system delivered the input to the hook (GetTickCount steps of 15.6 ms): a stalled hook
@@ -197,7 +214,7 @@ public sealed class InputSource(DesktopContext context) : ISource
     {
         var keys = new KeyClassifier();
         long resets = context.InputResets;
-        static bool IsDownNow(int vk) => (PInvoke.GetAsyncKeyState(vk) & 0x8000) != 0;
+
         var slicer = new KeySlicer<KeyContext>();
         var clicks = new ClickClassifier(Win.DoubleClickTime(), Win.Metric(SYSTEM_METRICS_INDEX.SM_CXDOUBLECLK), Win.Metric(SYSTEM_METRICS_INDEX.SM_CYDOUBLECLK));
         var deferred = new Queue<(DateTimeOffset t, KeyFact fact, KeyContext ctx)>();
@@ -238,7 +255,7 @@ public sealed class InputSource(DesktopContext context) : ISource
                     bool down = r.Message is WM_KEYDOWN or WM_SYSKEYDOWN;
                     if (!down && r.Message is not (WM_KEYUP or WM_SYSKEYUP)) continue;
                     if (context.InputResets != resets) { resets = context.InputResets; keys.Reset(); }
-                    var fact = keys.OnKey(r.Vk, down, t, IsDownNow, r.Extended); // the key code goes no further than this
+                    var fact = keys.OnKey(r.Vk, down, r.Mods, r.Extended, (vk, mods) => Win.TypesCharacter(r.Foreground, vk, mods)); // the key code goes no further than this
                     if (fact.Kind == KeyKind.None) continue;
                     var ctx = Capture(r.Foreground != 0 ? r.Foreground : Win.Foreground());
                     if (fact.Kind == KeyKind.Typing) Write(Slice(slicer.Key(t, ctx)));

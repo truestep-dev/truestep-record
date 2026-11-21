@@ -42,10 +42,9 @@ public readonly record struct KeyFact(KeyKind Kind, string? Keys = null)
 /// Classifies low-level keyboard hook events into recordable facts (on the input consumer thread). Privacy: a character
 /// key is named only inside a shortcut (Ctrl / Alt / Win held, AltGr and Alt+numpad codes excluded); plain typing
 /// (incl. Shift+letter) is reported as an anonymous count.
-/// <para>Stuck modifiers: the hook does not see key-ups that happen on another desktop (Win+L, Ctrl+Alt+Del, UAC). A
-/// modifier held for more than <see cref="StuckAfter"/> that the system no longer reports as down (GetAsyncKeyState, read
-/// when a non-modifier key is classified) is released, and <see cref="Reset"/> runs on session and desktop switches —
-/// otherwise later typing would be recorded as "Win+S, Win+E …" shortcuts, i.e. with its content.</para>
+/// <para>Modifiers come from the system's key state captured in the hook callback at key time, not from tracking
+/// key-downs and key-ups: the hook does not see key-ups on another desktop (Win+L, Ctrl+Alt+Del, UAC), and tracking
+/// would turn later typing into "Win+S, Win+E …" shortcuts, i.e. record its content.</para>
 /// </summary>
 public sealed class KeyClassifier
 {
@@ -53,49 +52,37 @@ public sealed class KeyClassifier
         VK_LSHIFT = 0xA0, VK_RSHIFT = 0xA1, VK_LCONTROL = 0xA2, VK_RCONTROL = 0xA3, VK_LMENU = 0xA4, VK_RMENU = 0xA5,
         VK_TAB = 0x09, VK_RETURN = 0x0D, VK_ESCAPE = 0x1B, VK_INSERT = 0x2D, VK_DELETE = 0x2E, VK_F1 = 0x70, VK_F24 = 0x87;
 
-    public static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(1);
-
     private readonly HashSet<int> _down = [];
-    private readonly Dictionary<Modifiers, DateTimeOffset> _since = [];
     public Modifiers Held { get; private set; }
 
-    /// <summary>Feeds one hook event; returns what to record for it (no timing: for tests of pure classification).</summary>
-    public KeyFact OnKey(int vk, bool down) => OnKey(vk, down, DateTimeOffset.MinValue, null);
-
-    /// <summary>
-    /// Feeds one hook event at time <paramref name="t"/>. <paramref name="isDownNow"/> reports whether a modifier
-    /// virtual key is down right now (GetAsyncKeyState); it is asked only for modifiers held longer than
-    /// <see cref="StuckAfter"/>, so a fast synthetic Ctrl+S whose Ctrl is already released is still a shortcut.
-    /// </summary>
-    public KeyFact OnKey(int vk, bool down, DateTimeOffset t, Func<int, bool>? isDownNow, bool extended = true)
+    /// <summary>Feeds one hook event, tracking modifiers from the event stream itself (tests, tools).</summary>
+    public KeyFact OnKey(int vk, bool down)
     {
         var m = ModifierOf(vk);
-        if (m != Modifiers.None)
-        {
-            if (down) { if ((Held & m) == 0) _since[m] = t; Held |= m; }
-            else { Held &= ~m; _since.Remove(m); }
-            return default;
-        }
+        if (m != Modifiers.None) { Held = down ? Held | m : Held & ~m; return default; }
+        return OnKey(vk, down, Held);
+    }
+
+    /// <summary>
+    /// Feeds one hook event with the modifier state the hook captured when the key was pressed (GetAsyncKeyState in the
+    /// callback). Nothing is tracked across events, so a key-up the hook never saw (Win+L, Ctrl+Alt+Del and UAC switch to
+    /// the secure desktop) cannot turn later typing into named shortcuts. <paramref name="producesCharacter"/> tells
+    /// whether the current keyboard layout types a character for the key with Ctrl+Alt (AltGr), asked only for
+    /// Ctrl+Alt combinations.
+    /// </summary>
+    public KeyFact OnKey(int vk, bool down, Modifiers heldAtKeyTime, bool extended = true, Func<int, Modifiers, bool>? producesCharacter = null)
+    {
+        if (ModifierOf(vk) != Modifiers.None) return default;
         if (!down) { _down.Remove(vk); return default; }
-        if (isDownNow != null) ReleaseStuck(t, isDownNow);
+        Held = heldAtKeyTime;
         bool repeat = !_down.Add(vk);
-        var fact = Classify(vk, Held, extended);
+        var fact = Classify(vk, heldAtKeyTime, extended, producesCharacter);
         // a held shortcut / command key auto-repeats: record it once; typing repeats are counted (they type)
         return repeat && fact.Kind is not KeyKind.Typing ? default : fact;
     }
 
     /// <summary>Resets the state (session lock / unlock, desktop switch: key-ups may have been missed).</summary>
-    public void Reset() { _down.Clear(); _since.Clear(); Held = Modifiers.None; }
-
-    private void ReleaseStuck(DateTimeOffset t, Func<int, bool> isDownNow)
-    {
-        foreach (var m in new[] { Modifiers.LCtrl, Modifiers.RCtrl, Modifiers.LAlt, Modifiers.RAlt, Modifiers.LShift, Modifiers.RShift, Modifiers.LWin, Modifiers.RWin })
-        {
-            if ((Held & m) == 0) continue;
-            if (_since.TryGetValue(m, out var since) && t - since < StuckAfter) continue;
-            if (!isDownNow(VkOf(m))) { Held &= ~m; _since.Remove(m); }
-        }
-    }
+    public void Reset() { _down.Clear(); Held = Modifiers.None; }
 
     public static int VkOf(Modifiers m) => m switch
     {
@@ -125,9 +112,13 @@ public sealed class KeyClassifier
         return altOnly && (vk is >= 0x60 and <= 0x69 || (!extended && vk is 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 or 0x2D or 0x0C));
     }
 
-    public static KeyFact Classify(int vk, Modifiers held, bool extended = true)
+    public static KeyFact Classify(int vk, Modifiers held, bool extended = true, Func<int, Modifiers, bool>? producesCharacter = null)
     {
         if (IsAltCode(vk, held, extended)) return new(KeyKind.Typing);
+        // left Ctrl+Alt is AltGr on many layouts (German Ctrl+Alt+Q = @): typing when the layout makes a character of it
+        bool ctrlAlt = (held & (Modifiers.LCtrl | Modifiers.RCtrl)) != 0 && (held & (Modifiers.LAlt | Modifiers.RAlt)) != 0
+                       && (held & (Modifiers.LWin | Modifiers.RWin)) == 0;
+        if (ctrlAlt && vk is not (>= VK_F1 and <= VK_F24) && producesCharacter?.Invoke(vk, held) == true) return new(KeyKind.Typing);
         bool ctrl = (held & (Modifiers.LCtrl | Modifiers.RCtrl)) != 0;
         bool alt = (held & (Modifiers.LAlt | Modifiers.RAlt)) != 0;
         bool shift = (held & (Modifiers.LShift | Modifiers.RShift)) != 0;

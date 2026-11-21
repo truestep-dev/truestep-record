@@ -72,6 +72,26 @@ internal static class Win
     public static TimeSpan DoubleClickTime() => TimeSpan.FromMilliseconds(PInvoke.GetDoubleClickTime());
     public static int Metric(SYSTEM_METRICS_INDEX i) => PInvoke.GetSystemMetrics(i);
 
+    /// <summary>
+    /// Whether the keyboard layout of <paramref name="window"/>'s thread types a character for <paramref name="vk"/> with
+    /// these modifiers (AltGr = Ctrl+Alt on many layouts). ToUnicodeEx with flag 0x4 does not change the keyboard state
+    /// (no dead-key side effects); the character itself is discarded. Called on the input consumer thread only.
+    /// </summary>
+    public static unsafe bool TypesCharacter(nint window, int vk, Modifiers mods)
+    {
+        Pid(window, out var tid);
+        var hkl = PInvoke.GetKeyboardLayout(tid);
+        byte* state = stackalloc byte[256];
+        if ((mods & (Modifiers.LCtrl | Modifiers.RCtrl)) != 0) state[0x11] = state[0xA2] = 0x80;
+        if ((mods & (Modifiers.LAlt | Modifiers.RAlt)) != 0) state[0x12] = state[0xA5] = 0x80;
+        if ((mods & (Modifiers.LShift | Modifiers.RShift)) != 0) state[0x10] = state[0xA0] = 0x80;
+        char* buffer = stackalloc char[8];
+        int n = PInvoke.ToUnicodeEx((uint)vk, 0, state, buffer, 8, 0x4, hkl);
+        bool typed = n > 0 && buffer[0] >= 0x20; // control characters (Ctrl+letter) are not typing
+        new Span<char>(buffer, 8).Clear();
+        return typed;
+    }
+
     /// <summary>SendMessageTimeout(WM_NULL, SMTO_ABORTIFHUNG): false on timeout, hung or gone.</summary>
     public static bool Ping(nint h, uint timeoutMs) =>
         PInvoke.SendMessageTimeout((HWND)h, 0, default, default, SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG, timeoutMs, out _) != 0;
