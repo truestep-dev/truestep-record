@@ -1,0 +1,241 @@
+# Browser probe (Chrome and Edge)
+
+The desktop sources see a browser only from the outside: window titles and what Chromium exposes to UI Automation. Much
+business work happens in web applications (order systems, ticketing, ERP front ends), and for those the page itself
+tells more: which page of the application is open, which button was pressed, that a form was submitted and that a
+validation error appeared. The browser probe is a Manifest V3 extension for Chrome and Edge that observes these facts
+in the DOM, filters them for privacy, and hands them to the **running recorder**, so they end up in the same recording
+as every other event — fused, filtered, numbered and linked by cause like the rest.
+
+```text
+ page (allowed origin only)
+   content script ── observes DOM events, describes elements (role, name, short path), never values by default
+        │ chrome.runtime.sendMessage
+   service worker ── policy (allowed domains, value window, pause), URL reduction, title redaction,
+        │            rate limit (per tab and total), batching (250 ms / 50 events)
+        │ Native Messaging: stdio, 4-byte little-endian length + UTF-8 JSON
+   wintrail-browser-host.exe ── started by the browser per connection; relays, counts what it must drop
+        │ named pipe \\.\pipe\wintrail-browser-<user SID>  (current user only, both ends checked)
+   recorder (`wintrail record` or the tray app)
+     BrowserSource : ISource ── validates, maps to RawEvent, sends the policy
+        │ Channel<RawEvent>
+     FusionStage ─▶ PrivacyFilter (domain + value checks again) ─▶ EventEncoder ─▶ store
+```
+
+## Decisions
+
+| Question | Decision | Why |
+|---|---|---|
+| Who writes the store | the recorder only | the store has one writer (`recorder.lock`); events need fusion, the privacy filter, `seq` and `causedBy` like every other event |
+| Recorder not running | the host drops events and counts them; the extension is told so and stops observing | no second writer, no buffering of page data outside the recorder |
+| Native host | a separate small executable, `wintrail-browser-host.exe` (`src/Wintrail.BrowserHost`) | the browser starts it by the absolute path in the host manifest and passes only the caller origin, so a subcommand of `wintrail.exe` would need argument sniffing; a separate exe keeps the code that runs on every browser start small and free of the collector (no UI Automation, no COM, no store) |
+| Host ↔ recorder | named pipe `wintrail-browser-<SID>`, created by the recorder with `PipeOptions.CurrentUserOnly` (the ACL admits the current user only); the host connects with `CurrentUserOnly` too, so it refuses a pipe created by another user (squatting) | local, per user, no port, no network code |
+| Framing | the same on both legs: 4-byte little-endian length + UTF-8 JSON object; at most 1 MB per message (the browser's limit), events per batch ≤ 100 | one parser, tested on Linux |
+| Direction | one way for events (page → recorder); the only messages towards the extension are the policy and status | the extension cannot be commanded to act; there is no message that makes it click, type, navigate or change the page |
+| Source of truth | the recorder: allowed domains, the value window, pause and JS-dialog observation come from `wintrail record` options or the tray settings; the host passes the policy to the extension on connect and on every change | one place to decide what is recorded, like the application allow list |
+| Default | nothing observed: no content script runs anywhere until a domain is allowed **and** the user granted the extension access to that domain | mirrors the application allow list |
+| Schema | no new fields: schema 0.2 as it is, with new verbs (an open set) and a new ref prefix `t…` for tabs | see [Mapping to the event schema](#mapping-to-the-event-schema) and the open question about a `Page` subject kind |
+
+## Policy: domains, values, pause
+
+* **Allowed domains** — `wintrail record --allow-domain orders.example.com,*.intra.example` (repeatable), tray:
+  *Settings… → Web sites to record*. `example.com` is that host only; `*.example.com` is `example.com` and every
+  subdomain. Scheme (`http` / `https`) and port are not part of the match. There is no "all sites" wildcard.
+* **The extension attaches nothing elsewhere.** It has no host permissions at install time
+  (`optional_host_permissions` only). For the allowed domains it asks the user for access (the options page shows
+  *Grant access*, a browser prompt — a user gesture is required), then registers the content script dynamically
+  (`chrome.scripting.registerContentScripts`) for exactly those origins and injects it into tabs already open on them.
+  When the policy no longer allows a domain, the script is unregistered and running copies are told to detach their
+  listeners. The service worker drops any message from a frame whose origin is not allowed (a frame on an allowed
+  page that comes from another origin is not observed either).
+* **Value window** — values are governed by the time-boxed value permission of the recorder ("入力値を n 分間記録する",
+  5 / 15 / 30 minutes in the tray; it ends by itself, and pause or screen lock end it). Outside the window the probe
+  records facts and roles only. Inside it, on allowed domains:
+  * the text of alerts and live regions, validation messages and JS dialog messages is recorded;
+  * the value of an ordinary field is recorded on `change`;
+  * never: password fields, `autocomplete` `cc-*` / `current-password` / `new-password` / `one-time-code`, fields
+    whose name / id / autocomplete look like card, CVV, PIN, IBAN, OTP, token or secret fields, hidden inputs,
+    file inputs.
+
+  The window's end time travels with the policy, so the extension stops sending text on time even if a policy
+  update is late; the recorder's privacy filter checks the window again by event time and turns text that arrives
+  outside it into `NotRead` (defence in depth).
+* **Pause** — `wintrail pause` (or the tray) pauses the probe too (the policy says `paused`; the content scripts stop
+  sending). The options page has its own *Pause in this browser* switch, kept in the extension's local storage.
+* **JS dialogs** (`alert` / `confirm` / `prompt`) — off by default; `--browser-dialogs` (tray: *Observe JS dialogs*).
+  See [JS dialogs](#js-dialogs-main-world-trade-off).
+
+## What is observed
+
+Event-driven only: listeners in the capture phase (passive) and one `MutationObserver`; no periodic DOM walks, no
+polling of the page.
+
+| Fact | DOM signal | Verb | Notes |
+|---|---|---|---|
+| page shown | content script start, `pageshow` (back/forward cache), Navigation API `navigatesuccess` / `popstate` / `hashchange` for single-page applications when the path changes | `navigate` | URL reduced (below); title redacted |
+| tab activated | `chrome.tabs.onActivated`, `chrome.windows.onFocusChanged` (service worker) | `tab_activate` | only for tabs on allowed origins (the extension cannot even read other tabs' URLs: no `tabs` permission) |
+| title changed | `MutationObserver` on `<title>` | `title_change` | redacted like window titles; debounced 1 s |
+| mouse click | `click` with `isTrusted` and `detail ≥ 1`; time = the preceding `pointerdown` on it | `click` | the element is described, not the pointer position |
+| keyboard activation | `click` with `isTrusted` and `detail = 0` (Enter / Space on a button or link) | `invoke` | the hook already reports the key |
+| submit | `submit` | `submit` | the form, never its fields' values |
+| field changed | `change` | `value_change` (text fields, selects), `toggle_change` (checkbox, radio, `on` / `off`) | value only inside the value window, never for sensitive fields |
+| focus | `focusin`, at most one per 250 ms | `focus` | |
+| validation error | `aria-invalid` becomes `true` / goes away (attribute observer) | `itemstatus_change` | `after`: message (`aria-errormessage` / `aria-describedby`) in the value window, else the word `invalid`; `Empty` when cleared |
+| alert / live region | an element with `role=alert` / `alertdialog` / `status` or `aria-live` (`polite`, `assertive`) is added, shown, or its text changes | `alert_show` | text only in the value window; otherwise the fact and the role; at most one per region per 500 ms |
+| JS dialog (opt-in) | main-world wrapper of `alert` / `confirm` / `prompt` | `dialog_open`, `dialog_close` | message in the value window; `confirm`'s answer as `OK` / `Cancel`; never `prompt`'s input |
+
+Only trusted events (`isTrusted`) are recorded: what the page's own script does with `element.click()` or synthetic
+events is not a user action.
+
+### Describing an element
+
+The content script turns the event target into a small description; nothing else of the page is sent.
+
+* **role** — the explicit `role` (first token), else the implicit ARIA role of the tag (`button`, `a[href]` → `link`,
+  `input[type=checkbox]` → `checkbox`, `select` → `combobox`, `textarea` → `textbox`, `form`, `main`, `nav` →
+  `navigation`, `table`, `tr` → `row`, …). A click on a `<span>` inside a button is reported on the button: the
+  nearest ancestor (at most 5 up) with an actionable role, like the desktop click rule.
+* **accessible name** (simplified, no full accname computation): `aria-labelledby`, `aria-label`, an associated
+  `<label>`, `title`, `alt`, `placeholder`; the element's own text only for roles whose name comes from content
+  (`button`, `link`, `menuitem`, `tab`, `option`, `checkbox`, `radio`, `heading`, `switch`, `treeitem`) — never for cells, rows,
+  lists or generic containers, whose text is page content. Whitespace collapsed, at most 80 characters.
+* **tag**, **input type**, **id** — the DOM `id` only when it looks stable (no runs of 3 or more digits, no UUID / long
+  hex, not a framework-generated id such as `:r1:`, `ember123`, `mui-…`).
+* **path** — a short stable path of at most 6 steps: the landmarks (`main`, `navigation`, `banner`, `contentinfo`,
+  `complementary`, `search`, `region` and `form` with a name), dialogs, tables / grids, tab lists, menus and named
+  groups (`fieldset`) above the element, then the element itself. No sibling indexes, no CSS classes.
+* **sensitive** — the field is a password / card / OTP-like field (above): its value is never sent.
+
+### URLs and titles
+
+* The URL is reduced to `origin + path`; query string and fragment are dropped.
+* Path segments that look like identifiers become `:id`: all digits, or containing 3+ digits in a row, UUIDs, hex
+  strings of 8+ characters, and long (16+) mixed letter-digit tokens; an e-mail address becomes `:email`.
+  `https://orders.example.com/orders/48213/invoice?draft=1#top` → `https://orders.example.com/orders/:id/invoice`.
+* The page title is redacted like window titles (e-mail addresses, 7+ digit runs, 200 characters).
+* The same reduction runs in the extension (TypeScript) and again in the recorder (C#); both are tested against the
+  same vectors (`browser-extension/test/vectors/url.json`).
+
+### JS dialogs: main-world trade-off
+
+An extension cannot see `alert` / `confirm` / `prompt` from its isolated world: they are functions of the page's own
+JavaScript world. Seeing them needs a small script registered in the page's **main world** that wraps the three
+functions and reports the call to the isolated content script (a `CustomEvent` on `document`). The trade-off:
+
+* the wrapper is visible to the page (it can notice that `window.alert` is not native) and runs in the page's world —
+  the only place where the probe changes anything in the page's JavaScript environment (not the DOM);
+* the page can forge the notification (dispatch the same event): a forged dialog in an allowed page would be recorded
+  as one. The isolated side accepts at most one open / close pair per 500 ms and only well-formed messages.
+
+Hence **off by default**. Without it, the native dialog that Chromium draws may still be seen by the desktop sources
+(UI Automation) as a dialog of the browser process, with its title (e.g. "orders.example.com says") and buttons.
+`beforeunload` prompts are not wrapped.
+
+## Mapping to the event schema
+
+No new fields; schema 0.2 as is.
+
+| Field | Browser events |
+|---|---|
+| `source` | `["Browser"]` (the schema's `Browser` source), or `["Browser", "Input"]` when fused with the hook's click |
+| `app` | `{pid, exe, title, tech}`: the browser's main process (`chrome.exe` / `msedge.exe`; the host walks its parent processes; fallback from the user agent), `title` = the page title (redacted), `tech` = `Chromium` |
+| `subject.kind` | `Element` for DOM elements; `Window` for the page / tab (`navigate`, `tab_activate`, `title_change`); `Dialog` for JS dialogs |
+| `subject.ref` | elements `e…` from the same ref registry as the desktop sources (identity: browser pid + tab + frame + a per-document element number), so the element table lists them; tabs `t…` (new prefix: a browser tab); JS dialogs `d…` |
+| `subject.topLevelRef` | the tab's `t…` |
+| `subject.controlType` | the ARIA role mapped to the UI Automation control type Chromium itself would expose (`button` → `Button`, `textbox` → `Edit`, `link` → `Hyperlink`, `combobox` → `ComboBox`, landmarks → `Group`, `row` → `DataItem`, …), so element paths use the same vocabulary as desktop ones |
+| `subject.name` | the accessible name (element), the page title (tab) |
+| `subject.automationId` | the stable DOM `id` (Chromium's UI Automation AutomationId is the DOM id as well) |
+| `subject.path` | an [element path](event-schema.md#element-paths) relative to the page: `/Group[@Name='Order']/Button[@Name='請求書発行']`; step predicates as usual (`@AutomationId` = stable DOM id, else `@Name`) |
+| `subject.url` | the reduced URL, on every browser event |
+| `before` / `after` | `value_change`: `after` = the value as `Plain` inside the value window (becomes `Text`), else `NotRead`; `toggle_change`: `on` / `off`; `itemstatus_change`: message or `invalid` / `Empty`; `alert_show`: the text inside the window, else `NotRead`; `dialog_open`: the message inside the window; `dialog_close`: `OK` / `Cancel` |
+| `payload` | `Element` (`property`: `value`, `checked`, `aria-invalid`, the role for `alert_show`; `frameworkId`: `DOM`); `Input` for `click`; `Dialog` (`title` = `alert` / `confirm` / `prompt`, `buttons` `["OK"]` or `["OK", "Cancel"]`, `text` empty — the message is `after`, filtered like every page text); none for `navigate` / `tab_activate` |
+
+New verbs (verbs are an open set; listed in [event-schema.md](event-schema.md#verbs-and-payloads)): `navigate`,
+`tab_activate`, `submit`, `alert_show`. Reused: `click`, `invoke`, `focus`, `value_change`, `toggle_change`,
+`itemstatus_change`, `title_change`, `dialog_open`, `dialog_close`.
+
+### Fusion with the desktop sources
+
+One physical mouse click is seen twice: by the input hook (button down, element via UI Automation) and by the page
+(`click`). The fusion stage merges them: an input from `Browser` and an input from another source with the same verb,
+in the same process (the browser's main process owns the window under the pointer), within the 300 ms window, become
+one event with `source` `["Browser", "Input"]`. Input facts are otherwise never merged. The browser's description
+wins (it names the DOM element that was clicked; UI Automation's `ElementFromPoint` on web content is slower and
+coarser); the UI Automation ref is kept as an alias for `causeConfidence`, so the `invoke` that UI Automation reports
+for the same button still counts as `sameElement`. The page's `click` time is the `pointerdown` time, which is what
+the hook records too.
+
+Other facts stay separate when both sides report them: their subjects differ (a UI Automation `focus` on `e12` and a
+DOM `focus` on `e40`), and Chromium's own accessibility events are mostly filtered as noise already.
+
+### Clock and ordering
+
+The content script stamps each event with the wall clock at the moment of the DOM event
+(`Date.now() - (performance.now() - event.timeStamp)`; not `performance.timeOrigin`, which drifts from the wall clock
+in long-lived tabs and across sleep). The recorder uses the system clock as well, so the two agree to a few
+milliseconds. The recorder clamps: a time in the future becomes "now", a time more than 10 s in the past (a stalled
+tab, a changed system clock) becomes "now" too, and is marked `partialReason: browser_clock`. Events reach the recorder
+within about 0.3 s (batching) and the pipeline's reorder hold (1.5 s) writes them in event-time order with the
+desktop events, so a click is written before the alert it caused.
+
+## Security
+
+* **Who may talk to the host:** the host manifest's `allowed_origins` lists only the wintrail extension's id. The
+  development manifest carries a fixed public `key`, so the unpacked extension always has the same id
+  (`ckcakckinlmhlnhmdoeehhnlnoifjmap`). `wintrail browser install --extension-id` adds another id (a store build).
+* **Who may talk to the recorder:** the pipe admits the current user only (`PipeOptions.CurrentUserOnly` on both
+  ends: the ACL on the server, the owner check on the client). Another user's process can neither connect nor pose as
+  the recorder.
+* **One way:** the host and the recorder never send anything that makes the extension act. The extension has no
+  code path that clicks, types, focuses, navigates, submits or modifies the DOM; a test greps the content script's
+  sources for such calls.
+* **No remote code:** everything is bundled; the extension's CSP is the MV3 default (`script-src 'self'`), and it
+  makes no network requests.
+* **Validation on every hop:** the host checks the framing and size and relays nothing but objects with a known
+  `type`; the recorder accepts known verbs only, caps every string, and runs the full privacy filter.
+* **Incognito:** `"incognito": "not_allowed"` — the extension does not run in private windows.
+
+## Performance
+
+* Content script: capture-phase listeners (`click`, `pointerdown`, `submit`, `change`, `focusin`) that only describe
+  the target (O(depth) parent walk, at most 6 path steps); one `MutationObserver` whose callback only looks at added
+  nodes and at the attributes `role`, `aria-invalid`, `aria-live`, `hidden`, `aria-hidden` (attribute filter), plus
+  text changes inside known live regions. Each record is checked with `matches` / `closest`; no full-document query
+  per mutation. Expected memory well under 5 MB per tab.
+* Rate limits: per tab 20 events/s (burst 40), total 50 events/s; excess is dropped and counted (shown in the options
+  page and reported to the recorder as `source_health` detail).
+* Batching: the service worker sends every 250 ms or at 50 events.
+* The recorder side runs on the thread pool, one task per browser connection; it only parses, maps and enqueues.
+
+## Install
+
+```text
+wintrail browser install   [--host <path to wintrail-browser-host.exe>] [--extension-id <id>]...
+wintrail browser uninstall
+wintrail browser status
+```
+
+* `install` writes the host manifest `com.wintrail.browser.json` to `<data dir>\browser\` and registers it for both
+  browsers under the current user:
+  `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.wintrail.browser` and
+  `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.wintrail.browser` (default value = manifest path). No
+  administrator rights. The host path defaults to `wintrail-browser-host.exe` next to `wintrail.exe`.
+* Load the extension: `cd browser-extension && npm ci && npm run build`, then *Extensions → Developer mode → Load
+  unpacked* → `browser-extension/dist`. Open the extension's options page and press *Grant access* after allowing
+  domains in wintrail.
+* `status` shows whether the keys and the manifest are in place, which host path and extension ids they name, and
+  whether a recorder is listening on the pipe.
+* Publishing to the Chrome Web Store / Edge Add-ons is out of scope.
+
+## Development
+
+```sh
+cd browser-extension
+npm ci
+npm run build      # esbuild → dist/ (manifest, service worker, content script, options page)
+npm test           # node:test (+ jsdom for describing elements)
+npm run typecheck
+```
+
+The C# parts (`Wintrail.Browser`: framing, policy, domain matching, URL reduction; `Wintrail.BrowserHost`; the
+recorder's `BrowserSource`) are tested on Linux with a real named pipe (Unix domain socket under .NET).
