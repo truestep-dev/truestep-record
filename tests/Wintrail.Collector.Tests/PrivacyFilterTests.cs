@@ -267,3 +267,33 @@ public class PrivacyFilterTests
         Assert.Equal("~", p.PathOf(@"C:\Users\bob"));
     }
 }
+
+/// <summary>Review 2, minor 7: subject.automationId, className and the AutomationIds in path steps skipped redaction
+/// (Chromium AutomationIds are DOM ids).</summary>
+public class IdRedactionTests
+{
+    [Fact]
+    public void AutomationIdsAndClassNamesAreRedactedEverywhere()
+    {
+        var p = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, UserProfile = null });
+        var raw = new RawEvent(SourceNames.Uia, DateTimeOffset.UnixEpoch, "focus", new RawSubject("Element")
+        {
+            Ref = "e1", AutomationId = "row_tanaka@example.com", ClassName = "acct-12345678",
+            Path = "/Pane[@AutomationId='inbox_tanaka@example.com']/Edit[@AutomationId='card-4111111111111111']",
+        }) { App = new RawApp(1, "chrome.exe") };
+        var s = p.Apply(new FusedEvent(raw, [raw.Source], 1))!.Event.Subject;
+        foreach (var v in new[] { s.AutomationId!, s.ClassName!, s.Path! })
+        {
+            Assert.DoesNotContain("tanaka", v);
+            Assert.DoesNotContain("12345678", v);
+            Assert.DoesNotContain("4111111111111111", v);
+        }
+        Assert.Contains("[email]", s.AutomationId);
+        Assert.Contains("[number]", s.ClassName);
+        Assert.StartsWith("/Pane[@AutomationId='", s.Path);
+        Assert.Contains("/Edit[@AutomationId='card-[number]']", s.Path);
+        var step = p.RedactStep(new PathStepInfo("Edit", AutomationId: "id_a@b.example", ClassName: "x-1234567"));
+        Assert.Contains("[email]", step.AutomationId);
+        Assert.Equal("x-[number]", step.ClassName);
+    }
+}

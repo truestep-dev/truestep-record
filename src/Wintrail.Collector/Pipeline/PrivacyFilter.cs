@@ -73,7 +73,13 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         var filtered = e with
         {
             App = app,
-            Subject = s with { Name = Text(s.Name), Path = SubjectPath(s.Kind, s.Path), Url = UrlOf(s.Url) },
+            // AutomationIds and class names are labels too: Chromium's AutomationIds are DOM ids, which can carry e-mail
+            // addresses or account numbers
+            Subject = s with
+            {
+                Name = Text(s.Name), AutomationId = Text(s.AutomationId), ClassName = Text(s.ClassName),
+                Path = SubjectPath(s.Kind, s.Path), Url = UrlOf(s.Url),
+            },
             Before = Value(e.Before, values),
             After = Value(e.After, values),
             Payload = Payload(e.Payload),
@@ -119,12 +125,15 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         return Cap(ElementPath.render(ListModule.OfSeq(steps.Value.Select(RedactSchemaStep))));
     }
 
-    /// <summary>A path step as recorded: its Name redacted and capped like any label.</summary>
-    internal PathStepInfo RedactStep(PathStepInfo s) => s with { Name = Text(s.Name) };
+    /// <summary>A path step as recorded: its Name, AutomationId and class name redacted and capped like any label.</summary>
+    internal PathStepInfo RedactStep(PathStepInfo s) =>
+        s with { Name = Text(s.Name), AutomationId = Text(s.AutomationId), ClassName = Text(s.ClassName) };
 
     private PathStep RedactSchemaStep(PathStep s) =>
-        new(s.controlType, s.automationId, Text(s.name?.Value) is { Length: > 0 } n ? FSharpOption<string>.Some(n) : FSharpOption<string>.None,
-            s.className, s.index);
+        new(s.controlType, Label(s.automationId), Label(s.name), Label(s.className), s.index);
+
+    private FSharpOption<string> Label(FSharpOption<string>? v) =>
+        Text(v?.Value) is { Length: > 0 } t ? FSharpOption<string>.Some(t) : FSharpOption<string>.None;
 
     /// <summary>Scheme + host + path only: query strings and fragments often carry personal data.</summary>
     private string? UrlOf(string? url)
