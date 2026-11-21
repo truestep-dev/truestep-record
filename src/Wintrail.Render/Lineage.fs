@@ -188,7 +188,12 @@ type private Ctx =
       events: Event list
       bySeq: Map<int64, Event>
       visited: HashSet<int64>
-      mutable depth: int }
+      mutable depth: int
+      /// The cell asked about (Excel target), consumed by the first value step: its offset from the changed range's
+      /// top-left cell maps it into a copied source range.
+      mutable asked: (int * int) option
+      /// Offset of the asked cell within the pasted range (columns, rows), for the copied range of the same chain.
+      mutable offset: int * int }
 
 let private tr (c: Ctx) (ja: string) (en: string) = if c.ja then ja else en
 
@@ -220,11 +225,16 @@ let private rangeOf (e: Event) =
     | Some(Payload.Clipboard(range = r)) -> r
     | _ -> None
 
-let private isBitmap (formats: string list) =
-    formats |> List.exists (fun f -> f = "CF_DIB" || f = "CF_DIBV5" || f = "CF_BITMAP" || f = "PNG" || f = "image/png")
-
 let private isText (formats: string list) =
-    formats |> List.exists (fun f -> f = "CF_UNICODETEXT" || f = "CF_TEXT")
+    formats
+    |> List.exists (fun f ->
+        f = "CF_UNICODETEXT" || f = "CF_TEXT" || f = "CF_OEMTEXT" || f = "HTML Format" || f = "Rich Text Format" || f = "Csv"
+        || f = "CSV" || f = "text/plain" || f = "text/html")
+
+/// An image: a bitmap format and no text format (Office offers CF_BITMAP for copied cells and text too).
+let private isBitmap (formats: string list) =
+    not (isText formats)
+    && formats |> List.exists (fun f -> f = "CF_DIB" || f = "CF_DIBV5" || f = "CF_BITMAP" || f = "PNG" || f = "image/png")
 
 let private rangeText (book: string option) (sheet: string option) (address: string option) =
     let cell =
@@ -348,7 +358,7 @@ and private clipNode (c: Ctx) (u: Event) (link: Link option) : Node =
             | _ -> [], None, None, None, false
         let owner = owner |> Option.orElse (u.app |> Option.map (fun a -> a.exe))
         let what =
-            if isBitmap formats && not (isText formats) then tr c "画像" "image"
+            if isBitmap formats then tr c "画像" "image"
             else
                 match len with
                 | Some l -> tr c $"テキスト {l}文字" $"text, {l} chars"
@@ -369,12 +379,14 @@ and private clipNode (c: Ctx) (u: Event) (link: Link option) : Node =
                 | Some e -> [ clipNode c e (Some(Link.Inferred(tr c "同じテキストのハッシュ（以前のコピー）" "same text hash as an earlier copy"))) ]
                 | None -> [ unknown c "クリップボード履歴（Win+V）から戻された内容。元のコピーは記録にない" "put back from the clipboard history (Win+V); the original copy is not in the recording" ]
             else
-                match copyFor c u with
+                let capture = captureFor c u
+                let certainCapture = capture |> Option.filter (fun (_, l) -> match l with Link.Certain _ -> true | _ -> false)
+                match (if certainCapture.IsSome then None else copyFor c u) with
                 | Some(cp, l) -> [ copyNode c cp (Some l) ]
                 | None ->
                     let tool = owner |> Option.bind Catalog.ofExe
-                    match captureFor c u with
-                    | Some(s, l) when isText formats && not (isBitmap formats) ->
+                    match capture with
+                    | Some(s, l) when isText formats ->
                         // text produced from a capture: OCR by the capture / OCR tool
                         let name = tool |> Option.map toolName |> Option.orElse owner |> Option.defaultValue "?"
                         [ node "ocr" (Some s) (tr c $"{name} で画像から文字認識（OCR）" $"text recognized from the image by {name} (OCR)")
@@ -397,13 +409,18 @@ and private clipNode (c: Ctx) (u: Event) (link: Link option) : Node =
 /// The copy / cut that produced clipboard update `u`: same process as the owner, at most 5 s before. Certain when its
 /// clipSeq is just below the update's (no other clipboard change in between).
 and private copyFor (c: Ctx) (u: Event) =
+    // only a copy in the owner's process: an update without a known owner (a capture tool, the clipboard history)
+    // never matches an arbitrary copy
     let pid = u.app |> Option.map (fun a -> a.pid)
     let candidates =
-        c.events
-        |> List.filter (fun e ->
-            (e.verb = "copy" || e.verb = "cut") && e.seq < u.seq && e.t <= u.t + TimeSpan.FromSeconds 0.5
-            && (u.t - e.t).TotalSeconds <= 5.0
-            && (pid.IsNone || e.app |> Option.forall (fun a -> Some a.pid = pid)))
+        match pid with
+        | None -> []
+        | Some pid ->
+            c.events
+            |> List.filter (fun e ->
+                (e.verb = "copy" || e.verb = "cut") && e.seq < u.seq && e.t <= u.t + TimeSpan.FromSeconds 0.5
+                && (u.t - e.t).TotalSeconds <= 5.0
+                && e.app |> Option.exists (fun a -> a.pid = pid))
     match candidates |> List.tryLast with
     | None -> None
     | Some cp ->
@@ -413,9 +430,9 @@ and private copyFor (c: Ctx) (u: Event) =
                 c.events |> List.exists (fun e -> e.verb = "clipboard_update" && e.seq < u.seq && (match clipSeqOf e with Some n -> n > a && n < b | None -> false))
             if between then Some(cp, Link.Inferred(tr c "直前のコピー（間に別のクリップボード変更あり）" "the copy just before (another clipboard change in between)"))
             else Some(cp, Link.Certain(tr c "コピー後の最初のクリップボード変更（同じアプリ）" "the first clipboard change after the copy, same application"))
-        | None, _ when (match cp.payload with Some(Payload.Input(aiTurn = Some _)) -> true | _ -> false) && (u.t - cp.t).TotalSeconds <= 1.0 ->
-            // an answer's Copy button (the page's copy carries no clipboard number): the change right after it
-            Some(cp, Link.Certain(tr c "回答のコピー直後のクリップボード変更（同じアプリ、1 秒以内）" "the clipboard change right after the answer's copy (same application, within 1 s)"))
+        | None, _ when (match cp.payload with Some(Payload.Input(aiTurn = Some _)) -> true | _ -> false) && u.t >= cp.t && (u.t - cp.t).TotalSeconds <= 1.0 ->
+            // an answer's Copy button (the page's copy carries no clipboard number): the change right after it, by timing
+            Some(cp, Link.Inferred(tr c "回答のコピー直後のクリップボード変更（同じアプリ、1 秒以内。番号なし、時刻で判定）" "the clipboard change right after the answer's copy (same application, within 1 s; no clipboard number, by timing)"))
         | _ when u.causedBy = Some cp.seq ->
             Some(cp, Link.Inferred(tr c "直前のコピー（同じアプリ、2 秒以内）" "the copy just before (same application, within 2 s)"))
         | _ -> Some(cp, Link.Inferred(tr c $"{secondsBetween cp.t u.t} 秒前のコピー（同じアプリ）" $"the copy {secondsBetween cp.t u.t} s earlier (same application)"))
@@ -473,8 +490,10 @@ and private copyNode (c: Ctx) (cp: Event) (link: Link option) : Node =
 /// A copied Excel range: the last recorded change of its first cell before the copy, followed further.
 and private excelRangeNode (c: Ctx) (r: RangeRef) (cp: Event) : Node =
     let text = rangeText r.book r.sheet r.address
+    let source =
+        r.address |> Option.bind Cells.first |> Option.map (fun (col, row) -> col + fst c.offset, row + snd c.offset)
     let change =
-        match r.address |> Option.bind Cells.first with
+        match source with
         | Some cell ->
             c.events
             |> List.filter (fun e ->
@@ -489,7 +508,9 @@ and private excelRangeNode (c: Ctx) (r: RangeRef) (cp: Event) : Node =
         | None -> None
     let from =
         match change with
-        | Some v -> [ valueNode c v (Some(Link.Inferred(tr c "コピー前にこのセルが最後に変更された記録" "the last recorded change of this cell before the copy"))) ]
+        | Some v ->
+            c.asked <- source
+            [ valueNode c v (Some(Link.Inferred(tr c "コピー前にこのセルが最後に変更された記録" "the last recorded change of this cell before the copy"))) ]
         | None -> [ unknown c "このセルの変更は記録にない（記録前からの値、数式、またはファイルから）" "no recorded change of this cell (there before the recording, a formula, or from a file)" ]
     node "range" None (tr c $"Excel の範囲 {text}" $"Excel range {text}") text (Some(Link.Certain(tr c "コピーした範囲" "the range copied"))) from
 
@@ -613,6 +634,12 @@ and private valueNode (c: Ctx) (v: Event) (link: Link option) : Node =
             | Some(ValueRepr.Masked(ty, len, _)) -> tr c $"（{ty} {len}文字、伏せ字）" $" ({ty}, {len} chars, masked)"
             | _ -> ""
         let address = match v.payload with Some(Payload.Excel(address = a)) -> a | _ -> None
+        // the asked cell's offset in the changed (pasted) range, for the copied source range further back
+        c.offset <-
+            match c.asked, address |> Option.bind Cells.first with
+            | Some(ac, ar), Some(fc, fr) when ac >= fc && ar >= fr -> ac - fc, ar - fr
+            | _ -> 0, 0
+        c.asked <- None
         let cause = v.causedBy |> Option.bind c.bySeq.TryFind
         let from =
             match cause with
@@ -687,7 +714,9 @@ let private context ja (events: Event list) =
       events = events |> List.sortBy (fun e -> e.seq)
       bySeq = events |> List.map (fun e -> e.seq, e) |> Map.ofList
       visited = HashSet()
-      depth = 0 }
+      depth = 0
+      asked = None
+      offset = (0, 0) }
 
 /// The lineage of the value of one event (value_change / text_change / sheet_change / paste / copy / clipboard_update
 /// / ai_prompt / ai_answer / screen_capture).
@@ -740,7 +769,9 @@ let build (ja: bool) (events: Event list) (target: Target) : Result<Node, string
                         | _ -> false))
                 |> List.tryLast
             match change with
-            | Some v -> Ok(valueNode c v None)
+            | Some v ->
+                c.asked <- Some at
+                Ok(valueNode c v None)
             | None ->
                 let name = rangeText book sheet (Some cell)
                 Error(tr c $"{name} の変更は記録にない" $"no recorded change of {name}")

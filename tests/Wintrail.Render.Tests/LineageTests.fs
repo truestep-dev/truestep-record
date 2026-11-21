@@ -96,7 +96,7 @@ let ``without clipSeq a paste is linked to the last clipboard change, as inferre
     Assert.True(match clip.link with Some(Link.Inferred _) -> true | _ -> false)
 
 [<Fact>]
-let ``an answer's copy button without a clipboard number links the change right after it`` () =
+let ``an answer's copy button without a clipboard number links the change right after it, as inferred`` () =
     let evs =
         sample ()
         |> List.map (fun e ->
@@ -107,8 +107,61 @@ let ``an answer's copy button without a clipboard number links the change right 
     let copy = n.from |> List.exactlyOne
     Assert.Equal("copy", copy.kind)
     match copy.link with
-    | Some(Link.Certain r) -> Assert.Contains("right after the answer's copy", r)
-    | l -> failwithf "expected certain, got %A" l
+    | Some(Link.Inferred r) -> Assert.Contains("by timing", r)
+    | l -> failwithf "expected inferred, got %A" l
+
+// ---- small synthetic recordings for the linking rules
+
+let private t0 = DateTimeOffset(2026, 12, 1, 15, 0, 0, TimeSpan.FromHours 9.)
+
+let private ev seq (sec: float) verb (kind: SubjectKind) (app: (int * string) option) payload =
+    { Event.create "rec-x" seq (t0.AddSeconds sec) [ Source.Input ] (Subject.empty kind) verb with
+        app = app |> Option.map (fun (pid, exe) -> { pid = pid; exe = exe; title = None; tech = None })
+        payload = payload }
+
+let private excel = Some(4120, "EXCEL.EXE")
+let private range b s a = Some { book = Some b; sheet = Some s; address = Some a }
+let private sheetChange seq sec book sheet address cause =
+    { ev seq sec "sheet_change" SubjectKind.Range excel (Some(Payload.Excel(Some book, Some sheet, Some address, None, None, None, None, None, None))) with
+        causedBy = cause
+        causeConfidence = cause |> Option.map (fun _ -> CauseConfidence.SameProcess) }
+let private clip seq sec app owner formats clipSeq =
+    ev seq sec "clipboard_update" SubjectKind.Clipboard app (Some(Payload.Clipboard(formats, None, None, owner, Some clipSeq, None, None)))
+
+[<Fact>]
+let ``a copied Excel range is followed at the asked cell's offset`` () =
+    let evs =
+        [ sheetChange 1L 0. "a.xlsx" "S" "$A$5" None
+          sheetChange 2L 1. "a.xlsx" "S" "$A$1" None
+          ev 3L 10. "copy" SubjectKind.Element excel (Some(Payload.Input(Some "Ctrl+C", None, Some 10L, None, range "a.xlsx" "S" "$A$1:$A$10")))
+          clip 4L 10.1 excel (Some "EXCEL.EXE") [ "CF_UNICODETEXT"; "CF_BITMAP" ] 11L
+          ev 5L 20. "paste" SubjectKind.Element excel (Some(Payload.Input(Some "Ctrl+V", None, Some 11L, None, range "b.xlsx" "T" "$B$1:$B$10")))
+          sheetChange 6L 20.1 "b.xlsx" "T" "$B$1:$B$10" (Some 5L) ]
+    let n = build false evs (Target.Excel(Some "b", Some "T", "B5")) |> ok
+    let rec all (n: Node) = [ yield n; for f in n.from do yield! all f ]
+    let values = all n |> List.filter (fun x -> x.kind = "value") |> List.map (fun x -> x.seq)
+    Assert.Equal<int64 option list>([ Some 6L; Some 1L ], values) // B5 ← A5 (not A1)
+    // an Office range copy offers CF_BITMAP with text: it is text, not an image
+    Assert.DoesNotContain("image", (all n |> List.find (fun x -> x.kind = "clipboard")).text)
+
+[<Fact>]
+let ``an update without an owner never matches an arbitrary copy, and an equal-clipSeq capture wins`` () =
+    let edge = Some(6120, "msedge.exe")
+    let capture =
+        ev 2L 1.5 "screen_capture" SubjectKind.Process None (Some(Payload.ScreenCapture("ScreenClippingHost.exe", "region", None, [], Some 21L, None, None)))
+    let evs =
+        [ ev 1L 1. "copy" SubjectKind.Element edge (Some(Payload.Input(Some "Ctrl+C", None, Some 20L, None, None)))
+          capture
+          clip 3L 1.6 None (Some "ScreenClippingHost.exe") [ "CF_DIB" ] 21L ]
+    let n = build false evs (Target.Seq 3L) |> ok
+    let first = n.from |> List.exactlyOne
+    Assert.Equal("screen_capture", first.kind)
+    // the same update owned by the copying app but with the capture's number: still the capture first
+    let owned = evs |> List.map (fun e -> if e.seq = 3L then { e with app = (ev 0L 0. "" SubjectKind.Process edge None).app } else e)
+    Assert.Equal("screen_capture", ((build false owned (Target.Seq 3L) |> ok).from |> List.exactlyOne).kind)
+    // without a capture, an ownerless update is not tied to the copy
+    let noCapture = evs |> List.filter (fun e -> e.seq <> 2L)
+    Assert.True(((build false noCapture (Target.Seq 3L) |> ok).from |> List.exactlyOne).kind <> "copy")
 
 [<Fact>]
 let ``JSON form of a lineage tree`` () =
