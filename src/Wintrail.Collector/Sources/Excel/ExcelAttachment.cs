@@ -123,6 +123,12 @@ internal sealed class ExcelAttachment
         }
     }
 
+    /// <summary>Selection changes are coalesced: the latest one is read at most this often (lineage only needs the
+    /// selection at the moment of a copy or paste).</summary>
+    private static readonly TimeSpan SelectionInterval = TimeSpan.FromMilliseconds(250);
+    private QueuedEvent? _pendingSelection;
+    private long _lastSelection;
+
     /// <summary>Message loop that also wakes on Excel process exit and on Ctrl+C.</summary>
     private void Loop(Microsoft.Win32.SafeHandles.SafeFileHandle? hProcess, ExcelEventSink sink)
     {
@@ -130,26 +136,49 @@ internal sealed class ExcelAttachment
             ? new[] { _stop.SafeWaitHandle.DangerousGetHandle(), hProcess.DangerousGetHandle() }
             : new[] { _stop.SafeWaitHandle.DangerousGetHandle() };
         long hiddenSince = 0;
-        while (true)
+        try
         {
-            uint r = Win32.WaitForMessageOr(handles, 1000);
-            if (r == Win32.WAIT_OBJECT_0) return;                     // Ctrl+C
-            if (handles.Length > 1 && r == Win32.WAIT_OBJECT_0 + 1) return; // Excel process exited
-            if (!Win32.PumpPending()) return;   // Excel's event calls arrive here and land in sink.OnInvoke
             while (true)
             {
-                using var ev = sink.Dequeue();  // the event owns its COM args; released right after processing
-                if (ev == null) break;
-                Process(ev);
-            }
+                uint r = Win32.WaitForMessageOr(handles, _pendingSelection != null ? (uint)SelectionInterval.TotalMilliseconds : 1000);
+                if (r == Win32.WAIT_OBJECT_0) return;                     // Ctrl+C
+                if (handles.Length > 1 && r == Win32.WAIT_OBJECT_0 + 1) return; // Excel process exited
+                if (!Win32.PumpPending()) return;   // Excel's event calls arrive here and land in sink.OnInvoke
+                while (true)
+                {
+                    var next = sink.Dequeue();  // the event owns its COM args; released right after processing
+                    if (next == null) break;
+                    if (next.DispId == AppEventIds.SheetSelectionChange && !_opt.Selection)
+                    {
+                        // the selection is only kept for lineage: the latest one, at most every SelectionInterval
+                        _pendingSelection?.Dispose();
+                        _pendingSelection = next;
+                        continue;
+                    }
+                    using var ev = next;
+                    Process(ev);
+                }
+                if (_pendingSelection != null && Stopwatch.GetElapsedTime(_lastSelection) >= SelectionInterval)
+                {
+                    using var sel = _pendingSelection;
+                    _pendingSelection = null;
+                    _lastSelection = Stopwatch.GetTimestamp();
+                    Process(sel);
+                }
 
-            // The user closed Excel but our references keep it alive (hidden). Detach so it can exit.
-            if (!Win32.IsWindow(XlMainHwnd) || !Win32.IsWindowVisible(XlMainHwnd))
-            {
-                if (hiddenSince == 0) hiddenSince = Stopwatch.GetTimestamp();
-                else if (Stopwatch.GetElapsedTime(hiddenSince).TotalSeconds > 2) return;
+                // The user closed Excel but our references keep it alive (hidden). Detach so it can exit.
+                if (!Win32.IsWindow(XlMainHwnd) || !Win32.IsWindowVisible(XlMainHwnd))
+                {
+                    if (hiddenSince == 0) hiddenSince = Stopwatch.GetTimestamp();
+                    else if (Stopwatch.GetElapsedTime(hiddenSince).TotalSeconds > 2) return;
+                }
+                else hiddenSince = 0;
             }
-            else hiddenSince = 0;
+        }
+        finally
+        {
+            _pendingSelection?.Dispose();
+            _pendingSelection = null;
         }
     }
 

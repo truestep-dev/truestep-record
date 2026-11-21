@@ -287,6 +287,23 @@ public class LineageRecorderTests
         Assert.Null(((JsonArray)out2.Event.Payload!["attachments"]!)[0]!["clipSeq"]);
     }
 
+    [Fact]
+    public void PastedImagesStayWithTheirTab()
+    {
+        var l = new LineageLinker();
+        RawEvent Act(DateTimeOffset t, string tab) =>
+            new(SourceNames.Browser, t, "focus", new RawSubject("Element") { Ref = "e9", TopLevelRef = tab }) { App = new RawApp(6120, "msedge.exe") };
+        l.Apply(F(Clip(T0, 120, "CF_DIB")));
+        l.Apply(F(Clip(T0, 121, "CF_DIB")));
+        l.Apply(F(Act(T0.AddSeconds(1), "t1")));
+        l.Apply(F(Paste(T0.AddSeconds(2), 6120, 120))); // into t1
+        l.Apply(F(Act(T0.AddSeconds(3), "t2")));
+        l.Apply(F(Paste(T0.AddSeconds(4), 6120, 121))); // into t2
+        var prompt = Prompt(T0.AddSeconds(10), 6120, "clipboard_image") is var p ? p with { Subject = p.Subject with { TopLevelRef = "t1" } } : null;
+        var linked = l.Apply(F(prompt!));
+        Assert.Equal(120L, (long)((JsonArray)linked.Event.Payload!["attachments"]!)[0]!["clipSeq"]!);
+    }
+
     // ---- desktop AI apps
 
     [Fact]

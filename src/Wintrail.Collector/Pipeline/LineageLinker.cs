@@ -16,7 +16,13 @@ public sealed class LineageLinker
 
     private readonly HashSet<long> _bitmaps = [];
     private readonly Queue<long> _bitmapOrder = new();
-    private readonly Dictionary<int, List<(DateTimeOffset t, long clipSeq)>> _pastes = [];
+    /// <summary>Image pastes per process and tab (the hook's paste does not know the tab: it is the tab the user last
+    /// acted in, from the browser probe's events).</summary>
+    private readonly Dictionary<(int pid, string? tab), List<(DateTimeOffset t, long clipSeq)>> _pastes = [];
+    private readonly Dictionary<int, string> _activeTab = [];
+
+    private static string? TabOf(RawSubject s) =>
+        s.Kind == "Window" && s.Ref is { } r && r.StartsWith('t') ? r : s.TopLevelRef is { } t && t.StartsWith('t') ? t : null;
 
     public long Linked { get; private set; }
 
@@ -27,6 +33,8 @@ public sealed class LineageLinker
     {
         var e = f.Event;
         var p = e.Payload;
+        if (e.App is { } a0 && (e.Source == SourceNames.Browser || f.Sources.Contains(SourceNames.Browser)) && e.Verb != "ai_answer" && TabOf(e.Subject) is { } tab)
+            _activeTab[a0.Pid] = tab; // the tab the user acts in
         if (p == null) return f;
         if (e.Verb == "clipboard_update" && Long(p["clipSeq"]) is { } seq)
         {
@@ -40,16 +48,17 @@ public sealed class LineageLinker
         }
         if (e.Verb == "paste" && e.App is { } app && Long(p["clipSeq"]) is { } pasted)
         {
-            if (!_pastes.TryGetValue(app.Pid, out var list)) _pastes[app.Pid] = list = [];
+            var key = (app.Pid, TabOf(e.Subject) ?? _activeTab.GetValueOrDefault(app.Pid));
+            if (!_pastes.TryGetValue(key, out var list)) _pastes[key] = list = [];
             list.Add((e.Time, pasted));
             if (list.Count > 32) list.RemoveAt(0);
             return f;
         }
-        if (e.Verb == "ai_prompt" && e.App is { } a && Str(p["kind"]) == "AiPrompt") return Prompt(f, p, a.Pid);
+        if (e.Verb == "ai_prompt" && e.App is { } a && Str(p["kind"]) == "AiPrompt") return Prompt(f, p, (a.Pid, TabOf(e.Subject)));
         return f;
     }
 
-    private FusedEvent Prompt(FusedEvent f, JsonObject p, int pid)
+    private FusedEvent Prompt(FusedEvent f, JsonObject p, (int pid, string? tab) pid)
     {
         var e = f.Event;
         var candidates = _pastes.TryGetValue(pid, out var l)
