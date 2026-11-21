@@ -32,12 +32,18 @@ public interface IElementCatalog
 /// Builds the element table (schema <c>ElementTable</c>; <c>elements.json</c> on export) from the events that were actually written: only refs that
 /// survived the privacy filter appear, with their first and last <c>seq</c>. Names and titles go through the same
 /// redaction and length cap as event labels; executables are reduced to file names. Single-threaded (pipeline consumer).
+/// <para>Incremental: only the refs seen since the last <see cref="TakeChanges"/> are kept (and returned by it), so memory
+/// and the work of a save are proportional to what changed, not to the length of the recording. The store merges a
+/// saved entry with the one already there (earliest first <c>seq</c>, latest last <c>seq</c>).</para>
 /// </summary>
 public sealed class ElementTableWriter(string recordingId, IElementCatalog catalog, PrivacyFilter privacy)
 {
-    private readonly Dictionary<string, (long first, long last)> _seen = [];
+    private readonly Dictionary<string, (long first, long last)> _dirty = [];
     private readonly List<string> _order = [];
-    public int Count => _order.Count;
+    private int _head; // _order[.._head] were taken already
+
+    /// <summary>Refs seen since the last <see cref="TakeChanges"/> (not yet returned by it).</summary>
+    public int Pending => _dirty.Count;
 
     /// <summary>Records the element ref of an encoded event (subject.ref starting with 'e').</summary>
     public void Observe(JsonObject encoded)
@@ -45,30 +51,42 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
         if (encoded["subject"]?["ref"] is not JsonValue rv || !rv.TryGetValue<string>(out var r) || !r.StartsWith('e')) return;
         if (encoded["seq"] is not JsonValue sv) return;
         long seq = sv.TryGetValue<long>(out var l) ? l : sv.TryGetValue<int>(out var i) ? i : 0;
-        if (_seen.TryGetValue(r, out var s)) _seen[r] = (s.first, seq);
-        else { _seen[r] = (seq, seq); _order.Add(r); }
+        if (_dirty.TryGetValue(r, out var s)) _dirty[r] = (s.first, seq);
+        else { _dirty[r] = (seq, seq); _order.Add(r); }
     }
 
-    public ElementTable ToTable()
+    /// <summary>The entries of up to <paramref name="max"/> refs seen since the last call, oldest first; they are
+    /// forgotten here (seen again later, a ref is returned again with the new seq range). A ref whose descriptor the
+    /// catalog no longer has is skipped.</summary>
+    public ElementTable TakeChanges(int max = int.MaxValue)
     {
         var entries = new List<ElementEntry>();
-        foreach (var r in _order)
+        int taken = 0;
+        while (_head < _order.Count && taken < max)
         {
-            var d = catalog.Describe(r);
-            if (d == null) continue;
-            var (first, last) = _seen[r];
-            var exe = Path.GetFileName(d.TopLevelExe.Replace('\\', '/'));
-            var descriptor = new ElementDescriptor(
-                Opt(d.AutomationId), Opt(privacy.Text(d.Name)), Opt(d.ControlType), Opt(d.ClassName), Opt(d.FrameworkId),
-                d.Path == null ? FSharpOption<FSharpList<PathStep>>.None
-                    : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select(p => (p with { Name = privacy.Text(p.Name) }).ToSchema()))),
-                new TopLevel(exe, Opt(d.TopLevelClassName), Opt(privacy.Text(d.TopLevelTitle))));
-            entries.Add(new ElementEntry(r, DurableRefModule.create(recordingId, r), descriptor, first, last));
+            var r = _order[_head++];
+            var (first, last) = _dirty[r];
+            _dirty.Remove(r);
+            taken++;
+            if (Entry(r, first, last) is { } e) entries.Add(e);
         }
+        if (_head == _order.Count) { _order.Clear(); _head = 0; }
+        else if (_head > 4096 && _head > _order.Count / 2) { _order.RemoveRange(0, _head); _head = 0; }
         return new ElementTable(SchemaVersion.Current, recordingId, ListModule.OfSeq(entries));
     }
 
-    public string ToJson() => Json.serializeIndented(ToTable());
+    private ElementEntry? Entry(string r, long first, long last)
+    {
+        var d = catalog.Describe(r);
+        if (d == null) return null;
+        var exe = Path.GetFileName(d.TopLevelExe.Replace('\\', '/'));
+        var descriptor = new ElementDescriptor(
+            Opt(d.AutomationId), Opt(privacy.Text(d.Name)), Opt(d.ControlType), Opt(d.ClassName), Opt(d.FrameworkId),
+            d.Path == null ? FSharpOption<FSharpList<PathStep>>.None
+                : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select(p => (p with { Name = privacy.Text(p.Name) }).ToSchema()))),
+            new TopLevel(exe, Opt(d.TopLevelClassName), Opt(privacy.Text(d.TopLevelTitle))));
+        return new ElementEntry(r, DurableRefModule.create(recordingId, r), descriptor, first, last);
+    }
 
     private static FSharpOption<string> Opt(string? s) => string.IsNullOrEmpty(s) ? FSharpOption<string>.None : FSharpOption<string>.Some(s);
 }

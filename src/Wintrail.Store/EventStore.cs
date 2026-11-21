@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 
 namespace Wintrail.Store;
@@ -186,7 +188,9 @@ public sealed class EventStore : IDisposable
         return inserted;
     }
 
-    /// <summary>Inserts or replaces element-table entries of a recording in one transaction.</summary>
+    /// <summary>Inserts or updates element-table entries of a recording in one transaction. An update merges with the
+    /// stored entry: the new descriptor, the earlier <c>first_seq</c> and the later <c>last_seq</c> (a recorder saves only
+    /// the entries that changed, with the seq range seen since its previous save).</summary>
     public void SaveElements(string recordingId, IReadOnlyList<ElementRow> rows, DateTimeOffset startedAt)
     {
         if (rows.Count == 0) return;
@@ -197,7 +201,7 @@ public sealed class EventStore : IDisposable
         cmd.Transaction = tx;
         cmd.CommandText = """
             INSERT INTO elements (recording_id, ref, first_seq, last_seq, body) VALUES ($r, $ref, $first, $last, $body)
-            ON CONFLICT (recording_id, ref) DO UPDATE SET first_seq = excluded.first_seq, last_seq = excluded.last_seq, body = excluded.body
+            ON CONFLICT (recording_id, ref) DO UPDATE SET first_seq = min(first_seq, excluded.first_seq), last_seq = max(last_seq, excluded.last_seq), body = excluded.body
             """;
         cmd.Parameters.AddWithValue("$r", recordingId);
         var pRef = cmd.Parameters.Add(new SqliteParameter { ParameterName = "$ref" });
@@ -327,11 +331,12 @@ public sealed class EventStore : IDisposable
         return new RecordingLines(lines, bad);
     }
 
-    /// <summary>Element entry JSON (schema <c>ElementEntry</c>), in the order they were first saved (an update keeps the place).</summary>
+    /// <summary>Element entry JSON (schema <c>ElementEntry</c>), in the order they were first saved (an update keeps the
+    /// place). <c>firstSeq</c> / <c>lastSeq</c> are the merged columns (the body has the range of its last save).</summary>
     public RecordingLines ReadElements(string recordingId)
     {
         using var cmd = _db.CreateCommand();
-        cmd.CommandText = "SELECT ref, body FROM elements WHERE recording_id = $id ORDER BY rowid";
+        cmd.CommandText = "SELECT ref, body, first_seq, last_seq FROM elements WHERE recording_id = $id ORDER BY rowid";
         cmd.Parameters.AddWithValue("$id", recordingId);
         using var rd = cmd.ExecuteReader();
         var entries = new List<string>();
@@ -339,10 +344,25 @@ public sealed class EventStore : IDisposable
         while (rd.Read())
         {
             var cipher = Cipher(create: false);
-            try { entries.Add(cipher.Decrypt((byte[])rd.GetValue(1), RowCipher.ElementContext(recordingId, rd.GetString(0)))); }
-            catch (CryptographicException) { bad++; }
+            string json;
+            try { json = cipher.Decrypt((byte[])rd.GetValue(1), RowCipher.ElementContext(recordingId, rd.GetString(0))); }
+            catch (CryptographicException) { bad++; continue; }
+            entries.Add(WithSeqRange(json, rd.GetInt64(2), rd.GetInt64(3)));
         }
         return new RecordingLines(entries, bad);
+    }
+
+    private static string WithSeqRange(string entryJson, long first, long last)
+    {
+        try
+        {
+            if (JsonNode.Parse(entryJson) is not JsonObject o) return entryJson;
+            if (o["firstSeq"]?.GetValue<long>() == first && o["lastSeq"]?.GetValue<long>() == last) return entryJson;
+            o["firstSeq"] = first;
+            o["lastSeq"] = last;
+            return o.ToJsonString();
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException) { return entryJson; }
     }
 
     // ---- key -----------------------------------------------------------------------------------------------------

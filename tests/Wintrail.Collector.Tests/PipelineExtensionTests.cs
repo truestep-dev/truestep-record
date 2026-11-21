@@ -90,7 +90,7 @@ public class PipelineExtensionTests
         w.Observe(new JsonObject { ["seq"] = 9, ["subject"] = new JsonObject { ["kind"] = "Element", ["ref"] = "e2" } });
         w.Observe(new JsonObject { ["seq"] = 12, ["subject"] = new JsonObject { ["kind"] = "Element", ["ref"] = "e1" } });
         w.Observe(new JsonObject { ["seq"] = 13, ["subject"] = new JsonObject { ["kind"] = "Element", ["ref"] = "e404" } });
-        var json = w.ToJson();
+        var json = Wintrail.Schema.Json.serializeIndented(w.TakeChanges());
         var table = Wintrail.Schema.Json.deserialize<Wintrail.Schema.ElementTable>(json);
         Assert.Equal(["e1", "e2"], table.elements.Select(e => e.@ref));
         var e1 = table.elements.Head;

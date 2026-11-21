@@ -25,6 +25,7 @@ public sealed class StoreWriter : IDisposable
     private readonly EventStore _store;
     private readonly StoreWriterOptions _options;
     private readonly List<EventRow> _buffer = [];
+    private readonly Dictionary<string, ElementRow> _elements = []; // element entries not yet saved (merged by ref)
     private readonly DateTimeOffset _startedAt;
     private DateTimeOffset _lastPrune;
 
@@ -94,13 +95,34 @@ public sealed class StoreWriter : IDisposable
                 }
             }
         }
+        if (_elements.Count > 0) SaveBufferedElements();
         if (_options.Clock() - _lastPrune >= _options.PruneInterval) Prune();
     }
 
+    /// <summary>Saves element-table entries (merged with the stored ones, see <see cref="EventStore.SaveElements"/>).
+    /// While the database cannot be written they are kept, merged by ref, and saved with the next commit.</summary>
     public void SaveElements(IReadOnlyList<ElementRow> rows)
     {
-        try { _store.SaveElements(RecordingId, rows, _startedAt); }
-        catch (SqliteException ex) { _options.Log($"store: element table not saved: {ex.Message}"); }
+        foreach (var r in rows)
+            _elements[r.Ref] = _elements.TryGetValue(r.Ref, out var old)
+                ? r with { FirstSeq = Math.Min(old.FirstSeq, r.FirstSeq), LastSeq = Math.Max(old.LastSeq, r.LastSeq) }
+                : r;
+        SaveBufferedElements();
+    }
+
+    private void SaveBufferedElements()
+    {
+        if (_elements.Count == 0) return;
+        try
+        {
+            _store.SaveElements(RecordingId, [.. _elements.Values], _startedAt);
+            _elements.Clear();
+        }
+        catch (SqliteException ex)
+        {
+            _options.Log($"store: element table not saved, {_elements.Count} entries kept in memory: {ex.Message}");
+            if (_elements.Count > _options.MaxBuffered) _elements.Clear();
+        }
     }
 
     private void Prune()

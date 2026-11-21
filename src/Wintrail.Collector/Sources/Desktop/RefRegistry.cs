@@ -20,7 +20,7 @@ public sealed class RefRegistry : IElementCatalog
     private readonly Dictionary<long, string> _windows = [];
     private readonly HashSet<string> _openDialogs = [];
     private readonly Dictionary<string, string> _elements = [];
-    private readonly Dictionary<string, ElementDescription> _descriptions = [];
+    private LruCache<string, ElementDescription>? _descriptions;
     private readonly Dictionary<string, long> _elementTop = [];
     private readonly Dictionary<string, string> _renderedPaths = [];
     private readonly List<(DateTimeOffset t, FocusFact f)> _focus = [];
@@ -29,6 +29,15 @@ public sealed class RefRegistry : IElementCatalog
 
     /// <summary>Upper bound on remembered elements (a very long recording starts new refs after this; old refs stay valid in the file).</summary>
     public int MaxElements { get; init; } = 100_000;
+
+    /// <summary>Upper bound on remembered element descriptors (least recently used evicted first). The element table
+    /// saves an entry within a flush interval of its event, so evicting an old descriptor never loses a written ref.</summary>
+    public int MaxDescriptions { get; init; } = 50_000;
+
+    /// <summary>Descriptors currently remembered (at most <see cref="MaxDescriptions"/>).</summary>
+    public int DescriptionCount { get { lock (_lock) return Descriptions.Count; } }
+
+    private LruCache<string, ElementDescription> Descriptions => _descriptions ??= new(MaxDescriptions);
 
     /// <summary>The ref of a top-level window or dialog (created on first use).</summary>
     public string TopLevel(long hwnd, bool dialog = false)
@@ -138,8 +147,9 @@ public sealed class RefRegistry : IElementCatalog
             if (description != null)
             {
                 // keep a path learned earlier (events from UIA subscriptions carry no path)
-                var old = _descriptions.GetValueOrDefault(r);
-                _descriptions[r] = description.Path == null && old?.Path != null ? description with { Path = old.Path } : description;
+                var old = Descriptions.GetValueOrDefault(r);
+                if (Descriptions.Set(r, description.Path == null && old?.Path != null ? description with { Path = old.Path } : description, out var evicted))
+                    _renderedPaths.Remove(evicted);
             }
             return r;
         }
@@ -148,7 +158,7 @@ public sealed class RefRegistry : IElementCatalog
     public void SetPath(string elementRef, IReadOnlyList<PathStepInfo> path)
     {
         lock (_lock)
-            if (_descriptions.TryGetValue(elementRef, out var d)) { _descriptions[elementRef] = d with { Path = path }; _renderedPaths.Remove(elementRef); }
+            if (Descriptions.TryGetValue(elementRef, out var d)) { Descriptions.Set(elementRef, d with { Path = path }, out _); _renderedPaths.Remove(elementRef); }
     }
 
     /// <summary>The rendered <c>subject.path</c> of an element, when known.</summary>
@@ -158,15 +168,15 @@ public sealed class RefRegistry : IElementCatalog
         {
             // rendered once per element: this runs in UIA callbacks
             if (_renderedPaths.TryGetValue(elementRef, out var p)) return p;
-            if (!_descriptions.TryGetValue(elementRef, out var d) || d.Path == null) return null;
+            if (!Descriptions.TryGetValue(elementRef, out var d) || d.Path == null) return null;
             if (_renderedPaths.Count > MaxElements) _renderedPaths.Clear();
             return _renderedPaths[elementRef] = PathStepInfo.Render(d.Path);
         }
     }
 
-    public bool HasPath(string elementRef) { lock (_lock) return _descriptions.TryGetValue(elementRef, out var d) && d.Path != null; }
+    public bool HasPath(string elementRef) { lock (_lock) return Descriptions.TryGetValue(elementRef, out var d) && d.Path != null; }
 
-    public ElementDescription? Describe(string localRef) { lock (_lock) return _descriptions.GetValueOrDefault(localRef); }
+    public ElementDescription? Describe(string localRef) { lock (_lock) return Descriptions.GetValueOrDefault(localRef); }
 
     /// <summary>Records a focus change at the time it happened (out-of-order reports are inserted in time order).</summary>
     public void SetFocus(DateTimeOffset t, FocusFact focus)
