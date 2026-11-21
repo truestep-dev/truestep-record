@@ -136,7 +136,11 @@ public sealed class Recorder : IDisposable
     }
 
     /// <summary>Records until <paramref name="ct"/> is cancelled, then writes the final events.</summary>
-    public Task RunAsync(CancellationToken ct) => _pipeline.RunAsync(ct);
+    public async Task RunAsync(CancellationToken ct)
+    {
+        try { await _pipeline.RunAsync(ct).ConfigureAwait(false); }
+        finally { RecorderPolicy.Delete(Store.Root); } // stale once this recorder stops
+    }
 
     /// <inheritdoc cref="RecordingPipeline.Mark"/>
     public void Mark(string label) => _pipeline.Mark(label);

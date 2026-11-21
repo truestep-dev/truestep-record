@@ -199,6 +199,27 @@ public class RetentionTests
         Assert.Contains(5L, crashed);
     }
 
+    /// <summary>Round-2 minor e: when a window's values_on is gone, its values_off still bounds it with the start it
+    /// carries ("…; from …").</summary>
+    [Fact]
+    public void AnOffWhoseOnWasPrunedStillBoundsItsWindow()
+    {
+        using var root = new TempRoot();
+        using var s = root.Open();
+        var rows = Rows();
+        var start = rows.First(r => r.Seq == 12).T;
+        var reason = "expired; from " + start.ToString("yyyy/MM/dd HH:mm:ss.fff zzz", System.Globalization.CultureInfo.InvariantCulture);
+        s.Append("rec-o", rows.Select(r => r.Seq == 21
+            ? r with { Verb = "values_off", SubjectRef = "v-z", Json = "{\"payload\":{\"kind\":\"Recording\",\"state\":\"Stopped\",\"reason\":\"" + reason + "\"}}" }
+            : r).ToList());
+        s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
+        var left = s.ReadEvents("rec-o").Lines.Select(l => EventRow.TrySeq(l) ?? 21).ToHashSet();
+        Assert.DoesNotContain(13L, left);
+        Assert.DoesNotContain(20L, left);
+        Assert.Contains(5L, left);
+        Assert.Contains(38L, left);
+    }
+
     [Fact]
     public void FeedbackIsEncryptedReadBackAndPrunedWithTheEvents()
     {

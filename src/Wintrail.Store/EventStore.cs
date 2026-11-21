@@ -283,7 +283,7 @@ public sealed class EventStore : IDisposable
         var spans = new List<(string rec, long from, long to)>();
         using (var cmd = _db.CreateCommand())
         {
-            cmd.CommandText = "SELECT recording_id, verb, subject_ref, t FROM events WHERE verb IN ('values_on', 'values_off') ORDER BY recording_id, t, seq";
+            cmd.CommandText = "SELECT recording_id, verb, subject_ref, t, seq FROM events WHERE verb IN ('values_on', 'values_off') ORDER BY recording_id, t, seq";
             using var rd = cmd.ExecuteReader();
             string? rec = null;
             var open = new List<(string? id, long t)>();
@@ -300,7 +300,12 @@ public sealed class EventStore : IDisposable
                 long t = rd.GetInt64(3);
                 if (rd.GetString(1) == "values_on") { open.Add((id, t)); continue; }
                 int i = id != null ? open.FindLastIndex(o => o.id == id) : open.Count - 1;
-                if (i < 0) continue;
+                if (i < 0)
+                {
+                    // its values_on is gone (pruned by size or age): the off's reason carries the window's start
+                    if (OffStart(r, rd.GetInt64(4)) is { } start) spans.Add((r, start, Math.Max(t, start)));
+                    continue;
+                }
                 spans.Add((r, open[i].t, Math.Max(t, open[i].t)));
                 open.RemoveAt(i);
             }
@@ -312,6 +317,26 @@ public sealed class EventStore : IDisposable
             deleted += Exec(_db, $"DELETE FROM events WHERE recording_id = $r AND verb IN ({verbs}) AND t >= $a AND t <= $b AND t < $c",
                 null, ("$r", rec), ("$a", from), ("$b", to), ("$c", cutoff));
         return deleted;
+    }
+
+    /// <summary>The window start a <c>values_off</c> marker carries in its (encrypted) reason, "…; from
+    /// yyyy/MM/dd HH:mm:ss.fff zzz" (<c>ValueWindow.StartFormat</c>), in Unix ms; null when unreadable.</summary>
+    private long? OffStart(string recordingId, long seq)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT body FROM events WHERE recording_id = $r AND seq = $s";
+        cmd.Parameters.AddWithValue("$r", recordingId);
+        cmd.Parameters.AddWithValue("$s", seq);
+        if (cmd.ExecuteScalar() is not byte[] body) return null;
+        try
+        {
+            var json = Cipher(create: false).Decrypt(body, RowCipher.EventContext(recordingId, seq));
+            var reason = (string?)JsonNode.Parse(json)?["payload"]?["reason"];
+            int i = reason?.IndexOf("from ", StringComparison.Ordinal) ?? -1;
+            return i >= 0 && DateTimeOffset.TryParseExact(reason![(i + 5)..].Trim(), "yyyy/MM/dd HH:mm:ss.fff zzz",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var start) ? start.ToUnixTimeMilliseconds() : null;
+        }
+        catch (Exception ex) when (ex is CryptographicException or JsonException or InvalidOperationException) { return null; }
     }
 
     /// <summary>Bytes of database pages in use (the file may be larger until freed pages are returned).</summary>

@@ -29,7 +29,8 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
     /// this process (granted here, or adopted by the recorder running here), or <c>values.json</c> holds an open window
     /// and a recorder is running (a window left by a crashed recorder is not honoured).</summary>
     public bool ValuesOnForCapture(DateTimeOffset now) =>
-        Values.Current(now) != null || (Values.Read(now) != null && RecorderLock.IsHeld(Root));
+        Values.Current(now) != null
+        || (Values.Read(now) is { } w && !Values.EndedHere(w.Id) && RecorderLock.IsHeld(Root));
 
     /// <summary>The one reader of recordings (store + legacy JSONL).</summary>
     public IRecordingReader Reader { get; } = new RecordingReader(root, keys);
@@ -45,6 +46,14 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
     public string? Latest() => Reader.Latest();
 
     public StoreWriter OpenWriter(string recordingId, StoreWriterOptions options) => StoreWriter.Open(Root, Keys, recordingId, options);
+
+    /// <summary>The key for context-pack item ids (derived from <c>key.bin</c>), or null when there is no hash key yet.</summary>
+    public byte[]? ContextIdKey()
+    {
+        // the same derivation as Wintrail.Render.Context.ContextPack.IdKey (tested)
+        try { return File.Exists(KeyFile) ? HMACSHA256.HashData(File.ReadAllBytes(KeyFile), "wintrail context item ids"u8) : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
 
     public byte[] GetOrCreateHashKey()
     {
@@ -166,7 +175,7 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
         if (recordingId != null) return StoreAdmin.Delete(Root, Keys, recordingId) ? 1 : 0;
         int n = StoreAdmin.DeleteAll(Root, Keys);
         if (File.Exists(KeyFile)) File.Delete(KeyFile);
-        if (File.Exists(RecorderPolicy.PathFor(Root))) File.Delete(RecorderPolicy.PathFor(Root));
+        RecorderPolicy.Delete(Root);
         Values.Stop();
         if (IsPaused()) SetPaused(true, PausedUntil()); // rewritten: a damaged flag that reads as paused becomes a valid one
         else if (File.Exists(ControlFile)) File.Delete(ControlFile);

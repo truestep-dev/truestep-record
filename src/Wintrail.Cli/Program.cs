@@ -190,7 +190,11 @@ public static class Program
         var now = DateTimeOffset.Now;
         if (a.Flag("--stop"))
         {
-            store.Values.Stop();
+            if (!store.Values.Stop())
+            {
+                Console.Error.WriteLine($"wintrail: could not write {store.Values.FilePath}; value recording may still be on until it expires");
+                return 1;
+            }
             Console.WriteLine("value recording: off");
             return 0;
         }

@@ -98,7 +98,10 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   ended, or one that started before the last pause or lock it saw, is never adopted again. A missing, damaged, ended
   or expired file means off; a window is trusted for at most 60 minutes from its start, and one left by a recorder
   that crashed is not honoured by captures (only while a recorder runs, or in the process that granted it). Every
-  grant, including a renewal, gets its own `values_on`.
+  grant, including a renewal, gets its own `values_on`. Granting and ending are serialized (an end after a grant
+  wins). If the tombstone cannot be written, the window is still ended in that process, captures do not honour the
+  file, `wintrail values --stop` exits non-zero, and the recorder rewrites the tombstone on every poll until it
+  succeeds. `values_off` carries the window's start, so its span is known even after its `values_on` was pruned.
 * **Visible.** The tray icon turns into a red dot with a white ring; menu and tooltip show *Recording typed values (n
   min left)*. The recording carries `values_on` / `values_off` events at the edges, so every reader knows which span
   holds values.
@@ -110,11 +113,12 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   for labels does not apply to them. A value recorded in the window (and a value in a capture of the window in front)
   is redacted by the **value rule** instead: the profile directory becomes `~`, e-mail addresses `[email]`,
   payment-card-like numbers `[card]` and My Number-like numbers `[my-number]`, and the text is capped at 200
-  characters. Within every run of digits (single spaces or hyphens between them allowed), each 13–19-digit part with
-  a valid Luhn checksum is a card and each 12-digit part with a valid My Number check digit is a My Number — so a card
-  number followed by its expiry or CVC, or preceded by other digits, is still masked. This errs on the side of
-  masking: a long order number (13 digits or more) often contains such a part by chance and is then masked too;
-  numbers of up to 11 digits are never masked. Everything else — titles, labels, dialog texts, paths, and values of `--allow-values` applications —
+  characters (a value is cut to 4,096 characters before it is scanned). Within a run of digit groups (groups
+  separated by single spaces or hyphens), each part made of whole groups that has 13–19 digits and a valid Luhn
+  checksum is a card, and each part of whole groups with 12 digits and a valid My Number check digit is a My Number —
+  so "4111 1111 1111 1111 12/28" or "… 1111 123" masks the card and keeps the expiry or CVC. Digits glued together
+  ("20261201004212345") are one group and checked as a whole: a long order number is masked only if, as a whole, it
+  has a valid check digit (about one in ten 13–19-digit numbers does). Numbers of up to 11 digits are never masked. Everything else — titles, labels, dialog texts, paths, and values of `--allow-values` applications —
   keeps the label rule (`[number]` for 7+ digit runs), in and out of the window.
 * **Stored like everything else** — encrypted in `wintrail.db` — but value-bearing events of such a period
   (`value_change`, `text_change`, `name_change`, `sheet_change`) are deleted after 7 days.

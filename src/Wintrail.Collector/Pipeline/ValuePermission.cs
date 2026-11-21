@@ -31,6 +31,17 @@ public sealed record ValueWindow(DateTimeOffset StartedAt, DateTimeOffset Until,
     public TimeSpan Remaining(DateTimeOffset now) => Until > now ? Until - now : TimeSpan.Zero;
     /// <summary>The markers' <c>subject.ref</c>.</summary>
     public string Ref => "v-" + (Id.Length > 0 ? Id : "0");
+
+    /// <summary>How <c>values_off</c> writes the window's start ("…; from 2026/12/01 09:00:00.500 +09:00"): no run of
+    /// 7 digits, so the privacy filter's number rule leaves it alone.</summary>
+    public const string StartFormat = "yyyy/MM/dd HH:mm:ss.fff zzz";
+
+    /// <summary>The start written in a <c>values_off</c> reason, or null.</summary>
+    public static DateTimeOffset? StartFromReason(string? reason)
+    {
+        int i = reason?.IndexOf("from ", StringComparison.Ordinal) ?? -1;
+        return i >= 0 && DateTimeOffset.TryParseExact(reason![(i + 5)..].Trim(), StartFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null;
+    }
 }
 
 /// <summary>What <c>values.json</c> says: a window (open), or a tombstone of the window that was ended (and when).</summary>
@@ -56,6 +67,8 @@ public sealed class ValuePermission : IValuePermission
 
     private static readonly TimeSpan Max = TimeSpan.FromMinutes(MaxMinutes);
     private readonly Lock _lock = new();
+    private readonly Lock _ops = new(); // Grant and End one at a time: an End after a Grant wins
+    private ValueFileState? _pendingTombstone; // an End whose tombstone could not be written yet
     private DateTimeOffset _from = DateTimeOffset.MaxValue, _until = DateTimeOffset.MinValue;
     private string _id = "";
     private bool _grantedHere;
@@ -80,35 +93,56 @@ public sealed class ValuePermission : IValuePermission
     {
         if (duration > Max) duration = Max;
         var id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
-        WriteState(new ValueFileState(id, now, now + duration, false, null));
-        lock (_lock) { _from = now; _until = now + duration; _id = id; _grantedHere = true; }
+        lock (_ops)
+        {
+            WriteState(new ValueFileState(id, now, now + duration, false, null));
+            lock (_lock) { _from = now; _until = now + duration; _id = id; _grantedHere = true; _pendingTombstone = null; }
+        }
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Ends the window at <paramref name="now"/> (pause, lock, the user's choice), and any window
-    /// <c>values.json</c> holds that this process has not adopted yet. Never throws.</summary>
-    public void End(DateTimeOffset now)
+    /// <c>values.json</c> holds that this process has not adopted yet. Never throws. False when the tombstone could
+    /// not be written: the window is still ended in this process (never adopted again here), and
+    /// <see cref="Sync"/> retries the tombstone until it is written.</summary>
+    public bool End(DateTimeOffset now)
     {
-        lock (_lock)
+        bool written = true;
+        lock (_ops)
         {
-            if (_until > now) _until = now;
-            if (now > _lastEnd) _lastEnd = now;
-            if (_id.Length > 0) _ended.Add(_id);
-        }
-        if (FilePath != null)
-        {
-            try
+            lock (_lock)
             {
-                if (ReadState() is { Ended: false } f)
+                if (_until > now) _until = now;
+                if (now > _lastEnd) _lastEnd = now;
+                if (_id.Length > 0) _ended.Add(_id);
+            }
+            if (FilePath != null)
+            {
+                ValueFileState? f = null;
+                try
                 {
-                    lock (_lock) _ended.Add(f.Id);
-                    WriteState(f with { Ended = true, EndedAt = now < f.StartedAt ? f.StartedAt : now });
+                    f = ReadState();
+                    if (f is { Ended: false })
+                    {
+                        lock (_lock) _ended.Add(f.Id);
+                        f = f with { Ended = true, EndedAt = now < f.StartedAt ? f.StartedAt : now };
+                        WriteState(f);
+                    }
+                    lock (_lock) _pendingTombstone = null;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    written = false;
+                    if (f != null) lock (_lock) _pendingTombstone = f with { Ended = true, EndedAt = now < f.StartedAt ? f.StartedAt : now };
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // never adopted again here (_ended)
         }
         Changed?.Invoke(this, EventArgs.Empty);
+        return written;
     }
+
+    /// <summary>Whether this process has ended the window with id <paramref name="id"/>.</summary>
+    public bool EndedHere(string id) { lock (_lock) return _ended.Contains(id); }
 
     public bool IsActive(DateTimeOffset at) { lock (_lock) return at >= _from && at < _until; }
 
@@ -134,8 +168,8 @@ public sealed class ValuePermission : IValuePermission
         return Current(now)!;
     }
 
-    /// <summary>Ends the window now (<see cref="End"/> with the current time).</summary>
-    public void Stop() => End(DateTimeOffset.Now);
+    /// <summary>Ends the window now (<see cref="End"/> with the current time); false when the tombstone could not be written.</summary>
+    public bool Stop() => End(DateTimeOffset.Now);
 
     /// <summary>The open window <c>values.json</c> holds (possibly written by another process), or null: none, a
     /// tombstone, unreadable, expired at <paramref name="now"/>, started more than <see cref="MaxMinutes"/> ago or in the
@@ -163,6 +197,18 @@ public sealed class ValuePermission : IValuePermission
     public void Sync(DateTimeOffset now)
     {
         if (FilePath == null) return;
+        ValueFileState? pending;
+        lock (_lock) pending = _pendingTombstone;
+        if (pending != null)
+        {
+            // an earlier End could not write its tombstone: retry until it is written
+            try
+            {
+                lock (_ops) WriteState(pending);
+                lock (_lock) if (ReferenceEquals(_pendingTombstone, pending)) _pendingTombstone = null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
         ValueFileState? f;
         try { f = ReadState(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }

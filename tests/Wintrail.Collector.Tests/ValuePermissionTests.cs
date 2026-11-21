@@ -126,6 +126,40 @@ public sealed class ValuePermissionTests : IDisposable
         Assert.True(store.ValuesOnForCapture(DateTimeOffset.Now));
     }
 
+    /// <summary>Round-2 minor c: a tombstone that cannot be written is reported, the window stays ended here, captures
+    /// do not honour it, and the recorder's poll writes the tombstone once it can.</summary>
+    [Fact]
+    public void AFailedTombstoneIsReportedAndRetried()
+    {
+        var p = new ValuePermission(_root);
+        var w = p.Start(5, DateTimeOffset.Now);
+        if (OperatingSystem.IsWindows()) return; // a read-only directory is how the write is made to fail (Unix)
+        var dir = Path.GetDirectoryName(p.FilePath!)!;
+        var mode = File.GetUnixFileMode(dir);
+        bool written;
+        File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserExecute); // the tombstone cannot be written
+        try { written = p.End(DateTimeOffset.Now); }
+        finally { File.SetUnixFileMode(dir, mode); }
+        Assert.False(written);
+        Assert.True(p.EndedHere(w.Id));
+        Assert.NotNull(p.Read(DateTimeOffset.Now));                    // the file still says open...
+        var store = new RecordingStore(_root);
+        Assert.False(store.ValuesOnForCapture(DateTimeOffset.Now));     // ...but nobody honours it
+        p.Sync(DateTimeOffset.Now);                                     // the retry writes the tombstone
+        Assert.True(p.ReadState()!.Ended);
+    }
+
+    [Fact]
+    public void AnEndAfterAGrantWins()
+    {
+        var p = new ValuePermission(_root);
+        var grant = Task.Run(() => { for (int i = 0; i < 50; i++) p.Start(5, DateTimeOffset.Now); });
+        grant.Wait();
+        p.End(DateTimeOffset.Now);
+        Assert.False(p.IsActive(DateTimeOffset.Now.AddSeconds(1)));
+        Assert.True(p.ReadState()!.Ended);
+    }
+
     [Fact]
     public void AFailedWriteOpensNothing()
     {
@@ -142,7 +176,11 @@ public sealed class ValuePermissionTests : IDisposable
     [InlineData("注文番号 20261201-0042 / 請求書 1234567890", "注文番号 20261201-0042 / 請求書 1234567890")]
     [InlineData("card 4111 1111 1111 1111 ok", "card [card] ok")]
     [InlineData("4111-1111-1111-1111", "[card]")]
-    [InlineData("ID 00123456789018", "ID 00[my-number]")]
+    [InlineData("ID 00 123456789018", "ID 00 [my-number]")]
+    [InlineData("4111 1111 1111 1111 12/28", "[card] 12/28")]    // expiry kept: the card is a whole group run
+    [InlineData("4111-1111-1111-1111 123", "[card] 123")]        // CVC kept
+    [InlineData("Order 20261201004212345", "Order 20261201004212345")] // one token, not Luhn-valid: kept
+    [InlineData("4111111111111111 0000", "[card] 0000")]
     [InlineData("MyNumber 123456789018", "MyNumber [my-number]")]
     [InlineData("1234 5678 9018", "[my-number]")]
     [InlineData("123456789012", "123456789012")]                  // wrong check digit
@@ -156,7 +194,7 @@ public sealed class ValuePermissionTests : IDisposable
     [InlineData("4111 1111 1111 1111 12/28")]
     [InlineData("4111-1111-1111-1111 123")]
     [InlineData("No. 7 4111111111111111")]
-    [InlineData("Karte 41111111111111110000 gültig")]
+    [InlineData("Karte 4111111111111111 0000 gültig")]
     [InlineData("5500 0000 0000 0004 / 0425 / 737")]
     [InlineData("98765 378282246310005")]
     public void CardNumbersNextToOtherDigitsAreMasked(string input)
@@ -260,7 +298,8 @@ public sealed class ValuePermissionTests : IDisposable
         var typed = events.Where(e => (string)e["verb"]! == "value_change").ToList();
         Assert.Equal([null, "inside", null], typed.Select(AfterText));
         Assert.Equal("Masked", (string)typed[2]["after"]!["kind"]!);
-        Assert.Equal("session", (string)events[off]["payload"]!["reason"]!);
+        Assert.StartsWith("session; from ", (string)events[off]["payload"]!["reason"]!);
+        Assert.Equal(T0.AddSeconds(0.5), ValueWindow.StartFromReason((string?)events[off]["payload"]!["reason"]));
         Assert.Null(permission.Read(T0.AddSeconds(3)));               // the lock deleted the file
         Assert.False(permission.IsActive(T0.AddSeconds(1.6)));        // ended at the lock
         Assert.True(permission.IsActive(T0.AddSeconds(1.4)));
@@ -290,7 +329,7 @@ public sealed class ValuePermissionTests : IDisposable
         Assert.Equal("v-" + first.Id, (string)markers[0]["subject"]!["ref"]!);
         Assert.Equal((string)markers[0]["subject"]!["ref"]!, (string)markers[1]["subject"]!["ref"]!);
         Assert.NotEqual((string)markers[0]["subject"]!["ref"]!, (string)markers[2]["subject"]!["ref"]!);
-        Assert.Equal("restarted", (string)markers[1]["payload"]!["reason"]!);
+        Assert.StartsWith("restarted; from ", (string)markers[1]["payload"]!["reason"]!);
         var t = (JsonNode e) => DateTimeOffset.Parse((string)e["t"]!, System.Globalization.CultureInfo.InvariantCulture);
         Assert.True(t(markers[1]) <= t(markers[2]));                    // the old window ends where the new one starts
     }
@@ -303,7 +342,7 @@ public sealed class ValuePermissionTests : IDisposable
         int changes = 0;
         permission.Changed += (_, _) => changes++;
         var events = await Run(permission, Typed(0.2, "x"));
-        Assert.Contains(events, e => (string)e["verb"]! == "values_off" && (string)e["payload"]!["reason"]! == "recording stopped");
+        Assert.Contains(events, e => (string)e["verb"]! == "values_off" && ((string)e["payload"]!["reason"]!).StartsWith("recording stopped; from ", StringComparison.Ordinal));
         Assert.True(permission.ReadState()!.Ended);                     // a tombstone, never a deleted file
         Assert.True(changes >= 1);
         Assert.Null(permission.Current(T0.AddMinutes(1)));

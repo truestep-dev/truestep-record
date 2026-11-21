@@ -31,6 +31,17 @@ public sealed record RecorderPolicy(IReadOnlyList<string> AllowedApps, IReadOnly
         File.Move(tmp, PathFor(root), overwrite: true);
     }
 
+    /// <summary>Deletes the file (the recorder stops; purge). Never throws.</summary>
+    public static void Delete(string root)
+    {
+        try { if (File.Exists(PathFor(root))) File.Delete(PathFor(root)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>The running recorder's lists, or null when no recorder is running (a file left by a stopped or crashed
+    /// recorder is stale: captures then use the conservative defaults).</summary>
+    public static RecorderPolicy? LoadIfRunning(string root) => RecorderLock.IsHeld(root) ? Load(root) : null;
+
     /// <summary>The lists of the last recorder start, or null (none yet, unreadable).</summary>
     public static RecorderPolicy? Load(string root)
     {
@@ -45,7 +56,7 @@ public sealed record RecorderPolicy(IReadOnlyList<string> AllowedApps, IReadOnly
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return null; }
     }
 
-    /// <summary>The value deny list for captures: always Outlook, the recorder's list, and any given in addition.</summary>
+    /// <summary>The value deny list for captures: always Outlook, the running recorder's list, and any given in addition.</summary>
     public static HashSet<string> ValueDenyFor(string root, IEnumerable<string>? extra = null) =>
-        new([.. AlwaysValueDenied, .. Load(root)?.ValueDenyApps ?? [], .. extra ?? []], StringComparer.OrdinalIgnoreCase);
+        new([.. AlwaysValueDenied, .. LoadIfRunning(root)?.ValueDenyApps ?? [], .. extra ?? []], StringComparer.OrdinalIgnoreCase);
 }

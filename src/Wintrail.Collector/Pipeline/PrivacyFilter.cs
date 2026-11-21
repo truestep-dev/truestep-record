@@ -183,7 +183,10 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// the profile directory as "~", e-mail addresses, payment-card-like numbers (13–19 digits, Luhn-valid) and
     /// My Number-like numbers (12 digits, valid check digit) masked, 200 characters. Other digit runs stay — order
     /// and invoice numbers are the point of recording values.</summary>
-    internal string? ValueText(string? s) => s == null ? null : Cap(RedactValue(Tilde(s)));
+    internal string? ValueText(string? s) => s == null ? null : Cap(RedactValue(Tilde(s.Length > MaxScan ? s[..MaxScan] : s)));
+
+    /// <summary>A value is cut to this many characters before it is scanned (then capped like any text).</summary>
+    public const int MaxScan = 4096;
 
     /// <summary>The pattern part of <see cref="ValueText"/> (no profile rewrite, no cap): e-mail → [email], card-like
     /// → [card], My Number-like → [my-number]. Public for other value sources (browser page text in the value window).</summary>
@@ -194,11 +197,12 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     }
 
     /// <summary>
-    /// Within one run of digits (separated by single spaces or hyphens), masks every 13–19-digit sub-sequence that is
-    /// Luhn-valid as <c>[card]</c> and every 12-digit sub-sequence with a valid My Number check digit as
-    /// <c>[my-number]</c> (cards first), so a card number followed or preceded by other digits (an expiry month, a
-    /// CVC, an order number) is still masked. The masked digits and the separators between them become one token;
-    /// the other digits stay.
+    /// Within one run of digits (separated by single spaces or hyphens), masks every whole-group part of 13–19 digits
+    /// that is Luhn-valid as <c>[card]</c> and every whole-group part of 12 digits with a valid My Number check digit
+    /// as <c>[my-number]</c> (cards first). A part must start at the run's start or after a separator and end at the
+    /// run's end or before one — so "4111 1111 1111 1111 123" masks the card and keeps the CVC, while digits glued to
+    /// other digits ("20261201004212345") are a single token, checked as a whole. The masked digits and the separators
+    /// between them become one token; the other digits stay.
     /// </summary>
     internal static string MaskNumbersIn(string run)
     {
@@ -206,12 +210,15 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         for (int i = 0; i < run.Length; i++) if (char.IsAsciiDigit(run[i])) pos.Add(i);
         var digits = string.Concat(pos.Select(i => run[i]));
         var label = new byte[digits.Length]; // 0 = keep, 1 = card, 2 = my number
+        // group boundaries: a part may start at a digit that begins a group and end at one that ends a group
+        bool Starts(int d) => d == 0 || pos[d] - pos[d - 1] > 1;
+        bool Ends(int d) => d == digits.Length - 1 || pos[d + 1] - pos[d] > 1;
         for (int len = 13; len <= 19 && len <= digits.Length; len++)
             for (int a = 0; a + len <= digits.Length; a++)
-                if (LuhnValid(digits.Substring(a, len)))
+                if (Starts(a) && Ends(a + len - 1) && LuhnValid(digits.Substring(a, len)))
                     for (int k = a; k < a + len; k++) label[k] = 1;
         for (int a = 0; a + 12 <= digits.Length; a++)
-            if (MyNumberValid(digits.Substring(a, 12)))
+            if (Starts(a) && Ends(a + 11) && MyNumberValid(digits.Substring(a, 12)))
                 for (int k = a; k < a + 12; k++) if (label[k] == 0) label[k] = 2;
         if (label.All(l => l == 0)) return run;
         var sb = new StringBuilder();

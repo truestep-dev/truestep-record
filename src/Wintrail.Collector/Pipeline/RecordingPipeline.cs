@@ -117,7 +117,9 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             if (values is not { } w) return;
             EmitAll(fusion.FlushAll()); // what was observed inside the window is written before its end
             var end = new[] { at, w.Until, options.Values?.ExpiresAt ?? at }.Min();
-            Recorder("values_off", new JsonObject { ["kind"] = "Recording", ["state"] = "Stopped", ["reason"] = reason }, at: end < w.StartedAt ? w.StartedAt : end, subjectRef: w.Ref);
+            // the reason carries the window's start, so the window is known even if its values_on is pruned first
+            var why = $"{reason}; from {w.StartedAt.ToString(ValueWindow.StartFormat, System.Globalization.CultureInfo.InvariantCulture)}";
+            Recorder("values_off", new JsonObject { ["kind"] = "Recording", ["state"] = "Stopped", ["reason"] = why }, at: end < w.StartedAt ? w.StartedAt : end, subjectRef: w.Ref);
             values = null;
         }
         void ValuesOn(ValueWindow w, DateTimeOffset now)
