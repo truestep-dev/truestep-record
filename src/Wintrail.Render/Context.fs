@@ -281,6 +281,21 @@ let private userText (s: string) =
             | _ -> sb.Append(r.ToString()) |> ignore
     sb.ToString().Trim()
 
+/// A dialog's message recorded as text (the browser probe puts a JS dialog's message in `after`, only in the value
+/// window), as a phrase: "message "…"" (marked when it was recorded in the window), or "".
+let private dialogMessage (lang: Lang) (input: bool) (e: Event) =
+    match e.verb, e.after with
+    | "dialog_open", Some(ValueRepr.Text m) when m <> "" ->
+        if input then tr lang $" メッセージ（許可期間中に記録） {Text.quote m}" $" message (recorded during the permitted period) {Text.quote m}"
+        else tr lang $" メッセージ {Text.quote m}" $" message {Text.quote m}"
+    | _ -> ""
+
+/// The answer a dialog was closed with, as recorded (`after` of dialog_close: "OK" / "Cancel" for a JS confirm).
+let private dialogAnswer (e: Event) =
+    match e.verb, e.after with
+    | "dialog_close", Some(ValueRepr.Text a) when a <> "" -> Some a
+    | _ -> None
+
 let private isBrowser (exe: string) =
     match exe.ToLowerInvariant() with
     | "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" | "opera.exe" | "vivaldi.exe" | "chromium.exe" | "iexplore.exe" | "arc.exe" -> true
@@ -416,8 +431,13 @@ let describe (lang: Lang) (elements: ElementTable option) (windows: ValueSpan li
         let body = text |> List.truncate 2 |> List.map Text.quote
         let btn = "[" + String.Join(", ", buttons |> List.map Text.quote) + "]"
         let bodyText = if body.IsEmpty then "" else tr lang " 本文 " " text " + String.Join(" / ", body)
-        tr lang $"ダイアログ表示 {t}{bodyText} ボタン {btn}" $"dialog opened {t}{bodyText} buttons {btn}"
-    | "dialog_close", _ -> withSubj "ダイアログを閉じた" "dialog closed"
+        let message = dialogMessage lang (inWindows windows e) e
+        tr lang $"ダイアログ表示 {t}{bodyText}{message} ボタン {btn}" $"dialog opened {t}{bodyText}{message} buttons {btn}"
+    | "dialog_close", _ ->
+        // the dialog's title, not the page URL; the answer when it was recorded
+        let t = e.subject.name |> Option.map (fun n -> " " + Text.quote n) |> Option.defaultValue ""
+        let answer = dialogAnswer e |> Option.map (fun a -> tr lang $"（応答: {Text.quote a}）" $" (answer: {Text.quote a})") |> Option.defaultValue ""
+        tr lang $"ダイアログを閉じた{t}{answer}" $"dialog closed{t}{answer}"
     | "focus", _ -> withSubj "フォーカス" "focus on"
     | "click", _ -> withSubj "クリック" "clicked"
     | "double_click", _ -> withSubj "ダブルクリック" "double-clicked"
@@ -589,6 +609,12 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
         let sub =
             [ for t in d.text |> List.truncate 6 do
                   yield subItem Basis.Observed (tr c.lang $"本文: {Text.quote t}" $"Text: {Text.quote t}") []
+              match c.bySeq.TryFind d.openedSeq with
+              | Some opened ->
+                  match dialogMessage c.lang (inWindows c.windows opened) opened with
+                  | "" -> ()
+                  | m -> yield subItem Basis.Observed (m.TrimStart()) []
+              | None -> ()
               if not d.buttons.IsEmpty then
                   yield subItem Basis.Observed (tr c.lang "ボタン: " "Buttons: " + String.Join(", ", d.buttons |> List.map Text.quote)) []
               match d.causedBy |> Option.bind c.bySeq.TryFind with
@@ -868,6 +894,9 @@ let private dataSection (c: Ctx) =
         let sub =
             [ for x in text |> List.truncate (if c.tpl.errorFocus then 6 else 3) do
                   yield subItem Basis.Observed (tr c.lang $"本文: {Text.quote x}" $"Text: {Text.quote x}") []
+              match dialogMessage c.lang (inWindows c.windows d) d with
+              | "" -> ()
+              | m -> yield subItem Basis.Observed (m.TrimStart()) []
               if not buttons.IsEmpty then
                   yield subItem Basis.Observed (tr c.lang "ボタン: " "Buttons: " + String.Join(", ", buttons |> List.map Text.quote)) []
               match d.causedBy |> Option.bind c.bySeq.TryFind with
@@ -875,6 +904,9 @@ let private dataSection (c: Ctx) =
                   yield subItem (Basis.Inferred(causeReason c.lang d.causeConfidence)) (tr c.lang $"きっかけ: {describe c.lang c.els c.windows cause}" $"Triggered by: {describe c.lang c.els c.windows cause}") [ cause.seq ]
               | None -> ()
               match close with
+              | Some cl when (dialogAnswer cl).IsSome ->
+                  let a = (dialogAnswer cl).Value
+                  yield subItem Basis.Observed (tr c.lang $"{hms cl.t} に {Text.quote a} で閉じた" $"closed at {hms cl.t} with {Text.quote a}") [ cl.seq ]
               | Some cl ->
                   match cl.causedBy |> Option.bind c.bySeq.TryFind with
                   | Some click when click.subject.name.IsSome ->

@@ -39,14 +39,14 @@
 - [observed] 10:00:31 (msedge.exe) clicked Button "削除" [#11]
 - [observed] 10:00:31 (msedge.exe) dialog opened "confirm" buttons ["OK", "Cancel"] [#12]
   - [inferred: an input in the same application within 2 s] triggered by the click #11 [#11]
-- [observed] 10:00:33 (msedge.exe) dialog closed "confirm" "https://orders.example.com/orders/:id" [#13]
+- [observed] 10:00:33 (msedge.exe) dialog closed "confirm" (answer: "Cancel") [#13]
 
 ## Related data and state
 
 - [observed] 10:00:31 dialog "confirm" (msedge.exe) [#12]
   - [observed] Buttons: "OK", "Cancel"
   - [inferred: an input in the same application within 2 s] Triggered by: clicked Button "削除" [#11]
-  - [observed] closed at 10:00:33 [#13]
+  - [observed] closed at 10:00:33 with "Cancel" [#13]
 - [observed] 10:00:14 Edit "金額" #amount shows "invalid" (msedge.exe) [#9]
 - [observed] 10:00:14 alert shown Group text (recorded during the permitted period) "金額が上限（100000）を超えています" (msedge.exe) [#10]
   - [inferred: an input in the same application within 2 s] Triggered by: clicked Button "請求書発行" #issue [#7]
