@@ -77,6 +77,8 @@ async function setPolicy(p: Policy): Promise<void> {
     const all = (await chrome.permissions.getAll().catch(() => ({ origins: [] as string[] }))).origins ?? [];
     const revoke = revokedPatterns(recorderPatterns, current, all);
     recorderPatterns = current;
+    // kept across service-worker restarts (and browser restarts): a later recorder policy still revokes what this one allowed
+    await chrome.storage.local.set({ recorderPatterns: current }).catch(() => {});
     if (revoke.length > 0) await chrome.permissions.remove({ origins: revoke }).catch(() => false);
   }
   await apply();
@@ -202,7 +204,8 @@ setInterval(() => {
   }
 }, 5000);
 
-void chrome.storage.local.get('paused').then((v) => {
+void chrome.storage.local.get(['paused', 'recorderPatterns']).then((v) => {
+  if (Array.isArray(v.recorderPatterns)) recorderPatterns = v.recorderPatterns.filter((p): p is string => typeof p === 'string');
   localPause = v.paused === true;
   connect();
 });
