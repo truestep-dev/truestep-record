@@ -399,7 +399,8 @@ last responsiveness. The fold is pure and deterministic: the same events always 
 * Unchanged: `ValueRepr` and every other shape.
 
 * Additive within the 0.2 draft: `HealthState` `Disabled` — a source turned off by the user's settings (no folder for
-  file events, Excel not allowed). Unlike `Unavailable` (the source cannot see), it is not a problem.
+  file events, Excel not allowed, the responsiveness ping disabled). Unlike `Unavailable` (the source cannot see), it
+  is not a problem.
 
 ### Stability promises
 

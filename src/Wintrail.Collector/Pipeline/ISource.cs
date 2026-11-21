@@ -2,8 +2,7 @@ using System.Threading.Channels;
 
 namespace Wintrail.Collector.Pipeline;
 
-/// <summary>Health of one source, reported as <c>source_health</c> events ("nothing happened" vs "could not see").</summary>
-/// <summary>Health of a source. <see cref="Disabled"/>: turned off by the user's settings (not a problem);
+/// <summary>Health of one source, reported as <c>source_health</c> events ("nothing happened" vs "could not see"). <see cref="Disabled"/>: turned off by the user's settings (not a problem);
 /// <see cref="Unavailable"/>: it cannot see (unsupported platform, an API failed).</summary>
 public enum HealthState { Healthy, Degraded, Stopped, Unavailable, Disabled }
 
