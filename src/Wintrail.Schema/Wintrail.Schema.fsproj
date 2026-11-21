@@ -15,6 +15,7 @@
   <ItemGroup>
     <Compile Include="Event.fs" />
     <Compile Include="Elements.fs" />
+    <Compile Include="ElementPath.fs" />
     <Compile Include="Snapshot.fs" />
     <Compile Include="Json.fs" />
   </ItemGroup>

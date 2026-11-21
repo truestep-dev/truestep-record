@@ -33,6 +33,19 @@ let private value (v: ValueRepr) =
     | ValueRepr.Empty -> "<empty>"
     | ValueRepr.NotRead -> "<not read>"
 
+/// Session verbs and the word shown for them.
+let private sessionVerbs =
+    dict
+        [ "session_lock", "Lock"
+          "session_unlock", "Unlock"
+          "remote_connect", "RemoteConnect"
+          "remote_disconnect", "RemoteDisconnect"
+          "console_connect", "ConsoleConnect"
+          "console_disconnect", "ConsoleDisconnect"
+          "logoff", "Logoff"
+          "power_suspend", "Suspend"
+          "power_resume", "Resume" ]
+
 /// Short marker for a verb (and its payload): "+"/"-" = appeared/disappeared, "~" = changed.
 let marker (e: Event) =
     match e.verb, e.payload with
@@ -43,17 +56,15 @@ let marker (e: Event) =
     | "dialog_open", _ -> "dialog+"
     | "dialog_close", _ -> "dialog-"
     | "focus", _ -> "focus"
-    | ("value_change" | "name_change" | "state_change"), _ -> "~"
-    | "input", Some(Payload.Input(k, _)) ->
-        match k with
-        | InputKind.Click -> "click"
-        | InputKind.DoubleClick -> "dblclick"
-        | InputKind.RightClick -> "rclick"
-        | InputKind.Key -> "key"
-        | InputKind.Shortcut -> "keys"
-        | InputKind.Paste -> "paste"
-        | InputKind.Copy -> "copy"
-        | InputKind.Cut -> "cut"
+    | ("value_change" | "name_change" | "toggle_change" | "expand_change" | "enabled_change" | "text_change"), _ -> "~"
+    | "itemstatus_change", _ -> "status~"
+    | "invoke", _ -> "invoke"
+    | "click", _ -> "click"
+    | "double_click", _ -> "dblclick"
+    | "right_click", _ -> "rclick"
+    | "key", _ -> "key"
+    | "shortcut", _ -> "keys"
+    | ("paste" | "copy" | "cut") as v, _ -> v
     | "clipboard_update", _ -> "clip"
     | "file_created", _ -> "file+"
     | "file_changed", _ -> "file~"
@@ -67,7 +78,7 @@ let marker (e: Event) =
     | "workbook_activate", _ -> "book"
     | "workbook_before_save", _ -> "save"
     | "workbook_after_save", _ -> "saved"
-    | "session_change", _ -> "session"
+    | v, _ when sessionVerbs.ContainsKey v -> "session"
     | ("ime_show" | "ime_hide" | "ime_change"), _ -> "ime"
     | "app_responsiveness", _ -> "ping"
     | "mark", _ -> "mark"
@@ -91,12 +102,16 @@ let private subject (e: Event) =
 
 let private details (e: Event) =
     match e.payload with
-    | Some(Payload.Dialog(buttons, texts, modal, _)) ->
+    | Some(Payload.Dialog(_, _, buttons, text, owner, modal)) ->
         [ yield "[" + String.Join(", ", buttons) + "]"
-          for t in List.truncate 2 texts do
+          for t in List.truncate 2 text do
               yield Text.quote t
-          if modal = Some true then yield "[modal]" ]
-    | Some(Payload.Input(_, Some keys)) -> [ keys ]
+          if modal = Some true then yield "[modal]"
+          match owner, e.app with
+          | Some o, Some a when o.exe = a.exe -> ()
+          | Some o, _ -> yield "owner " + o.exe
+          | None, _ -> () ]
+    | Some(Payload.Input(Some keys)) -> [ keys ]
     | Some(Payload.Clipboard(formats, len, hash, owner)) ->
         [ yield String.Join("+", formats |> List.truncate 2)
           match len with
@@ -129,7 +144,10 @@ let private details (e: Event) =
           match success with
           | Some false -> yield "FAILED"
           | _ -> () ]
-    | Some(Payload.Session(change, _)) -> [ sprintf "%A" change ]
+    | Some(Payload.Session _) ->
+        match sessionVerbs.TryGetValue e.verb with
+        | true, word -> [ word ]
+        | _ -> []
     | Some(Payload.Ime(layout, isOpen, _)) -> [ layout; (if isOpen then "on" else "off") ]
     | Some(Payload.Responsiveness(state, ms)) -> [ sprintf "%A" state; $"{ms}ms" ]
     | Some(Payload.Process(Some code)) -> [ $"exit={code}" ]
@@ -142,7 +160,7 @@ let private details (e: Event) =
           yield! Option.toList (Text.quoteOpt detail) ]
     | Some(Payload.Window _)
     | Some(Payload.Element _)
-    | Some(Payload.Input(_, None))
+    | Some(Payload.Input None)
     | Some(Payload.Process None)
     | None -> []
 
@@ -153,11 +171,14 @@ let private change (e: Event) =
     | Some b, None -> [ value b + " →" ]
     | None, None -> []
 
+/// File / workbook path or URL. An element's path is shown only when it has neither a name nor an automation id
+/// (otherwise ref, control type, name and #automationId identify it more cheaply).
 let private path (e: Event) =
-    match e.subject.path, e.subject.url with
-    | Some p, _ -> [ p ]
-    | None, Some u -> [ u ]
-    | None, None -> []
+    match e.subject.kind, e.subject.path, e.subject.url with
+    | SubjectKind.Element, Some _, _ when e.subject.name.IsSome || e.subject.automationId.IsSome -> []
+    | _, Some p, _ -> [ p ]
+    | _, None, Some u -> [ u ]
+    | _, None, None -> []
 
 /// One line (without the time column).
 let body (e: Event) =
@@ -246,10 +267,12 @@ let renderSnapshot (s: Snapshot) =
     else
         for d in s.dialogs do
             let caused = d.causedBy |> Option.map (fun c -> $"  causedBy=#{c}") |> Option.defaultValue ""
-            let owner = d.ownerExe |> Option.map (fun o -> " (" + o + ")") |> Option.defaultValue ""
+            let owner = d.owner |> Option.map (fun o -> " (" + o.exe + ")") |> Option.defaultValue ""
             let title = Text.quoteOpt d.title |> Option.defaultValue String.Empty
             let buttons = String.Join(", ", d.buttons)
             add $"dialog+ {d.ref} {title} [{buttons}]{owner}  opened #{d.openedSeq}{caused}"
+    for v in s.values do
+        add $"value {v.ref} {value v.value}  @#{v.seq}"
     for p in s.processes |> List.sortBy (fun p -> p.exe) do
         let ping = p.lastPingMs |> Option.map (fun ms -> $" {ms}ms") |> Option.defaultValue ""
         add $"process {p.exe} pid={p.pid} %A{p.responsiveness}{ping}"

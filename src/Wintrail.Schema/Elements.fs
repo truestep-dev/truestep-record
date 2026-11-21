@@ -21,17 +21,19 @@ type TopLevel =
       className: string option
       title: string option }
 
-/// One step from the top-level window down to the element (UIA control view).
+/// One step below the top-level window down to the element (UIA control view). The top-level window itself is not a
+/// step (it is `ElementDescriptor.topLevel`). `ElementPath.render` turns a step list into the `subject.path` string.
 type PathStep =
     { controlType: string
       automationId: string option
       name: string option
       className: string option
-      /// 0-based index among siblings with the same controlType (only when needed to disambiguate).
+      /// 1-based index among siblings with the same controlType (1 = first), only when needed to disambiguate.
+      /// Same base as the `[n]` predicate of the string form.
       index: int option }
 
 /// How to find the element again. Fields are ordered by matching strength: automationId, then name + controlType,
-/// then className, then path. Any field may be absent (legacy apps often lack automationId and name).
+/// then className, then path (steps below `topLevel`; rendered as `subject.path` by `ElementPath.render`). Any field may be absent (legacy apps often lack automationId and name).
 type ElementDescriptor =
     { automationId: string option
       name: string option

@@ -8,9 +8,17 @@ type OpenDialog =
       title: string option
       className: string option
       buttons: string list
-      ownerExe: string option
+      text: string list
+      owner: DialogOwner option
+      modal: bool option
       openedSeq: int64
       causedBy: int64 option }
+
+/// Last observed value of an element (the `after` of its latest value_change; NotRead when none was recorded).
+type ElementValue =
+    { ref: string
+      value: ValueRepr
+      seq: int64 }
 
 type ProcessState =
     { pid: int
@@ -33,6 +41,8 @@ type Snapshot =
       foreground: FocusInfo option
       focus: FocusInfo option
       dialogs: OpenDialog list
+      /// Last value change per element ref, in order of first change.
+      values: ElementValue list
       processes: ProcessState list }
 
 module Snapshot =
@@ -45,6 +55,7 @@ module Snapshot =
           foreground = None
           focus = None
           dialogs = []
+          values = []
           processes = [] }
 
     let private upsertProcess (p: ProcessState) (ps: ProcessState list) =
@@ -57,16 +68,34 @@ module Snapshot =
         match e.verb, e.payload with
         | "foreground", _ -> { s with foreground = Some here }
         | "focus", _ -> { s with focus = Some here }
-        | "dialog_open", Some(Payload.Dialog(buttons, _, _, ownerExe)) ->
-            let d =
+        | "dialog_open", Some(Payload.Dialog(title, className, buttons, text, owner, modal)) ->
+            let d: OpenDialog =
                 { ref = defaultArg e.subject.ref (sprintf "#%d" e.seq)
-                  title = e.subject.name
-                  className = e.subject.className
+                  title = title |> Option.orElse e.subject.name
+                  className = className |> Option.orElse e.subject.className
                   buttons = buttons
-                  ownerExe = ownerExe |> Option.orElse (e.app |> Option.map (fun a -> a.exe))
+                  text = text
+                  owner =
+                    owner
+                    |> Option.orElse (e.app |> Option.map (fun a -> ({ pid = a.pid; exe = a.exe; title = a.title }: DialogOwner)))
+                  modal = modal
                   openedSeq = e.seq
                   causedBy = e.causedBy }
             { s with dialogs = s.dialogs @ [ d ] }
+        | "value_change", _ ->
+            match e.subject.ref with
+            | Some r ->
+                let v: ElementValue =
+                    { ref = r
+                      value = defaultArg e.after ValueRepr.NotRead
+                      seq = e.seq }
+                let values =
+                    if s.values |> List.exists (fun x -> x.ref = r) then
+                        s.values |> List.map (fun x -> if x.ref = r then v else x)
+                    else
+                        s.values @ [ v ]
+                { s with values = values }
+            | None -> s
         | ("dialog_close" | "window_destroy"), _ ->
             match e.subject.ref with
             | Some r -> { s with dialogs = s.dialogs |> List.filter (fun d -> d.ref <> r) }

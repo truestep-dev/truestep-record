@@ -48,15 +48,15 @@ let private t0 = DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours 9.0)
 /// One event per payload case (and per ValueRepr case), built in F#: catches schema drift in either direction.
 let everyPayload: Payload list =
     [ Payload.Window(Some "0x1A2B", Some "w1", Some true)
-      Payload.Dialog([ "OK" ], [ "Done" ], None, Some "app.exe")
+      Payload.Dialog(Some "Done", Some "#32770", [ "OK" ], [ "Done" ], Some { pid = 1; exe = "app.exe"; title = Some "App" }, Some true)
       Payload.Element(Some "Value", Some "Win32")
-      Payload.Input(InputKind.Shortcut, Some "Ctrl+S")
+      Payload.Input(Some "Ctrl+S")
       Payload.Clipboard([ "CF_UNICODETEXT" ], Some 3, Some "hmac:0123456789abcdef", None)
       Payload.File(Some @"~\old.txt", Some 10L)
       Payload.Excel(Some "b.xlsx", Some "S", Some "$A$1:$B$2", Some 4L, Some 1,
                     Some [ ValueRepr.Empty; ValueRepr.NotRead; ValueRepr.Text "x"; ValueRepr.Masked("number", 1, None) ],
                     Some false, Some true, Some true)
-      Payload.Session(SessionChange.RemoteDisconnect, Some 2)
+      Payload.Session(Some 2)
       Payload.Ime("0x0411", false, None)
       Payload.Responsiveness(Responsiveness.NotResponding, 5000)
       Payload.Process(Some -1)
@@ -76,6 +76,7 @@ let ``every payload case round-trips and validates`` () =
                 partial = Some true
                 partialReason = Some "test"
                 count = Some 2
+                actor = Some Actor.App
                 before = Some(ValueRepr.Text "a")
                 after = Some(ValueRepr.Masked("string", 2, Some "hmac:fedcba9876543210")) }
         let json = Json.serialize e
@@ -88,11 +89,107 @@ let ``every payload case round-trips and validates`` () =
 let ``JSON conventions: internal kind tag, unwrapped fieldless cases, None omitted`` () =
     let e =
         { Event.create "rec-x" 1L t0 [ Source.WinEvent; Source.Uia ] (Subject.empty SubjectKind.Dialog) "dialog_open" with
-            payload = Some(Payload.Dialog([ "OK" ], [], None, None)) }
+            payload = Some(Payload.Dialog(None, None, [ "OK" ], [], None, None)) }
     let json = Json.serialize e
     Assert.Contains("\"source\":[\"WinEvent\",\"Uia\"]", json)
     Assert.Contains("\"subject\":{\"kind\":\"Dialog\"}", json)
-    Assert.Contains("\"payload\":{\"kind\":\"Dialog\",\"buttons\":[\"OK\"],\"texts\":[]}", json)
+    Assert.Contains("\"payload\":{\"kind\":\"Dialog\",\"buttons\":[\"OK\"],\"text\":[]}", json)
     Assert.DoesNotContain("null", json)
     Assert.DoesNotContain("Item1", json)
     Assert.DoesNotContain("causedBy", json)
+
+[<Fact>]
+let ``actor and causeConfidence are written as camelCase strings`` () =
+    let e =
+        { Event.create "rec-x" 2L t0 [ Source.Uia ] (Subject.empty SubjectKind.Element) "invoke" with
+            actor = Some Actor.User
+            causedBy = Some 1L
+            causeConfidence = Some CauseConfidence.SameElement }
+    let json = Json.serialize e
+    Assert.Contains("\"actor\":\"user\"", json)
+    Assert.Contains("\"causedBy\":1,\"causeConfidence\":\"sameElement\"", json)
+    Assert.Equal(e, Json.deserialize<Event> json)
+    Assert.Empty(SchemaValidation.validate "event" json)
+    // causeConfidence without causedBy is invalid
+    Assert.NotEmpty(SchemaValidation.validate "event" (Json.serialize { e with causedBy = None }))
+
+[<Fact>]
+let ``causedBy always points backwards at an input-family event, with a confidence`` () =
+    let evs = sampleLines () |> Json.parseJsonl
+    let bySeq s = evs |> List.find (fun e -> e.seq = s)
+    for e in evs do
+        match e.causedBy with
+        | Some c ->
+            Assert.True(Verbs.isInput (bySeq c).verb, $"#{e.seq} causedBy #{c} ({(bySeq c).verb})")
+            Assert.True(e.causeConfidence.IsSome, $"#{e.seq} has no causeConfidence")
+        | None -> Assert.True(e.causeConfidence.IsNone, $"#{e.seq}")
+
+[<Fact>]
+let ``sample actors are exactly what Actor.derive gives`` () =
+    for e in sampleLines () |> Json.parseJsonl do
+        Assert.True((Actor.ofEvent e = e.actor), $"#{e.seq} {e.verb}: written {e.actor}, derived {Actor.ofEvent e}")
+
+[<Fact>]
+let ``actor derivation`` () =
+    let d verb kind hasApp cause = Actor.derive verb kind hasApp cause
+    Assert.Equal(Some Actor.User, d "click" SubjectKind.Element true None)
+    Assert.Equal(Some Actor.User, d "shortcut" SubjectKind.Element false None)
+    Assert.Equal(Some Actor.User, d "mark" SubjectKind.Recording false None)
+    Assert.Equal(Some Actor.User, d "dialog_open" SubjectKind.Dialog true (Some CauseConfidence.SameProcess))
+    Assert.Equal(Some Actor.User, d "invoke" SubjectKind.Element true (Some CauseConfidence.SameElement))
+    Assert.Equal(Some Actor.User, d "file_changed" SubjectKind.File true (Some CauseConfidence.SameProcess))
+    Assert.Equal(Some Actor.App, d "dialog_open" SubjectKind.Dialog true None)
+    Assert.Equal(Some Actor.App, d "value_change" SubjectKind.Element true (Some CauseConfidence.TimeWindowOnly))
+    Assert.Equal(Some Actor.System, d "file_changed" SubjectKind.File true None)
+    Assert.Equal(Some Actor.System, d "session_lock" SubjectKind.Session false None)
+    Assert.Equal(Some Actor.System, d "recording_state" SubjectKind.Recording false None)
+    Assert.Equal(Some Actor.System, d "source_health" SubjectKind.Source false None)
+    Assert.Equal(Some Actor.System, d "file_changed" SubjectKind.File false (Some CauseConfidence.TimeWindowOnly))
+    Assert.Equal(None, d "window_show" SubjectKind.Window false None)
+    // the C#-facing wrapper speaks JSON names
+    Assert.Equal("user", Actor.Derive("invoke", "Element", true, "sameElement"))
+    Assert.Equal("app", Actor.Derive("dialog_open", "Dialog", true, null))
+    Assert.Equal("system", Actor.Derive("session_unlock", "Session", false, null))
+    Assert.Null(Actor.Derive("window_show", "Window", false, null))
+
+[<Fact>]
+let ``sample covers the value representations, element paths, the WPF validation star and dialogs`` () =
+    let evs = sampleLines () |> Json.parseJsonl
+    let changes = evs |> List.filter (fun e -> e.verb = "value_change")
+    Assert.Contains(changes, fun e -> e.after = Some ValueRepr.NotRead)
+    Assert.Contains(changes, fun e -> match e.after with Some(ValueRepr.Masked(_, _, None)) -> true | _ -> false)
+    Assert.Contains(changes, fun e -> match e.after with Some(ValueRepr.Masked(_, _, Some _)) -> true | _ -> false)
+    Assert.Contains(changes, fun e -> match e.after with Some(ValueRepr.Text _) -> true | _ -> false)
+    Assert.Contains(evs, fun e -> e.subject.kind = SubjectKind.Element && e.subject.path.IsSome)
+    let bySeq s = evs |> List.find (fun e -> e.seq = s)
+    // star: the click is the cause of the invoke AND of the validation error, not a chain through invoke
+    let status = evs |> List.find (fun e -> e.verb = "itemstatus_change")
+    let click = bySeq status.causedBy.Value
+    Assert.Equal("click", click.verb)
+    let invoke = evs |> List.find (fun e -> e.verb = "invoke" && e.causedBy = Some click.seq)
+    Assert.Equal(Some CauseConfidence.SameElement, invoke.causeConfidence)
+    let dialog = evs |> List.findBack (fun e -> e.verb = "dialog_open")
+    match dialog.payload with
+    | Some(Payload.Dialog(_, _, _, _, Some owner, _)) -> Assert.Equal("StockLookup.exe", owner.exe)
+    | p -> failwithf "unexpected payload %A" p
+    Assert.Equal("click", (bySeq dialog.causedBy.Value).verb)
+    Assert.Contains(evs, fun e -> e.verb = "dialog_close" && e.subject.ref = dialog.subject.ref)
+    for verb in [ "session_lock"; "session_unlock" ] do
+        Assert.Contains(evs, fun e -> e.verb = verb)
+
+[<Fact>]
+let ``a click inside a dialog is tied to its dialog_open by subject.topLevelRef`` () =
+    let evs = sampleLines () |> Json.parseJsonl
+    let opened = evs |> List.filter (fun e -> e.verb = "dialog_open")
+    Assert.NotEmpty(opened)
+    for d in opened do
+        let dref = d.subject.ref.Value
+        Assert.Equal("click", (evs |> List.find (fun e -> Some e.seq = d.causedBy)).verb)
+        let inside = evs |> List.filter (fun e -> e.verb = "click" && e.subject.topLevelRef = Some dref)
+        let click = Assert.Single(inside)
+        Assert.True(click.seq > d.seq)
+        let close = evs |> List.find (fun e -> e.verb = "dialog_close" && e.subject.ref = Some dref)
+        Assert.Equal(Some click.seq, close.causedBy)
+    // elements outside dialogs name their top-level window
+    for e in evs |> List.filter (fun e -> e.subject.kind = SubjectKind.Element) do
+        Assert.True(e.subject.topLevelRef.IsSome, $"#{e.seq}")

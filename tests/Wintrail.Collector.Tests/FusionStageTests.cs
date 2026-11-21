@@ -20,7 +20,7 @@ public class FusionStageTests
         var f = new FusionStage();
         Assert.Empty(f.Push(Ev(SourceNames.WinEvent, 0, "dialog_open", Dialog, partial: "uia_pending")));
         Assert.Empty(f.Push(Ev(SourceNames.Uia, 120, "dialog_open", Dialog with { Name = "Confirm" },
-            new JsonObject { ["kind"] = "Dialog", ["buttons"] = new JsonArray("Yes", "No"), ["texts"] = new JsonArray() })));
+            new JsonObject { ["kind"] = "Dialog", ["buttons"] = new JsonArray("Yes", "No"), ["text"] = new JsonArray() })));
         var outp = f.FlushExpired(T0.AddMilliseconds(400));
         var e = Assert.Single(outp);
         Assert.Equal([SourceNames.Uia, SourceNames.WinEvent], e.Sources);
@@ -72,8 +72,8 @@ public class FusionStageTests
     {
         var f = new FusionStage();
         var button = new RawSubject("Element") { Ref = "e6", ControlType = "Button" };
-        f.Push(Ev(SourceNames.Input, 0, "input", button));
-        f.Push(Ev(SourceNames.Input, 80, "input", button));
+        f.Push(Ev(SourceNames.Input, 0, "click", button));
+        f.Push(Ev(SourceNames.Input, 80, "click", button));
         Assert.Equal(2, f.FlushAll().Count);
     }
 

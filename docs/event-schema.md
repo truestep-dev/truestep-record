@@ -5,13 +5,16 @@ table). The F# types in `src/Wintrail.Schema` are the reference definition; `sch
 (JSON Schema draft 2020-12) describes the same shapes and is kept in sync by tests (enum and payload-case sets are
 compared by reflection; every sample and every payload case is validated and round-tripped byte for byte).
 
-Current version: **`schemaVersion` = "0.1"**.
+Current version: **`schemaVersion` = "0.2"** (draft, under discussion with downstream consumers; see
+[Open questions](#open-questions)). Changes from 0.1 are listed under [Versioning](#versioning).
 
 ## JSON conventions
 
 * Field names are camelCase. Fields whose value is absent (`None`) are **omitted**, never `null`.
 * Unions are objects with an internal tag **`"kind": "<CaseName>"`** and named fields: `{"kind":"Masked","valueType":"number","len":5}`.
-* Cases without fields are written as the bare case name: `"NotRead"`, `"Uia"`, `"Office"`.
+* Cases without fields are written as the bare case name: `"NotRead"`, `"Uia"`, `"Office"`. Exceptions with explicit
+  JSON names: `actor` (`"user"`, `"app"`, `"system"`) and `causeConfidence` (`"sameElement"`, `"sameProcess"`,
+  `"timeWindowOnly"`).
 * Single-case unions are unwrapped: a `DurableRef` is the string `"rec-…:e12"`.
 * Times are ISO 8601 local times with offset (`2026-12-01T09:00:04.21+09:00`); fractional seconds have no trailing zeros.
 * Text is written as-is (no `\uXXXX` escaping of non-ASCII).
@@ -28,10 +31,12 @@ Current version: **`schemaVersion` = "0.1"**.
 | `session` | string | recording id, `rec-YYYYMMDD-HHMMSS-xxxx` |
 | `source` | `Source[]` | contributing sources, richest first |
 | `app` | `{pid, exe, title?, tech?}` | `exe` is a file name, never a path; `tech` is `AppTech` |
-| `subject` | `{kind, ref?, name?, controlType?, automationId?, className?, path?, url?}` | what the event is about |
+| `subject` | `{kind, ref?, topLevelRef?, name?, controlType?, automationId?, className?, path?, url?}` | what the event is about |
 | `verb` | string | snake_case action (open set, see below) |
+| `actor` | `"user"` \| `"app"` \| `"system"` | who acted, derived by wintrail (absent = unknown); see *Causality and actor* |
 | `before`, `after` | `ValueRepr` | for changes |
-| `causedBy` | integer | `seq` of the input event that most likely caused this one |
+| `causedBy` | integer | `seq` of the **input-family** event that most likely caused this one |
+| `causeConfidence` | `"sameElement"` \| `"sameProcess"` \| `"timeWindowOnly"` | how `causedBy` was attributed; only present with `causedBy` |
 | `count` | integer ≥ 2 | raw events coalesced into this one (absent = 1) |
 | `partial` | `true` | some content could not be read (absent = complete) |
 | `partialReason` | string | e.g. `uia_timeout`, `com_0x80010001` |
@@ -43,8 +48,20 @@ Enumerations (fieldless unions):
 * `AppTech`: `Win32` `Wpf` `WinForms` `Vb6` `Delphi` `Java` `Chromium` `Office` `Uwp` `Unknown`
 * `SubjectKind`: `Window` `Dialog` `Element` `Clipboard` `File` `Workbook` `Sheet` `Range` `Session` `Process` `Ime` `Recording` `Source`
 
-`subject.ref` is a short, recording-local reference: `w…` window, `e…` element, `d…` dialog. `subject.path` uses `~`
-for the user profile directory. `subject.url` never contains a query string or fragment.
+`subject.ref` is a short, recording-local reference: `w…` window, `e…` element, `d…` dialog. `subject.url` never
+contains a query string or fragment.
+
+`subject.topLevelRef` is the ref of the top-level window (`w…`) or dialog (`d…`) the subject lives in. For a dialog it
+is the same ref as the subject of that dialog's `dialog_open` / `dialog_close`, so a click inside a dialog can be tied
+to the dialog without `elements.json`: click "Save" (#15, `topLevelRef` `w7`) → `dialog_open` (#16, `subject.ref`
+`d1`, `causedBy` 15) → click "Yes" (#17, `topLevelRef` `d1`) → `dialog_close` (#18, `subject.ref` `d1`, `causedBy` 17).
+It is absent when the source does not know the top level (and on windows and dialogs themselves).
+
+`subject.path` depends on the subject kind:
+
+* **Element** subjects: an element path, see [Element paths](#element-paths).
+* **File** / **Workbook** subjects: the file path, with `~` for the user profile directory
+  (`~\Documents\invoices\invoice-2026-12.xlsx`).
 
 ### `ValueRepr`
 
@@ -52,37 +69,98 @@ for the user profile directory. `subject.url` never contains a query string or f
 |---|---|
 | `"NotRead"` | the value was not read (the default) |
 | `"Empty"` | empty field / cell |
-| `{"kind":"Masked","valueType":"string","len":12,"hash":"hmac:…"}` | read but hidden; `hash` (optional) is a keyed HMAC, equal values give equal hashes within one installation |
-| `{"kind":"Text","text":"…"}` | text, only for applications the user allowlisted for values, or non-sensitive UI labels |
+| `{"kind":"Masked","valueType":"string","len":12}` | read but hidden: type and length only ("masked"; password fields, or hashing off) |
+| `{"kind":"Masked","valueType":"string","len":12,"hash":"hmac:…"}` | "hashed": Masked with a keyed hash |
+| `{"kind":"Text","text":"…"}` | text, only for applications the user allowlisted for values, or non-sensitive UI text (labels, item status) |
+
+* `len` is the **primary privacy-preserving check** ("12 characters were entered", "the field became empty").
+* `hash` is a per-installation HMAC (key in `key.bin`): equal values give equal hashes **only within the same
+  installation**; hashes from different PCs (or from before a `purge`) never match. Password fields are never hashed.
+* Excel `values` (multi-cell changes) is a `ValueRepr` list with the same rules.
 
 ### Verbs and payloads
 
-`payload.kind` names the verb family. Verbs are an open set; the ones written today:
+Verbs are snake_case and an **open set**: readers must tolerate verbs they do not know (treat them as opaque). The
+verbs written or reserved today, by family:
 
-| Payload `kind` | Fields | Verbs |
+| Family | Verbs | Payload `kind` and fields |
 |---|---|---|
-| `Window` | `hwnd?`, `ownerRef?`, `modal?` | `window_show` `window_hide` `window_destroy` `foreground` `title_change` `window_flash` |
-| `Dialog` | `buttons[]`, `texts[]`, `modal?`, `ownerExe?` | `dialog_open` `dialog_close` |
-| `Element` | `property?`, `frameworkId?` | `focus` `value_change` `name_change` `state_change` `selection_change` `structure_change` |
-| `Input` | `input` (`Click` `DoubleClick` `RightClick` `Key` `Shortcut` `Paste` `Copy` `Cut`), `keys?` (shortcuts only) | `input` |
-| `Clipboard` | `formats[]`, `textLen?`, `textHash?`, `ownerExe?` | `clipboard_update` |
-| `File` | `oldPath?`, `size?` | `file_created` `file_changed` `file_deleted` `file_renamed` |
-| `Excel` | `book?` `sheet?` `address?` `cells?` `areas?` `values?` `hasFormula?` `saveAsUI?` `success?` | `sheet_change` `sheet_activate` `workbook_open` `new_workbook` `workbook_activate` `workbook_before_save` `workbook_after_save` `workbook_before_close` … (Excel AppEvents in snake_case) |
-| `Session` | `change` (`Lock` `Unlock` `RemoteConnect` `RemoteDisconnect` `ConsoleConnect` `ConsoleDisconnect` `Logoff` `Suspend` `Resume`), `sessionId?` | `session_change` |
-| `Ime` | `keyboardLayout`, `imeOpen`, `conversionMode?` | `ime_show` `ime_hide` `ime_change` |
-| `Responsiveness` | `state` (`Responsive` `Slow` `NotResponding`), `pingMs` | `app_responsiveness` |
-| `Process` | `exitCode?` | `process_start` `process_exit` |
-| `Mark` | `label` | `mark` |
-| `Recording` | `state` (`Started` `Paused` `Resumed` `Stopped`), `reason?` | `recording_state` |
-| `SourceHealth` | `source`, `state` (`Healthy` `Degraded` `Stopped` `Unavailable`), `dropped`, `errors`, `detail?` | `source_health` |
+| **Input facts** (the user did something) | `click` `double_click` `right_click` `key` `shortcut` `paste` `copy` `cut` | `Input`: `keys?` — only for shortcuts (`"Ctrl+S"`), never typed text. The verb carries the kind. |
+| **Element** (UI Automation / WinEvent) | `focus` `value_change` `name_change` `toggle_change` `selection_change` `expand_change` `invoke` `itemstatus_change` `enabled_change` `structure_change` `text_change` | `Element`: `property?`, `frameworkId?` |
+| **Window** | `window_show` `window_hide` `window_destroy` `foreground` `title_change` `window_flash` | `Window`: `hwnd?`, `ownerRef?`, `modal?` |
+| **Dialog** | `dialog_open` `dialog_close` | `Dialog`: `title?`, `className?`, `buttons[]`, `text[]`, `owner?` (`{pid, exe, title?}`), `modal?` |
+| **Session** | `session_lock` `session_unlock` `remote_connect` `remote_disconnect` `console_connect` `console_disconnect` `logoff` `power_suspend` `power_resume` | `Session`: `sessionId?` |
+| **Clipboard** | `clipboard_update` | `Clipboard`: `formats[]`, `textLen?`, `textHash?`, `ownerExe?` |
+| **File** (allowlisted folders only) | `file_created` `file_changed` `file_deleted` `file_renamed` | `File`: `oldPath?`, `size?` |
+| **Excel** (COM AppEvents, snake_case) | `sheet_change` `sheet_activate` `workbook_open` `new_workbook` `workbook_activate` `workbook_before_save` `workbook_after_save` `workbook_before_close` … | `Excel`: `book?` `sheet?` `address?` `cells?` `areas?` `values?` `hasFormula?` `saveAsUI?` `success?` |
+| **IME** | `ime_show` `ime_hide` `ime_change` | `Ime`: `keyboardLayout`, `imeOpen`, `conversionMode?` |
+| **Process** | `app_responsiveness` | `Responsiveness`: `state` (`Responsive` `Slow` `NotResponding`), `pingMs` |
+| | `process_start` `process_exit` | `Process`: `exitCode?` |
+| **Recorder** | `mark` | `Mark`: `label` |
+| | `recording_state` | `Recording`: `state` (`Started` `Paused` `Resumed` `Stopped`), `reason?` |
+| | `source_health` | `SourceHealth`: `source`, `state` (`Healthy` `Degraded` `Stopped` `Unavailable`), `dropped`, `errors`, `detail?` |
 
-### Example
+Notes:
 
-An Excel cell change, value masked:
+* **`click` vs `invoke`.** `click` is the input *fact* (a mouse button went down on that element). `invoke` is the UIA
+  Invoke pattern event: the control *acted* (a button's command ran). A click on a disabled button gives `click`
+  without `invoke`; a keyboard-activated button gives `invoke` caused by a `key`. An `invoke` with `causedBy` = a
+  click's `seq` and `causeConfidence` = `sameElement` is the same press.
+* **`itemstatus_change`** reports the UIA ItemStatus property, which WPF uses for validation errors
+  (`after` = the message as `Text`, `Empty` when cleared).
+* **Dialog text.** `title`, `buttons` and `text` are UI labels: they are kept as text, but go through the same
+  redaction (e-mail addresses, long digit runs) and length cap as every other label (see [privacy.md](privacy.md)).
+  The dialog's cause is the event-level `causedBy` (the click / key that opened it), not a payload field. `owner` is
+  the application that owns the dialog; when absent, readers fall back to the event's `app`.
+* `Wintrail.Schema.Verbs.input` and `Verbs.session` hold the input-family and session verb sets.
+
+### Element paths
+
+`subject.path` of an **Element** subject locates the element inside its top-level window, FlaUI-XPath style:
+
+```text
+/Pane[@AutomationId='orderForm']/Group[@Name='Notes']/Edit[@Name='Customer''s note']
+/Pane[2]/Button[@Name='Delete']
+```
+
+* The path is relative to the **top-level window** (or top-level dialog), which is **not** a step. An empty path is
+  the window itself.
+* Each step is the UIA ControlType name with at most one predicate, by preference: `[@AutomationId='…']`, else
+  `[@Name='…']`, else the **1-based** index among siblings of the same ControlType (`[2]` = the second), else none.
+  Empty AutomationId / Name count as absent.
+* Inside a value, `'` is doubled (`''`).
+* The string is the rendering of the element descriptor's `PathStep` list ([Element table](#element-table-durable-element-references)):
+  `ElementPath.render : PathStep list -> string` and `ElementPath.tryParse : string -> PathStep list option`
+  (`render (tryParse s) = s` for every well-formed `s`; a parsed step carries only the one predicate the string had).
+  `ElementPath.renderStep` and `ElementPath.escape` are available for single steps.
+
+### Causality and actor
+
+* **`causedBy`** always points at an **input-family** event (`click` `double_click` `right_click` `key` `shortcut`
+  `paste` `copy` `cut`), never at an effect. All effects of one input point at that input — a **star**, not a chain:
+  click #41 → `invoke` #42 (`causedBy` 41), validation error #43 (`causedBy` 41); click #46 → `invoke` #47, dialog #48
+  (both `causedBy` 46).
+* It is a **heuristic**: the latest input within 2 s, in the same process or where either process is unknown (see
+  [architecture.md](architecture.md)). Unrelated events that happen to fall in the window are attributed too.
+* **`causeConfidence`**, strongest first: `sameElement` (the effect is about the element the input was on, e.g. the
+  `invoke` of the clicked button), `sameProcess` (same process), `timeWindowOnly` (only the time matched; the process
+  of the input or of the effect is unknown).
+* **`actor`** is derived by `Wintrail.Schema.Actor.derive` (one pure function, used by the collector), in this order:
+  1. input-family events, and `mark` (a bookmark the user placed) → `user`;
+  2. effects with `causeConfidence` `sameElement` / `sameProcess` → `user`;
+  3. session verbs, `recording_state`, `source_health`, and Session / Recording / Source / File subjects → `system`;
+  4. any other event of an application process → `app`;
+  5. otherwise absent (unknown).
+
+  A value change without a recorded input (input capture off, or the input was outside the window) is therefore `app`.
+
+### Examples
+
+An Excel cell change, value hashed (Masked with hash):
 
 ```json
 {
-  "schemaVersion": "0.1",
+  "schemaVersion": "0.2",
   "seq": 5,
   "t": "2026-12-01T09:00:04.21+09:00",
   "session": "rec-20261201-090000-7f3a",
@@ -100,6 +178,7 @@ An Excel cell change, value masked:
     "name": "$B$3"
   },
   "verb": "sheet_change",
+  "actor": "app",
   "after": {
     "kind": "Masked",
     "valueType": "string",
@@ -122,7 +201,7 @@ A dialog caused by a click (`causedBy` = the click's `seq`), reported by WinEven
 
 ```json
 {
-  "schemaVersion": "0.1",
+  "schemaVersion": "0.2",
   "seq": 16,
   "t": "2026-12-01T09:00:15.62+09:00",
   "session": "rec-20261201-090000-7f3a",
@@ -143,18 +222,69 @@ A dialog caused by a click (`causedBy` = the click's `seq`), reported by WinEven
     "className": "#32770"
   },
   "verb": "dialog_open",
+  "actor": "user",
   "causedBy": 15,
+  "causeConfidence": "sameProcess",
   "payload": {
     "kind": "Dialog",
+    "title": "Confirm",
+    "className": "#32770",
     "buttons": [
       "Yes",
       "No"
     ],
-    "texts": [
+    "text": [
       "Save this order?"
     ],
-    "modal": true,
-    "ownerExe": "SampleOrderApp.exe"
+    "owner": {
+      "pid": 3172,
+      "exe": "SampleOrderApp.exe",
+      "title": "Order entry - SampleOrderApp"
+    },
+    "modal": true
+  }
+}
+```
+
+A WPF validation error after a click on Submit, on an element with a path:
+
+```json
+{
+  "schemaVersion": "0.2",
+  "seq": 43,
+  "t": "2026-12-01T09:20:15.1+09:00",
+  "session": "rec-20261201-090000-7f3a",
+  "source": [
+    "Uia"
+  ],
+  "app": {
+    "pid": 3172,
+    "exe": "SampleOrderApp.exe",
+    "title": "Order entry - SampleOrderApp",
+    "tech": "Wpf"
+  },
+  "subject": {
+    "kind": "Element",
+    "ref": "e13",
+    "topLevelRef": "w7",
+    "controlType": "Edit",
+    "automationId": "txtAmount",
+    "className": "TextBox",
+    "path": "/Pane[@AutomationId='orderForm']/Edit[@AutomationId='txtAmount']"
+  },
+  "verb": "itemstatus_change",
+  "actor": "user",
+  "before": "Empty",
+  "after": {
+    "kind": "Text",
+    "text": "Amount must be greater than 0"
+  },
+  "causedBy": 41,
+  "causeConfidence": "sameProcess",
+  "payload": {
+    "kind": "Element",
+    "property": "ItemStatus",
+    "frameworkId": "WPF"
   }
 }
 ```
@@ -168,25 +298,25 @@ again later, or to generate something that acts on it — use the element table,
 
 ```json
 {
-  "schemaVersion": "0.1",
+  "schemaVersion": "0.2",
   "recordingId": "rec-20261201-090000-7f3a",
   "elements": [
     {
-      "ref": "e12",
-      "durableRef": "rec-20261201-090000-7f3a:e12",
+      "ref": "e31",
+      "durableRef": "rec-20261201-090000-7f3a:e31",
       "descriptor": {
-        "automationId": "txtCustomer",
-        "controlType": "Edit",
-        "className": "TextBox",
-        "frameworkId": "WPF",
+        "name": "Delete",
+        "controlType": "Button",
+        "className": "WindowsForms10.BUTTON.app.0.1a2b3c_r6_ad1",
+        "frameworkId": "WinForm",
         "path": [
-          { "controlType": "Window", "name": "Order entry - SampleOrderApp" },
-          { "controlType": "Edit", "automationId": "txtCustomer" }
+          { "controlType": "Pane", "className": "WindowsForms10.Window.8.app.0.1a2b3c_r6_ad1", "index": 2 },
+          { "controlType": "Button", "name": "Delete" }
         ],
-        "topLevel": { "exe": "SampleOrderApp.exe", "className": "HwndWrapper[SampleOrderApp]", "title": "Order entry - SampleOrderApp" }
+        "topLevel": { "exe": "StockLookup.exe", "className": "WindowsForms10.Window.8.app.0.1a2b3c_r6_ad1", "title": "Stock lookup" }
       },
-      "firstSeq": 11,
-      "lastSeq": 13
+      "firstSeq": 46,
+      "lastSeq": 47
     }
   ]
 }
@@ -195,9 +325,13 @@ again later, or to generate something that acts on it — use the element table,
 * **`durableRef`** = `"<recordingId>:<ref>"` is the provenance: which observation this element came from. It is globally
   unique (recording ids contain no `:`; split at the last `:`).
 * **`descriptor`** is how to find the element again. Match in this order of strength: `automationId` (+ `controlType`),
-  then `name` + `controlType`, then `className`, then `path` (control view, from the top-level window down; `index`
-  appears only when needed to disambiguate same-type siblings). Every field except `topLevel.exe` may be missing —
+  then `name` + `controlType`, then `className`, then `path`. Every field except `topLevel.exe` may be missing —
   legacy applications often have neither an automation id nor a name.
+* **`path`** is the list of steps **below** the top-level window (control view; the window itself is `topLevel`, not a
+  step). `index` is **1-based** among siblings of the same `controlType`, the same base as `[n]` in the string form,
+  and appears only when needed to disambiguate. `ElementPath.render descriptor.path` gives the event's
+  `subject.path` (above: `/Pane[2]/Button[@Name='Delete']`); `className` of a step is kept in the table but is not
+  part of the string form.
 * `topLevel` identifies the application window (`exe` file name, window class, title at first sight).
 * Within one recording, the collector keeps a ref stable per element (UIA runtime id first, then
   `(controlType, automationId, name, parent, sibling index)`).
@@ -207,9 +341,10 @@ The element table is defined and tested; the collector will start writing it whe
 ## Observation snapshot
 
 `Snapshot.ofEvents` folds events into the current state (`$defs/snapshot` in the JSON Schema): `recording` state,
-`foreground` and `focus` (`{app?, subject, seq}`), open `dialogs` (`{ref, title?, className?, buttons, ownerExe?,
-openedSeq, causedBy?}`; removed on `dialog_close` / `window_destroy`), and `processes` with their last
-responsiveness. The fold is pure and deterministic: the same events always give the same snapshot.
+`foreground` and `focus` (`{app?, subject, seq}`), open `dialogs` (`{ref, title?, className?, buttons, text, owner?,
+modal?, openedSeq, causedBy?}`; removed on `dialog_close` / `window_destroy`; `owner` falls back to the event's app),
+`values` (`{ref, value, seq}`: the last value change per element, `value` a `ValueRepr`) and `processes` with their
+last responsiveness. The fold is pure and deterministic: the same events always give the same snapshot.
 
 ## Versioning
 
@@ -219,14 +354,31 @@ responsiveness. The fold is pure and deterministic: the same events always give 
 * **MAJOR** changes may rename, remove or re-type anything.
 * `SchemaVersion.isReadable v` is true when `v` has the same major as the reader. Readers skip (and report) lines of
   another major version; the MCP server does this.
-* The JSON Schema's `$id` carries the version (`urn:wintrail:schema:event:0.1`) and describes exactly that version
+* The JSON Schema's `$id` carries the version (`urn:wintrail:schema:event:0.2`) and describes exactly that version
   (`additionalProperties: false`), so it is suitable for validating what *this* version writes.
+
+### Changes in 0.2 (breaking, allowed before 1.0)
+
+* Input facts: the `input` verb with `payload.input` (`InputKind`) is replaced by one verb per kind (`click`,
+  `double_click`, `right_click`, `key`, `shortcut`, `paste`, `copy`, `cut`); `Input` payload keeps only `keys`.
+* Session: `session_change` with `payload.change` (`SessionChange`) is replaced by one verb per change
+  (`session_lock` … `power_resume`); `Session` payload keeps only `sessionId`.
+* Element verbs: `state_change` is replaced by the specific `toggle_change`, `expand_change`, `enabled_change`; new
+  `invoke`, `itemstatus_change`, `text_change`.
+* Dialog payload: `{title?, className?, buttons, text, owner?, modal?}` (was `buttons, texts, modal?, ownerExe?`).
+* New subject field `topLevelRef` (the `w…` / `d…` the subject lives in).
+* New event fields `actor` and `causeConfidence`; `causedBy` now always points at an input-family event (star shape:
+  an effect of an `invoke` points at the click that caused the invoke).
+* `subject.path` of Element subjects is an element path; the element table's `PathStep.index` is now 1-based and
+  `path` no longer includes the top-level window.
+* Snapshot: open dialogs carry `text`, `owner` (was `ownerExe`) and `modal`; new `values`.
+* Unchanged: `ValueRepr` and every other shape.
 
 ### Stability promises
 
 * **Before 1.0 (now):** the 0.x line is pre-alpha. A 0.MINOR bump *may* still change shapes; every such change is
-  listed in the release notes and the JSON Schema is updated in the same commit. Field names, the JSON conventions
-  above, `durableRef` syntax and the descriptor matching order are intended to stay.
+  listed in the release notes and the JSON Schema is updated in the same commit. The JSON conventions above,
+  `durableRef` syntax and the descriptor matching order are intended to stay.
 * **From 1.0:** within a major version, a reader built for `1.n` reads every `1.m` file. Readers must ignore fields they
   do not know and treat unknown verbs as opaque; unknown payload `kind`s and enum values must be tolerated by readers
   that do not deserialize them into closed types.
@@ -243,8 +395,8 @@ open Wintrail.Schema
 let events = System.IO.File.ReadLines path |> Json.parseJsonl          // Event list
 let table  = Json.deserialize<ElementTable> (System.IO.File.ReadAllText elementsPath)
 for e in events do
-    match e.payload, e.subject.ref |> Option.bind (fun r -> ElementTable.tryFind r table) with
-    | Some (Payload.Input (InputKind.Click, _)), Some el -> printfn "click %s" (DurableRef.value el.durableRef)
+    match e.verb, e.subject.ref |> Option.bind (fun r -> ElementTable.tryFind r table) with
+    | "click", Some el -> printfn "click %s at %s" (DurableRef.value el.durableRef) (ElementPath.render (defaultArg el.descriptor.path []))
     | _ -> ()
 ```
 
@@ -253,4 +405,29 @@ for e in events do
   cases, which is intended.
 * Check `SchemaVersion.isReadable e.schemaVersion` (or the recording's first line) before relying on a file.
 * The assembly is pure F# on `net10.0` with one dependency (FSharp.SystemTextJson); it does not reference any Windows
-  or collector code.
+  or collector code. Non-F# callers: `ActorModule.Derive(verb, subjectKind, hasApp, causeConfidence)` takes and
+  returns JSON names.
+
+## Open questions
+
+0.2 is a draft. Points that were interpreted, or deliberately left out, for discussion with downstream consumers:
+
+1. **`effectKind`** (`error` | `success` | `neutral`, or a verb convention) to mark validation / error effects such as
+   `itemstatus_change` from a WPF validation error as negative signals. Not implemented; target 0.3.
+2. **Fusion rule for consumers:** an `invoke` with `causedBy` = a click's `seq` and `causeConfidence` = `sameElement`
+   is the same press, not a second action (documented above; consumers should not count it twice).
+3. **Element paths vs. the element table:** `subject.path` is defined as the rendering of the descriptor's
+   `PathStep` list. To make both agree, `PathStep.index` was switched from 0-based to 1-based, and the descriptor
+   `path` no longer starts with the top-level window step. `className` of a step has no place in the string form, and
+   a step keeps only one predicate in the string (AutomationId > Name > index), so `tryParse (render steps)` can be
+   less specific than `steps`.
+4. **`actor` edge cases:** `mark` is `user` (the user placed it) although its subject is the recording; a value change
+   without a recorded input is `app` (we cannot tell typing from programmatic changes without the input); an effect
+   with only `timeWindowOnly` confidence is not attributed to the user (it is `app` with an application process, else
+   `system` / unknown). Whether `recording_state` changes the user triggered (`wintrail pause`) should be `user` is open.
+5. **Causality window:** app-less events (e.g. `clipboard_update`, `recording_state`) within 2 s of an input get
+   `causedBy` with `timeWindowOnly`; the collector does not exclude system verbs from attribution yet.
+6. **Explicit "not read" vs. absent:** `before`/`after` = `"NotRead"` says "a value exists but was not read"; absent
+   `before`/`after` says "this event carries no value". Consumers should treat both as "no value information".
+7. **Snapshot `values`:** the snapshot had no value fields in 0.1; `values` (last `ValueRepr` per element, from
+   `value_change`) was added so that the snapshot speaks the same value vocabulary as events.

@@ -29,14 +29,18 @@ possible, and that you stay in control of it.
 
 A value that was read is recorded as `{"kind":"Masked","valueType":"string","len":12,"hash":"hmac:…"}`:
 
-* `hash` is HMAC-SHA256 with a **per-installation random key** (`key.bin`, 32 bytes), truncated to 64 bits. It lets a
-  reader see that "the text copied in Excel equals the text pasted into the order form" without knowing the text.
+* `len` (and `valueType`) is the primary privacy-preserving check: "something of 12 characters was entered".
+* `hash` ("hashed" values) is HMAC-SHA256 with a **per-installation random key** (`key.bin`, 32 bytes), truncated to
+  64 bits. It lets a reader see that "the text copied in Excel equals the text pasted into the order form" without
+  knowing the text — but only **within the same installation**: another PC (or the same PC after `purge`) has another
+  key, so its hashes never match.
 * Without the key, hashes cannot be brute-forced the way plain SHA-256 of short values could. Whoever holds both a
   recording *and* `key.bin` can test guesses — keep both on your machine.
 * `wintrail purge` (everything) deletes `key.bin` too: hashes in old exports can no longer be linked to new
   recordings.
 
-Text that *is* kept (UI labels, window titles, dialog texts, file names, and values of value-allowlisted applications)
+Text that *is* kept (UI labels, window titles, dialog titles / buttons / texts, item status such as validation messages,
+file names, and values of value-allowlisted applications)
 goes through the same filter: e-mail addresses become `[email]`, runs of 7 or more digits (phone, account and card
 numbers) become `[number]`, and every string is capped at 200 characters.
 

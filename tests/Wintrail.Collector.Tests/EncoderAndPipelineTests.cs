@@ -19,35 +19,69 @@ public class EncoderAndPipelineTests
         var enc = new EventEncoder("rec-20261201-090000-abcd");
         var events = new[]
         {
-            F(new RawEvent(SourceNames.Input, T0, "input", new RawSubject("Element") { Ref = "e6", ControlType = "Button", Name = "Save" })
-              { App = App, Payload = new JsonObject { ["kind"] = "Input", ["input"] = "Click" } }),
+            F(new RawEvent(SourceNames.Input, T0, "click", new RawSubject("Element") { Ref = "e6", TopLevelRef = "w7", ControlType = "Button", Name = "Save", Path = "/Button[@AutomationId='btnSave']" })
+              { App = App, Payload = new JsonObject { ["kind"] = "Input" } }),
+            F(new RawEvent(SourceNames.Uia, T0.AddMilliseconds(20), "invoke", new RawSubject("Element") { Ref = "e6", ControlType = "Button", Name = "Save" })
+              { App = App, Payload = new JsonObject { ["kind"] = "Element", ["frameworkId"] = "WPF" } }),
             F(new RawEvent(SourceNames.Uia, T0.AddMilliseconds(140), "dialog_open", new RawSubject("Dialog") { Ref = "d1", Name = "Confirm", ClassName = "#32770" })
-              { App = App, Payload = new JsonObject { ["kind"] = "Dialog", ["buttons"] = new JsonArray("Yes", "No"), ["texts"] = new JsonArray("Save?") } }),
+              { App = App, Payload = new JsonObject { ["kind"] = "Dialog", ["title"] = "Confirm", ["buttons"] = new JsonArray("Yes", "No"), ["text"] = new JsonArray("Save?"),
+                  ["owner"] = new JsonObject { ["pid"] = 3172, ["exe"] = "SampleOrderApp.exe" }, ["modal"] = true } }),
             F(new RawEvent(SourceNames.Uia, T0.AddMilliseconds(900), "value_change", new RawSubject("Element") { Ref = "e12" })
               { App = App, Before = RawValue.EmptyValue, After = new RawValue.Masked("string", 4, "hmac:0011223344556677"), PartialReason = "uia_timeout" }, count: 3),
-            F(new RawEvent(SourceNames.Session, T0.AddSeconds(60), "session_change", new RawSubject("Session"))
-              { Payload = new JsonObject { ["kind"] = "Session", ["change"] = "Lock" } }),
+            F(new RawEvent(SourceNames.Session, T0.AddSeconds(60), "session_lock", new RawSubject("Session"))
+              { Payload = new JsonObject { ["kind"] = "Session", ["sessionId"] = 1 } }),
+            F(new RawEvent(SourceNames.FileSystem, T0.AddSeconds(60.5), "file_changed", new RawSubject("File") { Path = @"~\a.txt" })),
         };
         var lines = events.Select(enc.Encode).ToList();
         foreach (var o in lines)
             Assert.True(Repo.SchemaErrors(o) is { Count: 0 }, o.ToJsonString() + "\n" + string.Join("\n", Repo.SchemaErrors(o)));
 
         var parsed = Wintrail.Schema.Json.parseJsonl(lines.Select(l => l.ToJsonString()));
-        Assert.Equal([1L, 2L, 3L, 4L], parsed.Select(e => e.seq));
-        Assert.Equal(1L, parsed[1].causedBy!.Value);   // dialog within 2 s of the click, same process
-        Assert.Equal(1L, parsed[2].causedBy!.Value);
-        Assert.Null(parsed[3].causedBy);              // a minute later: not caused by the click
-        Assert.Equal(3, parsed[2].count!.Value);
-        Assert.True(parsed[2].partial!.Value);
+        Assert.Equal([1L, 2L, 3L, 4L, 5L, 6L], parsed.Select(e => e.seq));
+        Assert.Null(parsed[0].causedBy);               // an input has no cause
+        Assert.Equal(1L, parsed[1].causedBy!.Value);   // invoke on the clicked button
+        Assert.Equal(1L, parsed[2].causedBy!.Value);   // star shape: the dialog points at the click, not at the invoke
+        Assert.Equal(1L, parsed[3].causedBy!.Value);
+        Assert.Null(parsed[4].causedBy);               // a minute later: not caused by the click
+        Assert.Equal(3, parsed[3].count!.Value);
+        Assert.True(parsed[3].partial!.Value);
+
+        string? Conf(int i) => (string?)lines[i]["causeConfidence"];
+        Assert.Null(Conf(0));
+        Assert.Equal("sameElement", Conf(1));
+        Assert.Equal("sameProcess", Conf(2));
+        Assert.Equal("sameProcess", Conf(3));
+        Assert.Null(Conf(4));
+        Assert.Equal(["user", "user", "user", "user", "system", "system"], lines.Select(l => (string?)l["actor"]));
+        Assert.Equal("w7", (string?)lines[0]["subject"]!["topLevelRef"]);
+        foreach (var e in parsed)
+            Assert.Equal(Wintrail.Schema.ActorModule.ofEvent(e), e.actor); // encoder and the F# derivation agree
     }
 
     [Fact]
     public void CausalityRequiresTheSameProcess()
     {
         var enc = new EventEncoder("rec-x");
-        enc.Encode(F(new RawEvent(SourceNames.Input, T0, "input", new RawSubject("Element")) { App = App }));
+        enc.Encode(F(new RawEvent(SourceNames.Input, T0, "click", new RawSubject("Element")) { App = App }));
         var other = enc.Encode(F(new RawEvent(SourceNames.WinEvent, T0.AddMilliseconds(100), "window_show", new RawSubject("Window")) { App = new RawApp(999, "other.exe") }));
         Assert.Null(other["causedBy"]);
+        Assert.Null(other["causeConfidence"]);
+        Assert.Equal("app", (string?)other["actor"]);   // an application's own doing
+
+        var system = enc.Encode(F(new RawEvent(SourceNames.Recorder, T0.AddSeconds(5), "recording_state", new RawSubject("Recording"))));
+        Assert.Null(system["causedBy"]);
+        Assert.Equal("system", (string?)system["actor"]);
+    }
+
+    [Fact]
+    public void UnknownProcessGivesTimeWindowOnlyConfidence()
+    {
+        var enc = new EventEncoder("rec-x");
+        enc.Encode(F(new RawEvent(SourceNames.Input, T0, "shortcut", new RawSubject("Element")) { App = App }));
+        var clip = enc.Encode(F(new RawEvent(SourceNames.Clipboard, T0.AddMilliseconds(30), "clipboard_update", new RawSubject("Clipboard"))));
+        Assert.Equal(1L, (long)clip["causedBy"]!);
+        Assert.Equal("timeWindowOnly", (string?)clip["causeConfidence"]);
+        Assert.Null(clip["actor"]);                        // no app, no same-process cause: unknown
     }
 
     private sealed class ScriptedSource(IEnumerable<RawEvent> events) : ISource

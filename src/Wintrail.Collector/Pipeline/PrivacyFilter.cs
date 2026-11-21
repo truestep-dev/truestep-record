@@ -133,10 +133,17 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     {
         if (payload == null) return null;
         var copy = (JsonObject)payload.DeepClone();
-        foreach (var key in new[] { "texts", "buttons" })
+        // dialog labels (title, buttons, text) follow the same rules as other UI labels
+        foreach (var key in new[] { "text", "buttons" })
             if (copy[key] is JsonArray arr)
                 for (int i = 0; i < arr.Count; i++)
                     if (arr[i] is JsonValue jv && jv.TryGetValue<string>(out var t)) arr[i] = Text(t);
+        if (copy["title"] is JsonValue tv && tv.TryGetValue<string>(out var title)) copy["title"] = Text(title);
+        if (copy["owner"] is JsonObject owner)
+        {
+            if (owner["exe"] is JsonValue ev && ev.TryGetValue<string>(out var exe)) owner["exe"] = Path.GetFileName(exe.Replace('\\', '/'));
+            if (owner["title"] is JsonValue otv && otv.TryGetValue<string>(out var ot)) owner["title"] = Text(ot);
+        }
         foreach (var key in new[] { "oldPath" })
             if (copy[key] is JsonValue jv && jv.TryGetValue<string>(out var p)) copy[key] = PathOf(p);
         return copy;

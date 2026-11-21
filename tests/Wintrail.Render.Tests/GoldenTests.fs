@@ -73,4 +73,4 @@ let ``budgeted output stays within the budget`` () =
 [<Fact>]
 let ``C# entry point renders JSONL`` () =
     let lines = File.ReadAllLines(Path.Combine(repoRoot, "samples", "events-sample.jsonl"))
-    Assert.StartsWith("events  (#1..#33", TextFormat.TextFormatter.RenderJsonl(lines, 0))
+    Assert.StartsWith("events  (#1..#53", TextFormat.TextFormatter.RenderJsonl(lines, 0))

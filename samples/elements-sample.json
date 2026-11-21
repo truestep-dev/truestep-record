@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "0.1",
+  "schemaVersion": "0.2",
   "recordingId": "rec-20261201-090000-7f3a",
   "elements": [
     {
@@ -12,10 +12,6 @@
         "className": "Button",
         "frameworkId": "WPF",
         "path": [
-          {
-            "controlType": "Window",
-            "name": "Order entry - SampleOrderApp"
-          },
           {
             "controlType": "Button",
             "automationId": "btnSave",
@@ -41,10 +37,6 @@
         "frameworkId": "WPF",
         "path": [
           {
-            "controlType": "Window",
-            "name": "Order entry - SampleOrderApp"
-          },
-          {
             "controlType": "Edit",
             "automationId": "txtCustomer"
           }
@@ -68,8 +60,8 @@
         "frameworkId": "WPF",
         "path": [
           {
-            "controlType": "Window",
-            "name": "Order entry - SampleOrderApp"
+            "controlType": "Pane",
+            "automationId": "orderForm"
           },
           {
             "controlType": "Edit",
@@ -83,7 +75,35 @@
         }
       },
       "firstSeq": 14,
-      "lastSeq": 14
+      "lastSeq": 43
+    },
+    {
+      "ref": "e31",
+      "durableRef": "rec-20261201-090000-7f3a:e31",
+      "descriptor": {
+        "name": "Delete",
+        "controlType": "Button",
+        "className": "WindowsForms10.BUTTON.app.0.1a2b3c_r6_ad1",
+        "frameworkId": "WinForm",
+        "path": [
+          {
+            "controlType": "Pane",
+            "className": "WindowsForms10.Window.8.app.0.1a2b3c_r6_ad1",
+            "index": 2
+          },
+          {
+            "controlType": "Button",
+            "name": "Delete"
+          }
+        ],
+        "topLevel": {
+          "exe": "StockLookup.exe",
+          "className": "WindowsForms10.Window.8.app.0.1a2b3c_r6_ad1",
+          "title": "Stock lookup"
+        }
+      },
+      "firstSeq": 46,
+      "lastSeq": 47
     }
   ]
 }

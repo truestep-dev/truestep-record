@@ -24,10 +24,12 @@ events since #25 "invoice 1 done"  (#26..#33, 8 events, 0 coalesced)  t0=2026-12
 * **One fact per line:** `+<seconds since t0> #<seq> <marker> <subject> <details> <change> (<exe>) [x<count>] [partial] causedBy=#<seq>`.
 * **Short refs:** `w3` window, `e12` element, `d1` dialog — stable within a recording, so the model can follow an
   element across lines without repeating its description.
-* **Element subjects:** `e12 Edit "Customer" #txtCustomer` = ref, control type, quoted name, `#automationId`.
+* **Element subjects:** `e12 Edit "Customer" #txtCustomer` = ref, control type, quoted name, `#automationId`. The
+  element path (`subject.path`) is shown only when the element has neither a name nor an automation id.
 * **Changes:** `before → after`; values appear as `<string len=12 h:5f1c>` (masked: type, length, first 4 hex digits
   of the keyed hash — equal hashes mean equal values), `<empty>`, `<not read>`, or a quoted text when allowed.
-* **Causes:** `causedBy=#15` points at the input event (click, key, paste) that most likely caused the line.
+* **Causes:** `causedBy=#15` points at the input event (click, key, paste) that most likely caused the line (always an
+  input, never another effect). `causeConfidence` and `actor` are not shown.
 * **Coalescing / gaps:** `x5` = five raw events merged; `[partial: uia_timeout]` = content could not be read.
 
 ### Markers
@@ -40,12 +42,14 @@ events since #25 "invoice 1 done"  (#26..#33, 8 events, 0 coalesced)  t0=2026-12
 | `win+` / `win-` / `title~` | `window_show` / `window_hide`, `window_destroy` / `title_change` |
 | `dialog+` / `dialog-` | `dialog_open` / `dialog_close` |
 | `focus` | `focus` |
-| `~` | `value_change`, `name_change`, `state_change` |
-| `click` `dblclick` `rclick` `key` `keys` `paste` `copy` `cut` | `input` (by input kind; `keys` = shortcut, shown as e.g. `Ctrl+S`) |
+| `~` | `value_change`, `name_change`, `toggle_change`, `expand_change`, `enabled_change`, `text_change` |
+| `status~` | `itemstatus_change` (e.g. a WPF validation error) |
+| `invoke` | `invoke` (UIA Invoke pattern: the button actually acted) |
+| `click` `dblclick` `rclick` `key` `keys` `paste` `copy` `cut` | `click` `double_click` `right_click` `key` `shortcut` (shown as e.g. `Ctrl+S`) `paste` `copy` `cut` |
 | `clip` | `clipboard_update` |
 | `file+` `file~` `file-` `file>` | `file_created` `file_changed` `file_deleted` `file_renamed` |
 | `cell~` `sheet` `book+` `book-` `book` `save` `saved` | Excel: `sheet_change` `sheet_activate` `workbook_open`/`new_workbook` `workbook_before_close` `workbook_activate` `workbook_before_save` `workbook_after_save` |
-| `session` | `session_change` (Lock, Unlock, RemoteDisconnect, …) |
+| `session` | `session_lock` `session_unlock` `remote_connect` `remote_disconnect` `console_connect` `console_disconnect` `logoff` `power_suspend` `power_resume` (shown as Lock, Unlock, RemoteConnect, …, Suspend, Resume) |
 | `ime` | `ime_show` `ime_hide` `ime_change` |
 | `ping` | `app_responsiveness` (Slow / NotResponding with ms) |
 | `mark` | `mark` |
@@ -82,7 +86,11 @@ recording: Started
 foreground: w7 "Order entry - SampleOrderApp" (SampleOrderApp.exe)  @#10
 focus: e12 (SampleOrderApp.exe)  @#11
 dialog+ d1 "Confirm" [Yes, No] (SampleOrderApp.exe)  opened #16  causedBy=#15
+value e12 <string len=12 h:5f1c>  @#13
+value e13 <not read>  @#14
 ```
+
+`value` lines are the last value change per element, in the same notation as in the timeline.
 
 ## Digest
 

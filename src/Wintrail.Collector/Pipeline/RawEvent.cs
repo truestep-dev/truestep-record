@@ -28,6 +28,8 @@ public sealed record RawApp(int Pid, string Exe, string? Title = null, string? T
 public sealed record RawSubject(string Kind)
 {
     public string? Ref { get; init; }
+    /// <summary>Ref of the top-level window (w…) or dialog (d…) the subject lives in, when the source knows it.</summary>
+    public string? TopLevelRef { get; init; }
     public string? Name { get; init; }
     public string? ControlType { get; init; }
     public string? AutomationId { get; init; }
@@ -68,6 +70,7 @@ public sealed record RawEvent(string Source, DateTimeOffset Time, string Verb, R
     public string? PartialReason { get; init; }
     /// <summary>Schema payload object (<c>{"kind": "...", ...}</c>) or null.</summary>
     public JsonObject? Payload { get; init; }
-    /// <summary>True for input facts (click / key / paste) that later changes may be attributed to (causedBy).</summary>
-    public bool IsCause => Verb == "input";
+    /// <summary>True for input facts (click, double_click, right_click, key, shortcut, paste, copy, cut; see
+    /// <c>Wintrail.Schema.Verbs.input</c>): the only events later effects are attributed to (causedBy), never merged.</summary>
+    public bool IsCause => Wintrail.Schema.Verbs.isInput(Verb);
 }

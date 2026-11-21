@@ -109,17 +109,20 @@ public class PrivacyFilterTests
         var e = new RawEvent(SourceNames.Uia, T0, "dialog_open", new RawSubject("Dialog"))
         {
             App = new RawApp(1, "app.exe"),
-            Payload = new JsonObject { ["kind"] = "Dialog", ["buttons"] = new JsonArray("OK"), ["texts"] = new JsonArray("Sent to someone@example.com successfully, all done") },
+            Payload = new JsonObject { ["kind"] = "Dialog", ["buttons"] = new JsonArray("OK"), ["text"] = new JsonArray("Sent to someone@example.com successfully, all done"),
+                ["title"] = "Mail to a.b@example.com", ["owner"] = new JsonObject { ["pid"] = 1, ["exe"] = @"C:\Program Files\App\app.exe", ["title"] = "Main" } },
         };
-        var texts = p.Apply(F(e))!.Event.Payload!["texts"]!.AsArray();
-        Assert.Equal("Sent to [email] succ…", (string?)texts[0]);
+        var payload = p.Apply(F(e))!.Event.Payload!;
+        Assert.Equal("Sent to [email] succ…", (string?)payload["text"]!.AsArray()[0]);
+        Assert.Equal("Mail to [email]", (string?)payload["title"]);
+        Assert.Equal("app.exe", (string?)payload["owner"]!["exe"]);
     }
 
     [Fact]
     public void RecorderAndSessionEventsNeedNoApp()
     {
         var p = new PrivacyFilter(new PrivacyOptions());
-        Assert.NotNull(p.Apply(F(new RawEvent(SourceNames.Session, T0, "session_change", new RawSubject("Session")))));
+        Assert.NotNull(p.Apply(F(new RawEvent(SourceNames.Session, T0, "session_lock", new RawSubject("Session")))));
         Assert.NotNull(p.Apply(F(new RawEvent(SourceNames.Recorder, T0, "mark", new RawSubject("Recording")))));
         Assert.Null(p.Apply(F(new RawEvent(SourceNames.Clipboard, T0, "clipboard_update", new RawSubject("Clipboard")))));
     }

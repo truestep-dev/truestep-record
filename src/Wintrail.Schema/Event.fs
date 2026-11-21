@@ -3,13 +3,14 @@
 namespace Wintrail.Schema
 
 open System
+open System.Text.Json.Serialization
 
 /// Version of the recording format. Written into every event (`schemaVersion`).
 /// MAJOR changes may break consumers; MINOR changes only add optional fields, verbs, enum cases or payload cases.
 [<RequireQualifiedAccess>]
 module SchemaVersion =
     [<Literal>]
-    let Current = "0.1"
+    let Current = "0.2"
 
     /// Major part of a "MAJOR.MINOR" version string (None if malformed).
     let major (v: string) =
@@ -79,10 +80,16 @@ type SubjectKind =
     | Source
 
 /// What the event is about. `ref` is a short, recording-local reference (`w12` window, `e12` element, `d3` dialog);
-/// the element table maps it to a durable descriptor. Paths use `~` for the user profile directory.
+/// the element table maps it to a durable descriptor.
+/// `path`: for Element subjects a FlaUI-XPath-style path relative to the top-level window (see `ElementPath`), e.g.
+/// "/Pane[@AutomationId='form']/Edit[@Name='Customer']"; for File / Workbook subjects the file path, with `~` for the
+/// user profile directory.
 type Subject =
     { kind: SubjectKind
       ref: string option
+      /// Recording-local ref of the top-level window (`w…`) or dialog (`d…`) the subject lives in. For a dialog it is the
+      /// same ref as the subject of its dialog_open / dialog_close, so a click inside a dialog can be tied to it.
+      topLevelRef: string option
       name: string option
       controlType: string option
       automationId: string option
@@ -93,38 +100,34 @@ type Subject =
 /// A value as recorded. Values are NOT read by default; when a value is read it is masked unless the user allowlisted it.
 [<RequireQualifiedAccess>]
 type ValueRepr =
-    /// Shown only for allowlisted apps/controls or non-sensitive UI text (labels, window titles).
+    /// Shown only for allowlisted apps/controls or non-sensitive UI text (labels, window titles, item status).
     | Text of text: string
     /// The value exists but is hidden. `hash` is a keyed per-installation HMAC (prefix "hmac:"), usable to match
-    /// "copied here == pasted there" without content. Absent when hashing is disabled.
+    /// "copied here == pasted there" without content, but only within the same installation. Absent when hashing is
+    /// disabled or for password fields. `len` is the primary privacy-preserving check.
     | Masked of valueType: string * len: int * hash: string option
     /// No value (empty cell, empty field).
     | Empty
     /// Value reading is off for this target (the default); only the fact of change is recorded.
     | NotRead
 
+/// How `causedBy` was attributed (strongest first). JSON: "sameElement" | "sameProcess" | "timeWindowOnly".
+/// The attribution is heuristic: the latest input in a 2 s window (see docs/architecture.md).
 [<RequireQualifiedAccess>]
-type InputKind =
-    | Click
-    | DoubleClick
-    | RightClick
-    | Key
-    | Shortcut
-    | Paste
-    | Copy
-    | Cut
+type CauseConfidence =
+    /// The effect is about the element the input was on (e.g. invoke after a click on the same button).
+    | [<JsonName "sameElement">] SameElement
+    /// Same process as the input.
+    | [<JsonName "sameProcess">] SameProcess
+    /// Only the time window matched (the process of the input or of the effect is unknown).
+    | [<JsonName "timeWindowOnly">] TimeWindowOnly
 
+/// Who acted, as derived by wintrail (`Actor.derive`). JSON: "user" | "app" | "system"; absent = unknown.
 [<RequireQualifiedAccess>]
-type SessionChange =
-    | Lock
-    | Unlock
-    | RemoteConnect
-    | RemoteDisconnect
-    | ConsoleConnect
-    | ConsoleDisconnect
-    | Logoff
-    | Suspend
-    | Resume
+type Actor =
+    | [<JsonName "user">] User
+    | [<JsonName "app">] App
+    | [<JsonName "system">] System
 
 [<RequireQualifiedAccess>]
 type Responsiveness =
@@ -146,18 +149,33 @@ type HealthState =
     | Stopped
     | Unavailable
 
+/// The application that owns a dialog (its top-level owner window).
+type DialogOwner =
+    { pid: int
+      exe: string
+      title: string option }
+
 /// Verb-family specific data. `kind` names the family; `verb` (on the event) names the action.
 /// See docs/event-schema.md for which verbs use which payload.
 [<RequireQualifiedAccess>]
 type Payload =
     /// window_show, window_hide, window_destroy, foreground, title_change, window_flash
     | Window of hwnd: string option * ownerRef: string option * modal: bool option
-    /// dialog_open, dialog_close. `buttons`/`texts` are UI labels of the dialog (masked by the same rules as values).
-    | Dialog of buttons: string list * texts: string list * modal: bool option * ownerExe: string option
-    /// focus, value_change, name_change, state_change, selection_change, structure_change
+    /// dialog_open, dialog_close. `title`, `buttons` and `text` are UI labels of the dialog (redacted and capped by the
+    /// same rules as labels). The cause (click / invoke) is the event's `causedBy`.
+    | Dialog of
+        title: string option *
+        className: string option *
+        buttons: string list *
+        text: string list *
+        owner: DialogOwner option *
+        modal: bool option
+    /// focus, value_change, name_change, toggle_change, selection_change, expand_change, invoke, itemstatus_change,
+    /// enabled_change, structure_change, text_change (UI Automation / WinEvent element events)
     | Element of property: string option * frameworkId: string option
-    /// input: the FACT of a click/key/paste, never key contents. `keys` is only set for shortcuts (e.g. "Ctrl+S").
-    | Input of input: InputKind * keys: string option
+    /// click, double_click, right_click, key, shortcut, paste, copy, cut: the FACT of an input, never key contents.
+    /// The verb carries the kind; `keys` is only set for shortcuts (e.g. "Ctrl+S").
+    | Input of keys: string option
     /// clipboard_update: formats, size and keyed hash only.
     | Clipboard of formats: string list * textLen: int option * textHash: string option * ownerExe: string option
     /// file_created, file_changed, file_deleted, file_renamed (only inside allowlisted folders)
@@ -174,8 +192,9 @@ type Payload =
         hasFormula: bool option *
         saveAsUI: bool option *
         success: bool option
-    /// session_change (lock / RDP / sleep)
-    | Session of change: SessionChange * sessionId: int option
+    /// session_lock, session_unlock, remote_connect, remote_disconnect, console_connect, console_disconnect, logoff,
+    /// power_suspend, power_resume
+    | Session of sessionId: int option
     /// ime_show, ime_hide, ime_change
     | Ime of keyboardLayout: string * imeOpen: bool * conversionMode: string option
     /// app_responsiveness (ping of the target's UI thread)
@@ -209,10 +228,15 @@ type Event =
       subject: Subject
       /// snake_case action name, e.g. "dialog_open", "sheet_change". Open set: readers must tolerate unknown verbs.
       verb: string
+      /// Who acted (derived, see `Actor.derive`); absent = unknown.
+      actor: Actor option
       before: ValueRepr option
       after: ValueRepr option
-      /// `seq` of the input event (click / key / paste) that most likely caused this one.
+      /// `seq` of the input-family event (click, key, paste, ...) that most likely caused this one. Always an input,
+      /// never another effect (star shape: every effect of one click points at that click).
       causedBy: int64 option
+      /// How `causedBy` was attributed; present only together with `causedBy`.
+      causeConfidence: CauseConfidence option
       /// Number of raw events coalesced into this one (absent = 1).
       count: int option
       /// True when some content could not be read (e.g. UIA timed out); absent = complete.
@@ -224,6 +248,7 @@ module Subject =
     let empty kind =
         { kind = kind
           ref = None
+          topLevelRef = None
           name = None
           controlType = None
           automationId = None
@@ -242,10 +267,85 @@ module Event =
           app = None
           subject = subject
           verb = verb
+          actor = None
           before = None
           after = None
           causedBy = None
+          causeConfidence = None
           count = None
           partial = None
           partialReason = None
           payload = None }
+
+/// Verb names with a fixed meaning. Verbs are an open set; see docs/event-schema.md for the full table.
+[<RequireQualifiedAccess>]
+module Verbs =
+    /// Input facts: the verb carries the kind. Only these can be the target of `causedBy`.
+    let input =
+        set [ "click"; "double_click"; "right_click"; "key"; "shortcut"; "paste"; "copy"; "cut" ]
+
+    let isInput (verb: string) = input.Contains verb
+
+    /// Session family (payload Session).
+    let session =
+        set
+            [ "session_lock"
+              "session_unlock"
+              "remote_connect"
+              "remote_disconnect"
+              "console_connect"
+              "console_disconnect"
+              "logoff"
+              "power_suspend"
+              "power_resume" ]
+
+[<RequireQualifiedAccess>]
+module Actor =
+    /// Derives who acted, in this order:
+    /// 1. input-family verbs and `mark` (a bookmark the user placed) -> User;
+    /// 2. an effect whose cause is in the same process (causeConfidence sameElement / sameProcess) -> User;
+    /// 3. session verbs, recording_state, source_health, and Session / Recording / Source / File subjects -> System;
+    /// 4. any other event of an application process -> App;
+    /// 5. otherwise unknown (None).
+    let derive (verb: string) (subjectKind: SubjectKind) (hasApp: bool) (cause: CauseConfidence option) : Actor option =
+        match cause with
+        | _ when Verbs.isInput verb || verb = "mark" -> Some Actor.User
+        | Some(CauseConfidence.SameElement | CauseConfidence.SameProcess) -> Some Actor.User
+        | _ when
+            Verbs.session.Contains verb
+            || verb = "recording_state"
+            || verb = "source_health"
+            || (match subjectKind with
+                | SubjectKind.Session
+                | SubjectKind.Recording
+                | SubjectKind.Source
+                | SubjectKind.File -> true
+                | _ -> false)
+            ->
+            Some Actor.System
+        | _ when hasApp -> Some Actor.App
+        | _ -> None
+
+    /// `derive` applied to an event's own fields.
+    let ofEvent (e: Event) = derive e.verb e.subject.kind e.app.IsSome e.causeConfidence
+
+    let private names = dict [ Actor.User, "user"; Actor.App, "app"; Actor.System, "system" ]
+
+    /// For non-F# callers (the collector): JSON names in and out; null = unknown.
+    let Derive(verb: string, subjectKind: string, hasApp: bool, causeConfidence: string) : string =
+        let kind =
+            Reflection.FSharpType.GetUnionCases typeof<SubjectKind>
+            |> Array.tryFind (fun c -> c.Name = subjectKind)
+            |> Option.map (fun c -> Reflection.FSharpValue.MakeUnion(c, [||]) :?> SubjectKind)
+        let cause =
+            match causeConfidence with
+            | "sameElement" -> Some CauseConfidence.SameElement
+            | "sameProcess" -> Some CauseConfidence.SameProcess
+            | "timeWindowOnly" -> Some CauseConfidence.TimeWindowOnly
+            | _ -> None
+        match kind with
+        | Some k ->
+            match derive verb k hasApp cause with
+            | Some a -> names.[a]
+            | None -> null
+        | None -> if Verbs.isInput verb then "user" elif hasApp then "app" else null

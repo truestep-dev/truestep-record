@@ -3,3 +3,5 @@ recording: Started
 foreground: w7 "Order entry - SampleOrderApp" (SampleOrderApp.exe)  @#10
 focus: e12 (SampleOrderApp.exe)  @#11
 dialog+ d1 "Confirm" [Yes, No] (SampleOrderApp.exe)  opened #16  causedBy=#15
+value e12 <string len=12 h:5f1c>  @#13
+value e13 <not read>  @#14

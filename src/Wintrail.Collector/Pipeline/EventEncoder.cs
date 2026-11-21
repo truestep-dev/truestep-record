@@ -3,18 +3,22 @@ using System.Text.Json.Nodes;
 namespace Wintrail.Collector.Pipeline;
 
 /// <summary>
-/// Last stage before the file: assigns <c>seq</c>, links effects to their likely cause (<c>causedBy</c>) and encodes
-/// the event in the schema's JSON shape (schema/wintrail-event.schema.json). Single-threaded.
+/// Last stage before the file: assigns <c>seq</c>, links effects to their likely cause (<c>causedBy</c> +
+/// <c>causeConfidence</c>), derives the <c>actor</c> and encodes the event in the schema's JSON shape
+/// (schema/wintrail-event.schema.json). Single-threaded.
+/// <para>Causality is a heuristic: an effect points at the latest input-family event within <see cref="CausalWindow"/>
+/// in the same process (or where either process is unknown). Inputs never get a cause and effects are never causes,
+/// so every effect of one click points at that click (star shape).</para>
 /// </summary>
 public sealed class EventEncoder(string recordingId, TimeSpan? causalWindow = null)
 {
-    public const string SchemaVersion = "0.1";
+    public const string SchemaVersion = "0.2";
 
     public string RecordingId { get; } = recordingId;
     public TimeSpan CausalWindow { get; } = causalWindow ?? TimeSpan.FromSeconds(2);
     public long LastSeq { get; private set; }
 
-    private (long seq, DateTimeOffset t, int? pid)? _lastCause;
+    private (long seq, DateTimeOffset t, int? pid, string subjectKey)? _lastCause;
 
     /// <summary>Encodes one fused event (after the privacy filter) and returns its JSON object.</summary>
     public JsonObject Encode(FusedEvent f)
@@ -22,10 +26,17 @@ public sealed class EventEncoder(string recordingId, TimeSpan? causalWindow = nu
         var e = f.Event;
         long seq = ++LastSeq;
         long? causedBy = null;
+        string? confidence = null;
         if (e.IsCause)
-            _lastCause = (seq, e.Time, e.App?.Pid);
+            _lastCause = (seq, e.Time, e.App?.Pid, e.Subject.Key);
         else if (_lastCause is { } c && e.Time - c.t <= CausalWindow && e.Time >= c.t && (c.pid == null || e.App == null || c.pid == e.App.Pid))
+        {
             causedBy = c.seq;
+            confidence = c.pid == null || e.App == null ? "timeWindowOnly"
+                : c.subjectKey == e.Subject.Key ? "sameElement"
+                : "sameProcess";
+        }
+        var actor = Wintrail.Schema.ActorModule.Derive(e.Verb, e.Subject.Kind, e.App != null, confidence);
 
         // property order = schema order, so files are stable and diff-friendly
         var o = new JsonObject
@@ -45,9 +56,10 @@ public sealed class EventEncoder(string recordingId, TimeSpan? causalWindow = nu
         }
         o["subject"] = Subject(e.Subject);
         o["verb"] = e.Verb;
+        if (actor != null) o["actor"] = actor;
         if (Value(e.Before) is { } before) o["before"] = before;
         if (Value(e.After) is { } after) o["after"] = after;
-        if (causedBy != null) o["causedBy"] = causedBy;
+        if (causedBy != null) { o["causedBy"] = causedBy; o["causeConfidence"] = confidence; }
         if (f.Count > 1) o["count"] = f.Count;
         if (e.PartialReason != null) { o["partial"] = true; o["partialReason"] = e.PartialReason; }
         if (e.Payload != null) o["payload"] = e.Payload.DeepClone();
@@ -58,7 +70,7 @@ public sealed class EventEncoder(string recordingId, TimeSpan? causalWindow = nu
     {
         var o = new JsonObject { ["kind"] = s.Kind };
         void Add(string k, string? v) { if (v != null) o[k] = v; }
-        Add("ref", s.Ref); Add("name", s.Name); Add("controlType", s.ControlType); Add("automationId", s.AutomationId);
+        Add("ref", s.Ref); Add("topLevelRef", s.TopLevelRef); Add("name", s.Name); Add("controlType", s.ControlType); Add("automationId", s.AutomationId);
         Add("className", s.ClassName); Add("path", s.Path); Add("url", s.Url);
         return o;
     }

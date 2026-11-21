@@ -1,6 +1,7 @@
-digest #1..#33  (33 events over 16m01s)
-dialogs opened: 1
+digest #1..#53  (53 events over 65m01s)
+dialogs opened: 2
   +15.620 #16 dialog+ d1 "Confirm" [Yes, No] "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#15
+  +1236.200 #48 dialog+ d2 "Delete item" [OK, Cancel] "Delete item A-1042?" [modal] (StockLookup.exe)  causedBy=#46
 file changes: 2
   file~ ~\AppData\Local\SampleOrderApp\orders.db
   file~ ~\Documents\invoices\invoice-2026-12.xlsx
@@ -9,6 +10,7 @@ problems / blind spots: 2
   +19.800 #22 ping    w9 "Customer portal - Microsoft Edge" Slow 860ms (msedge.exe)
   +20.500 #23 focus   e20 Document "Customer portal" (msedge.exe) [partial: uia_timeout]
 activity by app:
+  SampleOrderApp.exe: 20 events (~×6 click×3 fg×2 focus×2 paste×1 dialog+×1)
   EXCEL.EXE: 12 events (cell~×3 fg×2 keys×2 book×1 clip×1 save×1)
-  SampleOrderApp.exe: 11 events (~×3 click×2 fg×1 focus×1 paste×1 dialog+×1)
+  StockLookup.exe: 7 events (click×2 fg×1 ~×1 invoke×1 dialog+×1 dialog-×1)
   msedge.exe: 4 events (fg×1 ping×1 focus×1 ime×1)

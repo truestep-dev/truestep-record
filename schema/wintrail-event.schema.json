@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:wintrail:schema:event:0.1",
+  "$id": "urn:wintrail:schema:event:0.2",
   "title": "wintrail event",
   "description": "One line of a wintrail events.jsonl. $defs also describe elements.json (elementTable) and observation snapshots (snapshot).",
   "$ref": "#/$defs/event",
@@ -88,6 +88,10 @@
           "type": "string",
           "description": "Recording-local short reference (w12, e12, d3). See the element table for durable descriptors."
         },
+        "topLevelRef": {
+          "type": "string",
+          "description": "Recording-local ref of the top-level window (w…) or dialog (d…) the subject lives in; for a dialog, the same ref as its dialog_open / dialog_close subject."
+        },
         "name": {
           "type": "string"
         },
@@ -102,7 +106,7 @@
         },
         "path": {
           "type": "string",
-          "description": "File path; the user profile directory is written as '~'."
+          "description": "Element subjects: FlaUI-XPath-style path relative to the top-level window (the window itself is not a step), e.g. /Pane[@AutomationId='form']/Edit[@Name='Customer''s note']/Pane[2]. File / Workbook subjects: file path, the user profile directory written as '~'."
         },
         "url": {
           "type": "string"
@@ -114,7 +118,7 @@
       "additionalProperties": false
     },
     "valueRepr": {
-      "description": "A recorded value. Values are not read by default (NotRead); read values are Masked unless allowlisted.",
+      "description": "A recorded value. Values are not read by default (NotRead); read values are Masked unless allowlisted. 'Hashed' = Masked with hash: a per-installation HMAC, so equal hashes only match within the same installation; len is the primary privacy-preserving check.",
       "oneOf": [
         {
           "const": "Empty"
@@ -164,30 +168,45 @@
         }
       ]
     },
-    "inputKind": {
+    "causeConfidence": {
       "enum": [
-        "Click",
-        "DoubleClick",
-        "RightClick",
-        "Key",
-        "Shortcut",
-        "Paste",
-        "Copy",
-        "Cut"
-      ]
+        "sameElement",
+        "sameProcess",
+        "timeWindowOnly"
+      ],
+      "description": "How causedBy was attributed, strongest first. Heuristic: latest input-family event within 2 s."
     },
-    "sessionChange": {
+    "actor": {
       "enum": [
-        "Lock",
-        "Unlock",
-        "RemoteConnect",
-        "RemoteDisconnect",
-        "ConsoleConnect",
-        "ConsoleDisconnect",
-        "Logoff",
-        "Suspend",
-        "Resume"
-      ]
+        "user",
+        "app",
+        "system"
+      ],
+      "description": "Who acted, derived by wintrail. Absent = unknown."
+    },
+    "hmac": {
+      "type": "string",
+      "pattern": "^hmac:[0-9a-f]{16,64}$"
+    },
+    "dialogOwner": {
+      "type": "object",
+      "properties": {
+        "pid": {
+          "type": "integer"
+        },
+        "exe": {
+          "type": "string",
+          "description": "File name only, never a full path."
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pid",
+        "exe"
+      ],
+      "additionalProperties": false
     },
     "responsiveness": {
       "enum": [
@@ -242,29 +261,36 @@
             "kind": {
               "const": "Dialog"
             },
+            "title": {
+              "type": "string"
+            },
+            "className": {
+              "type": "string"
+            },
             "buttons": {
               "type": "array",
               "items": {
                 "type": "string"
               }
             },
-            "texts": {
+            "text": {
               "type": "array",
               "items": {
                 "type": "string"
-              }
+              },
+              "description": "Static texts of the dialog; redacted and capped like other UI labels."
+            },
+            "owner": {
+              "$ref": "#/$defs/dialogOwner"
             },
             "modal": {
               "type": "boolean"
-            },
-            "ownerExe": {
-              "type": "string"
             }
           },
           "required": [
             "kind",
             "buttons",
-            "texts"
+            "text"
           ],
           "additionalProperties": false
         },
@@ -292,17 +318,13 @@
             "kind": {
               "const": "Input"
             },
-            "input": {
-              "$ref": "#/$defs/inputKind"
-            },
             "keys": {
               "type": "string",
               "description": "Only for shortcuts, e.g. 'Ctrl+S'. Never typed text."
             }
           },
           "required": [
-            "kind",
-            "input"
+            "kind"
           ],
           "additionalProperties": false
         },
@@ -322,8 +344,7 @@
               "type": "integer"
             },
             "textHash": {
-              "type": "string",
-              "pattern": "^hmac:[0-9a-f]{16,64}$"
+              "$ref": "#/$defs/hmac"
             },
             "ownerExe": {
               "type": "string"
@@ -401,16 +422,12 @@
             "kind": {
               "const": "Session"
             },
-            "change": {
-              "$ref": "#/$defs/sessionChange"
-            },
             "sessionId": {
               "type": "integer"
             }
           },
           "required": [
-            "kind",
-            "change"
+            "kind"
           ],
           "additionalProperties": false
         },
@@ -584,6 +601,9 @@
           "pattern": "^[a-z][a-z0-9_]*$",
           "description": "snake_case action. Open set: readers must tolerate unknown verbs."
         },
+        "actor": {
+          "$ref": "#/$defs/actor"
+        },
         "before": {
           "$ref": "#/$defs/valueRepr"
         },
@@ -592,7 +612,11 @@
         },
         "causedBy": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "description": "seq of the input-family event (click, double_click, right_click, key, shortcut, paste, copy, cut) that most likely caused this one; never an effect."
+        },
+        "causeConfidence": {
+          "$ref": "#/$defs/causeConfidence"
         },
         "count": {
           "type": "integer",
@@ -617,6 +641,11 @@
         "subject",
         "verb"
       ],
+      "dependentRequired": {
+        "causeConfidence": [
+          "causedBy"
+        ]
+      },
       "additionalProperties": false
     },
     "durableRef": {
@@ -659,13 +688,15 @@
         },
         "index": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1,
+          "description": "1-based index among siblings of the same controlType (the [n] of the string path)."
         }
       },
       "required": [
         "controlType"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "description": "One step below the top-level window (which is not a step). subject.path is the rendering of a step list."
     },
     "elementDescriptor": {
       "type": "object",
@@ -770,8 +801,17 @@
             "type": "string"
           }
         },
-        "ownerExe": {
-          "type": "string"
+        "text": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "owner": {
+          "$ref": "#/$defs/dialogOwner"
+        },
+        "modal": {
+          "type": "boolean"
         },
         "openedSeq": {
           "type": "integer"
@@ -783,9 +823,31 @@
       "required": [
         "ref",
         "buttons",
+        "text",
         "openedSeq"
       ],
       "additionalProperties": false
+    },
+    "elementValue": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/valueRepr"
+        },
+        "seq": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ref",
+        "value",
+        "seq"
+      ],
+      "additionalProperties": false,
+      "description": "Last value of one element (snapshot): the after of its latest value_change."
     },
     "processState": {
       "type": "object",
@@ -860,6 +922,12 @@
             "$ref": "#/$defs/openDialog"
           }
         },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/elementValue"
+          }
+        },
         "processes": {
           "type": "array",
           "items": {
@@ -872,6 +940,7 @@
         "session",
         "seq",
         "dialogs",
+        "values",
         "processes"
       ],
       "additionalProperties": false,

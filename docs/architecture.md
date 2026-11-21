@@ -51,8 +51,12 @@ ISource ─┘        many writers                              one consumer tas
   if no contributor could read the content. Repeats from one source are coalesced (`count`, first `before`, last
   `after`). Input facts (clicks, keys, pastes) are never merged: every click counts.
 * **PrivacyFilter** applies the user's choices before anything touches the disk (see [privacy.md](privacy.md)).
-* **EventEncoder** assigns `seq` and links effects to causes: a change within 2 s after an input in the same process
-  gets `causedBy = <seq of the input>` (click → dialog → file write).
+* **EventEncoder** assigns `seq` and links effects to causes: an event within 2 s after an input-family event
+  (`click`, `key`, `paste`, …) in the same process (or where either process is unknown) gets
+  `causedBy = <seq of the input>` and a `causeConfidence` (`sameElement` / `sameProcess` / `timeWindowOnly`). Only
+  inputs are causes, so the shape is a star: the invoke, the dialog and the file write of one click all point at that
+  click. It also derives `actor` (`user` / `app` / `system`) with `Wintrail.Schema.Actor.derive`. This is a heuristic:
+  an unrelated event that happens to fall in the window is attributed too.
 * The writer appends one JSON object per line and flushes each line, so readers can tail the file.
 * `source_health` events are written at start, every minute and at stop, so a reader can tell "nothing happened"
   from "this source could not see".
