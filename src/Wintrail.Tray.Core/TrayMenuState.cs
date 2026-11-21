@@ -29,6 +29,8 @@ public sealed record TrayInputs
     /// <summary>End of the time-boxed value permission while it is on.</summary>
     public DateTimeOffset? ValuesUntil { get; init; }
     public DateTimeOffset Now { get; init; } = DateTimeOffset.Now;
+    /// <summary>Rows of the observation quality report of the recording stopped last (null or 0 = nothing to check).</summary>
+    public int? QualityToCheck { get; init; }
 }
 
 /// <summary>The icon, tooltip and menu item states derived from <see cref="TrayInputs"/> (pure; the WinForms layer only
@@ -53,6 +55,12 @@ public sealed record TrayMenuState
     public string? ValuesLine { get; init; }
     public bool CanStartValues { get; init; }
     public bool CanStopValues { get; init; }
+    /// <summary>"Stop recording" while a recording runs (also while paused).</summary>
+    public bool CanStop { get; init; }
+    /// <summary>"Start recording" after the user stopped it (the recording was agreed to).</summary>
+    public bool CanStart { get; init; }
+    /// <summary>"Observation quality: n to check — open" after a stopped recording had rows, else null.</summary>
+    public string? QualityLine { get; init; }
 
     public static TrayMenuState From(TrayInputs i, TrayText t)
     {
@@ -99,6 +107,9 @@ public sealed record TrayMenuState
             ValuesLine = valuesLine,
             CanStartValues = running && !paused,
             CanStopValues = valuesLine != null,
+            CanStop = running,
+            CanStart = i.MayRecord && i.Phase == RecorderPhase.Stopped,
+            QualityLine = i.QualityToCheck is > 0 and var n ? t.QualityMenu(n) : null,
         };
     }
 }

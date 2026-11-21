@@ -1,0 +1,49 @@
+{
+  "recording": "rec-20261201-090000-7f3a",
+  "lang": "en",
+  "firstSeq": 1,
+  "lastSeq": 53,
+  "events": 53,
+  "inputs": 9,
+  "toCheck": 0,
+  "unreadable": 0,
+  "rows": [],
+  "apps": [
+    {
+      "exe": "SampleOrderApp.exe",
+      "events": 20,
+      "inputs": 5,
+      "noHandle": 0,
+      "noEffect": 0,
+      "timeWindowOnly": 0,
+      "partial": 0
+    },
+    {
+      "exe": "EXCEL.EXE",
+      "events": 12,
+      "inputs": 2,
+      "noHandle": 0,
+      "noEffect": 0,
+      "timeWindowOnly": 0,
+      "partial": 0
+    },
+    {
+      "exe": "StockLookup.exe",
+      "events": 7,
+      "inputs": 2,
+      "noHandle": 0,
+      "noEffect": 0,
+      "timeWindowOnly": 0,
+      "partial": 0
+    },
+    {
+      "exe": "msedge.exe",
+      "events": 4,
+      "inputs": 0,
+      "noHandle": 0,
+      "noEffect": 0,
+      "timeWindowOnly": 0,
+      "partial": 1
+    }
+  ]
+}

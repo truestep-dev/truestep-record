@@ -190,3 +190,18 @@ let ``the context tool cannot capture: its description says so and it has no cap
     for p in m.GetParameters() do
         Assert.DoesNotContain("capture", p.Name.ToLowerInvariant())
         Assert.DoesNotContain("value", p.Name.ToLowerInvariant())
+
+[<Fact>]
+let ``quality report of the recording`` () =
+    use home = new StoreHome()
+    let text = Observe.quality home.Store "" "en"
+    Assert.StartsWith($"observation quality: {RecordingId}", text)
+    Assert.Contains("by app:", text)
+    Assert.StartsWith("観測品質:", Observe.quality home.Store RecordingId "ja")
+    Assert.StartsWith("UNKNOWN LANGUAGE fr.", Observe.quality home.Store "" "fr")
+    Assert.StartsWith("UNKNOWN RECORDING", Observe.quality home.Store "rec-nope" "en")
+
+[<Fact>]
+let ``the quality tool is read-only: no parameter but the language and the recording`` () =
+    let m = typeof<Server.Tools>.GetMethod "quality"
+    Assert.Equal<string list>([ "lang"; "recording" ], m.GetParameters() |> Array.map (fun p -> p.Name) |> List.ofArray)

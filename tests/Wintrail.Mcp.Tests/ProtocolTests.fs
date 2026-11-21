@@ -87,7 +87,7 @@ let ``tools are listed and events can be called`` () =
         s.Send("tools/list", JsonObject()).["result"].["tools"].AsArray()
         |> Seq.map (fun t -> t["name"].GetValue<string>())
         |> Set.ofSeq
-    Assert.Equal<Set<string>>(set [ "recordings"; "events"; "snapshot"; "digest"; "wait_for"; "context"; "lineage" ], tools)
+    Assert.Equal<Set<string>>(set [ "recordings"; "events"; "snapshot"; "digest"; "wait_for"; "context"; "lineage"; "quality" ], tools)
     let call = JsonNode.Parse("""{"name":"events","arguments":{"since":25,"kinds":"saved"}}""").AsObject()
     let r = s.Send("tools/call", call)
     let text = r["result"].["content"].[0].["text"].GetValue<string>()
