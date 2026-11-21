@@ -113,7 +113,7 @@ public sealed class Recorder : IDisposable
             // the host and the extension ids `wintrail browser install` registered: the manifest the browsers' registry
             // keys point at (what the browser actually starts), else the one in this data directory
             InstalledHost? Installed() => HostInstall.FindInstalled(OperatingSystem.IsWindows() ? new CurrentUserHostRegistry() : null, store.Root);
-            sources.Add(new BrowserSource(new BrowserSourceOptions
+            var browser = new BrowserSource(new BrowserSourceOptions
             {
                 Domains = privacy.AllowedDomains,
                 Values = permission,
@@ -121,13 +121,14 @@ public sealed class Recorder : IDisposable
                 Dialogs = config.BrowserDialogs,
                 IsPaused = store.IsPaused,
                 Refs = desktop.Refs,
-                Listener = new PipeBrowserListener(BrowserPipe.NameForCurrentUser())
-                {
-                    VerifyClientImage = image => Installed()?.HostPaths.Any(p => HostInstall.IsSameFile(image, p)) == true,
-                },
+                Listener = new PipeBrowserListener(BrowserPipe.NameForCurrentUser()),
+                // Windows: the pipe client must be a host executable the installed manifests name
+                VerifyClient = s => !OperatingSystem.IsWindows() || (s is System.IO.Pipes.NamedPipeServerStream pipe
+                    && PipeClient.ImageOf(pipe) is { } image && Installed()?.HostPaths.Any(p => HostInstall.IsSameFile(image, p)) == true),
                 Installed = Installed,
                 Log = log,
-            }));
+            });
+            sources.Add(browser);
 
             store.Log ??= log;
             // the lists captures for context packs follow (docs/context.md): the same as this recording's
@@ -150,6 +151,8 @@ public sealed class Recorder : IDisposable
                 Values = permission,
                 Elements = desktop.Refs,
                 SaveElements = sink.SaveElements,
+                // a hook click in a browser with a connected host waits for the page's report of the same click
+                WaitForPage = e => e.App is { Pid: > 0 } a && browser.HasConnection(a.Pid),
                 Log = log,
             };
             var recorder = new Recorder(@lock, () => store.OpenWriter(id, new StoreWriterOptions { Retention = config.Retention with { AllowValuesApps = string.Join(",", config.ValueApps) }, Log = log }), Options, id, store, sources);

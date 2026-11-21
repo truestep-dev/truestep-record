@@ -12,6 +12,8 @@ public sealed class PipelineOptions
     /// <summary>How long fused events are held before they are written, so late reports (a click whose element UI
     /// Automation took a moment to identify, a coalesced burst of typing) are still written before their effects.</summary>
     public TimeSpan ReorderHold { get; init; } = TimeSpan.FromMilliseconds(1500);
+    /// <summary>Hook clicks for which a browser host may still report the page side (see <see cref="FusionStage.WaitForPage"/>).</summary>
+    public Func<RawEvent, bool>? WaitForPage { get; init; }
     /// <summary>Element descriptors for the element table (null = no element table).</summary>
     public IElementCatalog? Elements { get; init; }
     /// <summary>Saves element-table entries that changed since the last save (every health interval, early when
@@ -61,7 +63,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         var channel = Channel.CreateBounded<RawEvent>(
             new BoundedChannelOptions(options.ChannelCapacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true },
             _ => Interlocked.Increment(ref _channelDropped));
-        var fusion = new FusionStage(options.FusionWindow, options.ReorderHold);
+        var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage };
         var privacy = new PrivacyFilter(options.Privacy);
         var encoder = new EventEncoder(options.RecordingId);
         var elements = options.Elements is { } catalog && options.SaveElements != null

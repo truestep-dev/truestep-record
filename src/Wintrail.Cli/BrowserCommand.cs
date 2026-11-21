@@ -42,8 +42,8 @@ internal static class BrowserCommand
             case "status":
             {
                 foreach (var line in HostInstall.Status(registry)) Console.WriteLine(line);
-                using var pipe = BrowserPipe.TryConnectAsync(BrowserPipe.NameForCurrentUser(), TimeSpan.FromMilliseconds(500), CancellationToken.None).GetAwaiter().GetResult();
-                Console.WriteLine(pipe != null ? "recorder: listening for the browser extension" : "recorder: not running (the extension observes nothing)");
+                bool listening = BrowserPipe.ProbeAsync(BrowserPipe.NameForCurrentUser(), TimeSpan.FromMilliseconds(1000), CancellationToken.None).GetAwaiter().GetResult();
+                Console.WriteLine(listening ? "recorder: listening for the browser extension" : "recorder: not running (the extension observes nothing)");
                 return 0;
             }
             default:

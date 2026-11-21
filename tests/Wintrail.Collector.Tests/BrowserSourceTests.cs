@@ -384,6 +384,33 @@ public class BrowserFusionTests
     }
 
     [Fact]
+    public void AHookClickInABrowserWithAHostWaitsForALatePageReport()
+    {
+        // the page's click arrives 2.4 s after the hook's (beyond the 1.5 s hold): with a connected host it still fuses,
+        // and the events after the click wait for it (written in event-time order)
+        List<FusedEvent> Run(bool waitForPage)
+        {
+            var f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500))
+            {
+                WaitForPage = waitForPage ? e => e.App?.Pid == 4242 : null,
+            };
+            var output = new List<FusedEvent>();
+            output.AddRange(f.Push(HookClick(T)));
+            output.AddRange(f.Push(new RawEvent(SourceNames.WinEvent, T.AddMilliseconds(500), "title_change", new RawSubject("Window") { Ref = "w1" }) { App = Edge }));
+            output.AddRange(f.FlushExpired(T.AddMilliseconds(2400)));
+            output.AddRange(f.Push(PageClick(T.AddMilliseconds(20)) with { Time = T.AddMilliseconds(20) }));
+            output.AddRange(f.FlushExpired(T.AddSeconds(5)));
+            output.AddRange(f.FlushAll());
+            return output;
+        }
+        var waited = Run(true);
+        Assert.Equal(["click", "title_change"], waited.Select(e => e.Event.Verb));
+        Assert.Contains(SourceNames.Browser, waited[0].Sources);
+        var notWaited = Run(false);
+        Assert.Equal(3, notWaited.Count); // the hook click went out alone at 1.5 s
+    }
+
+    [Fact]
     public void TheUiaInvokeOfTheFusedClickIsSameElement()
     {
         var f = new FusionStage();
@@ -516,6 +543,35 @@ public sealed class BrowserSourcePipeTests
         Assert.Equal("policy", Framing.TypeOf((await Hello(HostInstall.DevExtensionId))!));
         await Task.Delay(100);
         Assert.Contains("2 hosts refused", source.Health.Detail);
+        await cts.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task AStatusProbeIsAnsweredAndNotCountedAsARefusedHost()
+    {
+        var name = "wintrail-test-" + Guid.NewGuid().ToString("N")[..12];
+        var source = new BrowserSource(new BrowserSourceOptions
+        {
+            Domains = BrowserEventMapTests.Domains,
+            Refs = new RefRegistry(),
+            Listener = new PipeBrowserListener(name),
+            VerifyClient = _ => false, // nobody is the installed host
+        });
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var run = source.RunAsync(Channel.CreateUnbounded<RawEvent>().Writer, cts.Token);
+        bool listening = false;
+        for (int i = 0; i < 50 && !listening; i++) listening = await BrowserPipe.ProbeAsync(name, TimeSpan.FromMilliseconds(300), cts.Token);
+        Assert.True(listening);
+        Assert.True(await BrowserPipe.ProbeAsync(name, TimeSpan.FromSeconds(2), cts.Token));
+        await using (var host = await BrowserPipe.TryConnectAsync(name, TimeSpan.FromSeconds(2), cts.Token))
+        {
+            await Framing.WriteAsync(host!, new JsonObject { ["type"] = "hello", ["browser"] = "msedge.exe", ["pid"] = 1 });
+            Assert.Null(await Framing.ReadAsync(host!).WaitAsync(TimeSpan.FromSeconds(10))); // refused: closed, no policy
+        }
+        await Task.Delay(100);
+        Assert.Contains(" 1 hosts refused", source.Health.Detail);
+        Assert.False(await BrowserPipe.ProbeAsync("wintrail-test-nobody", TimeSpan.FromMilliseconds(200), cts.Token));
         await cts.CancelAsync();
         await run.WaitAsync(TimeSpan.FromSeconds(10));
     }
