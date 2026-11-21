@@ -123,7 +123,7 @@ internal sealed class ExcelEventSink
     public readonly Dictionary<int, long> CountsByDispId = new();
 
     /// <summary>Diagnostics hook for exceptions caught at the COM boundary (never rethrown into Excel).</summary>
-    public static Action<string>? OnSinkError;
+    public Action<string>? OnSinkError { get; init; }
 
     public ExcelEventSink(HashSet<int> wanted, uint ownerThreadId)
     {
@@ -248,15 +248,16 @@ internal sealed unsafe class SinkComWrappers : ComWrappers
     private static int Invoke(IntPtr self, int dispId, Guid* riid, int lcid, ushort flags, DISPPARAMS* dp,
         IntPtr result, IntPtr excepInfo, uint* argErr)
     {
+        ExcelEventSink? sink = null;
         try
         {
-            var sink = ComInterfaceDispatch.GetInstance<ExcelEventSink>((ComInterfaceDispatch*)self);
+            sink = ComInterfaceDispatch.GetInstance<ExcelEventSink>((ComInterfaceDispatch*)self);
             sink.OnInvoke(dispId, dp);
         }
         catch (Exception ex)
         {
             // Never let an exception cross the COM boundary (it would crash / confuse Excel).
-            try { ExcelEventSink.OnSinkError?.Invoke($"{ex.GetType().Name}: {ex.Message}"); } catch { }
+            try { sink?.OnSinkError?.Invoke($"{ex.GetType().Name}: {ex.Message}"); } catch { }
         }
         return S_OK;
     }

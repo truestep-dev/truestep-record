@@ -79,3 +79,32 @@ public class ExcelSourceWindowsTests
         Assert.Equal(0, Wintrail.Com.ComLeakTracker.ReleaseErrors);
     }
 }
+
+/// <summary>M5 (review): Excel was attached and read even when EXCEL.EXE was not allowed or on the value deny list.</summary>
+public class ExcelPrivacyGateTests
+{
+    private static bool Allow(string exe, params string[] allowed) =>
+        new PrivacyOptions { AllowedApps = new(allowed, StringComparer.OrdinalIgnoreCase) }.AllowsApp(exe);
+
+    [Fact]
+    public void ExcelIsAttachedOnlyWhenAllowedAndReadOnlyWhenValuesMayBeRead()
+    {
+        var notAllowed = ExcelSourceOptions.ForPrivacy(e => Allow(e, "notepad.exe"), true, [], _ => { });
+        Assert.False(notAllowed.Enabled);
+        var allowed = ExcelSourceOptions.ForPrivacy(e => Allow(e, "excel.exe"), true, ["OUTLOOK.EXE"], _ => { });
+        Assert.True(allowed.Enabled);
+        Assert.True(allowed.ReadValues);
+        Assert.False(ExcelSourceOptions.ForPrivacy(e => Allow(e, "*"), true, ["excel.exe"], _ => { }).ReadValues);  // deny list
+        Assert.False(ExcelSourceOptions.ForPrivacy(e => Allow(e, "*"), false, [], _ => { }).ReadValues);
+    }
+
+    [Fact]
+    public async Task ANotAllowedExcelSourceSaysUnavailableWithoutLookingForExcel()
+    {
+        var src = new ExcelSource(new ExcelSourceOptions { Enabled = false });
+        await src.RunAsync(System.Threading.Channels.Channel.CreateUnbounded<RawEvent>().Writer, CancellationToken.None);
+        Assert.Equal(HealthState.Unavailable, src.Health.State);
+        Assert.Equal(0, src.AttachedNow);                                                    // per instance, not static
+        Assert.Equal(0, new ExcelSource(new ExcelSourceOptions()).AttachedNow);
+    }
+}

@@ -89,7 +89,7 @@ public sealed class Recorder : IDisposable
             });
             var sources = new List<ISource>
             {
-                new ExcelSource(new ExcelSourceOptions { ReadValues = config.ReadValues, Log = log }),
+                new ExcelSource(ExcelSourceOptions.ForPrivacy(privacy.AllowsApp, config.ReadValues, denyValues, log)),
             };
             sources.AddRange(DesktopSources.Create(desktop));
 
