@@ -1,5 +1,7 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Wintrail.Browser/Wintrail.Browser.csproj" />
+    <Project Path="src/Wintrail.BrowserHost/Wintrail.BrowserHost.csproj" />
     <Project Path="src/Wintrail.Cli/Wintrail.Cli.csproj" />
     <Project Path="src/Wintrail.Collector/Wintrail.Collector.csproj" />
     <Project Path="src/Wintrail.Com/Wintrail.Com.csproj" />
@@ -12,6 +14,7 @@
     <Project Path="src/Wintrail.Tray.Core/Wintrail.Tray.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Wintrail.Browser.Tests/Wintrail.Browser.Tests.csproj" />
     <Project Path="tests/Wintrail.Collector.Tests/Wintrail.Collector.Tests.csproj" />
     <Project Path="tests/Wintrail.Com.Tests/Wintrail.Com.Tests.csproj" />
     <Project Path="tests/Wintrail.Export.Tests/Wintrail.Export.Tests.fsproj" />

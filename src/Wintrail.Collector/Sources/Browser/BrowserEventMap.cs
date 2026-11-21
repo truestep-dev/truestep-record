@@ -1,0 +1,246 @@
+using System.Text.Json.Nodes;
+using Wintrail.Browser;
+using Wintrail.Collector.Pipeline;
+using Wintrail.Collector.Sources.Desktop;
+
+namespace Wintrail.Collector.Sources.Browser;
+
+/// <summary>The browser a connection belongs to (from the host's hello).</summary>
+public sealed record BrowserClient(string Exe, int Pid);
+
+/// <summary>
+/// Maps one event of the extension's wire format (docs/browser.md) to a <see cref="RawEvent"/>, or rejects it. Checks
+/// again what the extension already checked: a known verb, an allowed http(s) origin, sane sizes; reduces the URL
+/// again. Page text (alerts, validation messages, field values, dialog messages) becomes <see cref="RawValue.Plain"/>,
+/// which the privacy filter keeps only inside the value window; fixed words (on / off / invalid / OK / Cancel) are labels.
+/// Thread-safe (one mapper serves every browser connection).
+/// </summary>
+public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<DateTimeOffset> clock, IValuePermission? values = null)
+{
+    public static readonly IReadOnlySet<string> Verbs = new HashSet<string>
+    {
+        "navigate", "tab_activate", "title_change", "click", "double_click", "invoke", "submit", "value_change", "toggle_change", "focus",
+        "itemstatus_change", "alert_show", "dialog_open", "dialog_close",
+    };
+
+    /// <summary>Events older than this (a stalled tab, a changed clock) are written at the time they arrived.</summary>
+    public static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(10);
+    public const int MaxText = 1000, MaxLabel = 300, MaxPathSteps = 8;
+
+    private readonly Lock _lock = new();
+    private readonly Dictionary<(string exe, int pid, long tab), string> _tabs = [];
+    private readonly Dictionary<(string exe, int pid, long tab), long> _dialogKeys = [];
+    private int _t;
+    private long _dialogKey;
+    private long _rejected;
+
+    /// <summary>Events rejected (unknown verb, origin not allowed, malformed).</summary>
+    public long Rejected => Interlocked.Read(ref _rejected);
+
+    public RawEvent? Map(JsonObject ev, BrowserClient client)
+    {
+        var r = MapCore(ev, client);
+        if (r == null) Interlocked.Increment(ref _rejected);
+        return r;
+    }
+
+    private RawEvent? MapCore(JsonObject ev, BrowserClient client)
+    {
+        var verb = Str(ev["verb"], 40);
+        if (verb == null || !Verbs.Contains(verb)) return null;
+        var url = UrlReducer.Reduce(Str(ev["url"], 4096));
+        if (url == null || !domains.AllowsUrl(url)) return null;
+        if (Num(ev["tab"]) is not { } tab) return null;
+        long frame = Num(ev["frame"]) ?? 0;
+        var doc = Str(ev["doc"], 64) ?? "";
+        var title = Str(ev["title"], MaxLabel);
+        var now = clock();
+        var (time, late) = TimeOf(ev["t"], now);
+        var tabRef = TabRef(client, tab);
+        var app = new RawApp(client.Pid, client.Exe, title, "Chromium");
+
+        RawEvent E(RawSubject subject) => new(SourceNames.Browser, time, verb, subject)
+        {
+            App = app,
+            PartialReason = late ? "browser_clock" : null,
+        };
+
+        switch (verb)
+        {
+            case "navigate" or "tab_activate" or "title_change":
+                return E(new RawSubject("Window") { Ref = tabRef, Name = title, Url = url });
+            case "dialog_open" or "dialog_close":
+            {
+                if (ev["dialog"] is not JsonObject d || Str(d["type"], 10) is not ("alert" or "confirm" or "prompt") || Str(d["type"], 10) is not { } type) return null;
+                long key = DialogKey(client, tab); // a synthetic "window" per tab: one JS dialog at a time
+                var dref = refs.TopLevel(key, dialog: true);
+                if (verb == "dialog_close") refs.Forget(key);
+                var buttons = type == "alert" ? new JsonArray("OK") : new JsonArray("OK", "Cancel");
+                var e = E(new RawSubject("Dialog") { Ref = dref, TopLevelRef = tabRef, Name = type, Url = url }) with
+                {
+                    Payload = new JsonObject { ["kind"] = "Dialog", ["title"] = type, ["buttons"] = buttons, ["text"] = new JsonArray() },
+                };
+                if (verb == "dialog_open")
+                    return Str(d["message"], MaxText) is { } msg ? e with { After = new RawValue.Plain(msg) } : e;
+                return d["result"] is JsonValue rv && rv.TryGetValue<bool>(out var ok) ? e with { After = new RawValue.Label(ok ? "OK" : "Cancel") } : e;
+            }
+        }
+
+        if (ev["el"] is not JsonObject el) return null;
+        var element = Element(el, client, tab, frame, doc, title, tabRef, url, values?.IsActive(time) == true);
+        if (element == null) return null;
+        bool sensitive = el["sensitive"] is JsonValue sv && sv.TryGetValue<bool>(out var s) && s;
+        var ev0 = E(element);
+        JsonObject Payload(string? property) => new JsonObject { ["kind"] = "Element", ["property"] = property, ["frameworkId"] = "DOM" }.WithoutNulls();
+        return verb switch
+        {
+            "click" or "double_click" => ev0 with { Payload = new JsonObject { ["kind"] = "Input" } },
+            "invoke" or "submit" or "focus" => ev0 with { Payload = Payload(null) },
+            "value_change" => ev0 with
+            {
+                After = !sensitive && Str(ev["value"], MaxText) is { } v ? (v.Length == 0 ? RawValue.EmptyValue : new RawValue.Plain(v)) : RawValue.NotReadValue,
+                Payload = Payload("value"),
+            },
+            "toggle_change" => Str(ev["state"], 5) is "on" or "off" ? ev0 with { After = new RawValue.Label(Str(ev["state"], 5)!), Payload = Payload("checked") } : null,
+            "itemstatus_change" => ev0 with
+            {
+                After = Str(ev["state"], 10) == "invalid"
+                    ? (Str(ev["text"], MaxText) is { Length: > 0 } msg ? new RawValue.Plain(msg) : new RawValue.Label("invalid"))
+                    : RawValue.EmptyValue,
+                Payload = Payload("aria-invalid"),
+            },
+            "alert_show" => ev0 with
+            {
+                After = Str(ev["text"], MaxText) is { Length: > 0 } text ? new RawValue.Plain(text) : RawValue.NotReadValue,
+                Payload = Payload(Str(ev["role"], 20) is { } role && LiveRoles.Contains(role) ? role : "alert"),
+            },
+            _ => null,
+        };
+    }
+
+    private static readonly HashSet<string> LiveRoles = ["alert", "alertdialog", "status", "log", "live"];
+
+    /// <summary>Roles whose names the extension takes from their own (data) text only inside the value window
+    /// (browser-extension/src/describe.ts). Outside the window (by event time) the recorder drops their names again —
+    /// also an aria-label it cannot tell apart (defence in depth; the element table gets the stripped name too).</summary>
+    public static readonly IReadOnlySet<string> ContentNamedRoles = new HashSet<string>
+    {
+        "link", "option", "treeitem", "heading", "listitem", "cell", "gridcell", "row", "rowheader", "columnheader",
+    };
+
+    /// <summary>A name as recorded: outside the value window (by event time) only a <c>label</c>-sourced name (UI text,
+    /// per the extension's <c>nameSource</c>; absent = page data) of a role that is not content-named survives.</summary>
+    private static string? NameFor(string? role, string? name, string? nameSource, bool contentNames) =>
+        contentNames || (nameSource == "label" && (role == null || !ContentNamedRoles.Contains(role))) ? name : null;
+
+    private RawSubject? Element(JsonObject el, BrowserClient client, long tab, long frame, string doc, string? title, string tabRef, string url, bool contentNames)
+    {
+        if (Num(el["key"]) is not { } key) return null;
+        var role = Str(el["role"], 40) ?? "generic";
+        var name = NameFor(role, Str(el["name"], MaxLabel), Str(el["nameSource"], 10), contentNames);
+        var id = Str(el["id"], MaxLabel);
+        var steps = new List<PathStepInfo>();
+        if (el["path"] is JsonArray path)
+            foreach (var p in path.OfType<JsonObject>().Take(MaxPathSteps - 1))
+            {
+                var stepRole = Str(p["role"], 40);
+                steps.Add(new PathStepInfo(ControlTypeOf(stepRole), Str(p["id"], MaxLabel), NameFor(stepRole, Str(p["name"], MaxLabel), Str(p["nameSource"], 10), contentNames)));
+            }
+        var controlType = ControlTypeOf(role);
+        steps.Add(new PathStepInfo(controlType, id, name));
+        var info = new ElementInfo { Pid = client.Pid, RuntimeId = $"dom.{client.Exe}.{tab}.{frame}.{doc}.{key}", Name = name, ControlType = controlType, AutomationId = id };
+        var r = refs.Element(info, new ElementDescription(id, name, controlType, null, "DOM", steps, client.Exe, null, title));
+        return new RawSubject("Element")
+        {
+            Ref = r, TopLevelRef = tabRef, Name = name, ControlType = controlType, AutomationId = id,
+            Path = PathStepInfo.Render(steps), Url = url,
+        };
+    }
+
+    /// <summary>Tabs are keyed by browser kind as well as pid: when the host could not find the browser process (pid 0),
+    /// Chrome's tab 5 and Edge's tab 5 must still differ. (Fusion with the hook's click needs the real pid.)</summary>
+    private string TabRef(BrowserClient client, long tab)
+    {
+        lock (_lock)
+        {
+            if (_tabs.TryGetValue((client.Exe, client.Pid, tab), out var r)) return r;
+            if (_tabs.Count > 10_000) _tabs.Clear();
+            return _tabs[(client.Exe, client.Pid, tab)] = $"t{++_t}";
+        }
+    }
+
+    /// <summary>A synthetic negative "window handle" per browser tab for the ref registry's dialog refs.</summary>
+    private long DialogKey(BrowserClient client, long tab)
+    {
+        lock (_lock)
+        {
+            if (_dialogKeys.TryGetValue((client.Exe, client.Pid, tab), out var k)) return k;
+            if (_dialogKeys.Count > 10_000) _dialogKeys.Clear();
+            return _dialogKeys[(client.Exe, client.Pid, tab)] = --_dialogKey; // distinct, negative: never a real handle
+        }
+    }
+
+    /// <summary>The event's time: the page's wall-clock stamp, unless it is in the future (then now) or older than
+    /// <see cref="MaxAge"/> (then now, and the event is marked).</summary>
+    internal static (DateTimeOffset time, bool late) TimeOf(JsonNode? t, DateTimeOffset now)
+    {
+        if (t is not JsonValue v || v.GetValueKind() != System.Text.Json.JsonValueKind.Number
+            || !double.TryParse(v.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ms)
+            || ms < 0 || ms > 253402300799000) return (now, true);
+        var time = DateTimeOffset.FromUnixTimeMilliseconds((long)ms).AddTicks((long)((ms - Math.Floor(ms)) * TimeSpan.TicksPerMillisecond)).ToOffset(now.Offset);
+        if (time > now) return (now, false);
+        if (now - time > MaxAge) return (now, true);
+        return (time, false);
+    }
+
+    /// <summary>The UI Automation control type Chromium exposes for an ARIA role, so DOM paths read like desktop paths.</summary>
+    public static string ControlTypeOf(string? role) => role switch
+    {
+        "button" or "switch" => "Button",
+        "link" => "Hyperlink",
+        "textbox" or "searchbox" => "Edit",
+        "checkbox" => "CheckBox",
+        "radio" => "RadioButton",
+        "combobox" => "ComboBox",
+        "listbox" or "list" => "List",
+        "option" or "listitem" => "ListItem",
+        "menu" => "Menu",
+        "menubar" => "MenuBar",
+        "menuitem" or "menuitemcheckbox" or "menuitemradio" => "MenuItem",
+        "tab" => "TabItem",
+        "tablist" => "Tab",
+        "tabpanel" => "Pane",
+        "dialog" or "alertdialog" => "Window",
+        "table" => "Table",
+        "grid" or "treegrid" => "DataGrid",
+        "row" or "cell" or "gridcell" => "DataItem",
+        "columnheader" or "rowheader" => "HeaderItem",
+        "heading" => "Text",
+        "img" => "Image",
+        "spinbutton" => "Spinner",
+        "slider" => "Slider",
+        "progressbar" => "ProgressBar",
+        "tree" => "Tree",
+        "treeitem" => "TreeItem",
+        "toolbar" => "ToolBar",
+        "separator" => "Separator",
+        "document" => "Document",
+        "main" or "navigation" or "banner" or "contentinfo" or "complementary" or "region" or "form" or "search" or "group"
+            or "alert" or "status" or "log" or "article" or "section" => "Group",
+        _ => "Custom",
+    };
+
+    private static string? Str(JsonNode? n, int max)
+    {
+        if (n is not JsonValue v || !v.TryGetValue<string>(out var s)) return null;
+        s = s.Trim();
+        if (s.Length == 0) return max == MaxText ? "" : null;
+        return s.Length > max ? s[..max] : s;
+    }
+
+    /// <summary>A whole number (parsed JSON or built in code), else null.</summary>
+    private static long? Num(JsonNode? n) =>
+        n is JsonValue v && v.GetValueKind() == System.Text.Json.JsonValueKind.Number
+        && double.TryParse(v.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d)
+        && d == Math.Floor(d) && Math.Abs(d) < 1e15 ? (long)d : null;
+}

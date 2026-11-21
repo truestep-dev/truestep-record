@@ -29,6 +29,21 @@ public class TraySettingsTests
     }
 
     [Fact]
+    public void WebSitesForTheBrowserProbeAreNoneByDefaultAndNormalized()
+    {
+        using var dir = new TempDir();
+        var store = new TraySettingsStore(dir.Path);
+        Assert.Empty(store.Load().AllowedDomains);
+        Assert.Empty(store.Load().ToRecorderConfig().AllowedDomains);
+        store.Save(new TraySettings { AllowedDomains = ["https://Orders.Example.com/x", "*.intra.example", "*", "orders.example.com"], BrowserDialogs = true });
+        var s = store.Load();
+        Assert.Equal(["orders.example.com", "*.intra.example"], s.AllowedDomains);
+        Assert.True(s.BrowserDialogs);
+        Assert.Equal(["orders.example.com", "*.intra.example"], s.ToRecorderConfig().AllowedDomains);
+        Assert.True(s.ToRecorderConfig().BrowserDialogs);
+    }
+
+    [Fact]
     public void SaveAndLoadRoundTrip()
     {
         using var dir = new TempDir();

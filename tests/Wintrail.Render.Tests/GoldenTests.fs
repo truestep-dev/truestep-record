@@ -56,6 +56,17 @@ let ``snapshot with an open dialog`` () =
 let ``digest of the sample recording`` () =
     golden "digest.txt" (Digest.render (sample ()))
 
+let private browserSample () =
+    File.ReadAllLines(Path.Combine(repoRoot, "samples", "browser-sample.jsonl")) |> Json.parseJsonl
+
+[<Fact>]
+let ``timeline of the browser sample`` () =
+    golden "timeline-browser.txt" (TextFormat.render TextFormat.defaults (browserSample ()))
+
+[<Fact>]
+let ``digest of the browser sample`` () =
+    golden "digest-browser.txt" (Digest.render (browserSample ()))
+
 [<Fact>]
 let ``screen text is quoted, escaped and cut`` () =
     Assert.Equal("\"say \\\"hi\\\"\\nnow\"", Text.quote "say \"hi\"\r\nnow")

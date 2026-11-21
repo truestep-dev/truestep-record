@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.FSharp.Collections;
 using Microsoft.FSharp.Core;
+using Wintrail.Browser;
 using Wintrail.Schema;
 
 namespace Wintrail.Collector.Pipeline;
@@ -35,6 +36,14 @@ public sealed class PrivacyOptions
 
     public int MaxTextLength { get; init; } = 200;
 
+    /// <summary>Web sites whose browser-probe events are recorded (<c>--allow-domain</c>). Browser events are gated by
+    /// this list, not by <see cref="AllowedApps"/> (the deny list still applies). Empty by default.</summary>
+    public DomainList AllowedDomains { get; init; } = DomainList.None;
+
+    /// <summary>The time-boxed value permission: page text and field values from the browser probe are kept only for
+    /// events inside an active window. Null = never.</summary>
+    public IValuePermission? ValuePermission { get; init; }
+
     public bool AllowsApp(string exeFileName) =>
         !DeniedApps.Contains(exeFileName) && (AllowedApps.Contains("*") || AllowedApps.Contains(exeFileName));
 }
@@ -53,11 +62,16 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     public FusedEvent? Apply(FusedEvent f)
     {
         var e = f.Event;
+        // browser-probe events (alone or fused with the input hook's click) are gated by the domain list
+        bool browser = e.Source == SourceNames.Browser || f.Sources.Contains(SourceNames.Browser);
         RawApp? app = null;
         if (e.App != null)
         {
             var exe = Path.GetFileName(e.App.Exe.Replace('\\', '/'));
-            if (!Options.AllowsApp(exe)) { Dropped++; return null; }
+            bool allowed = browser
+                ? !Options.DeniedApps.Contains(exe) && Options.AllowedDomains.AllowsUrl(e.Subject.Url)
+                : Options.AllowsApp(exe);
+            if (!allowed) { Dropped++; return null; }
             app = e.App with { Exe = exe, Title = Text(e.App.Title) };
         }
         else if (e.Source is not (SourceNames.Recorder or SourceNames.Session) && !IsFileAllowed(e))
@@ -69,6 +83,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         if (e.Subject.Kind == "File" && !IsFileAllowed(e)) { Dropped++; return null; }
 
         bool values = app != null && Options.ValueApps.Contains(app.Exe);
+        bool pageText = browser && Options.ValuePermission?.IsActive(e.Time) == true;
         var s = e.Subject;
         var filtered = e with
         {
@@ -78,10 +93,10 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             Subject = s with
             {
                 Name = Text(s.Name), AutomationId = Text(s.AutomationId), ClassName = Text(s.ClassName),
-                Path = SubjectPath(s.Kind, s.Path), Url = UrlOf(s.Url),
+                Path = SubjectPath(s.Kind, s.Path), Url = browser ? PageUrl(s.Url) : UrlOf(s.Url),
             },
-            Before = Value(e.Before, values),
-            After = Value(e.After, values),
+            Before = browser ? PageValue(e.Before, pageText) : Value(e.Before, values),
+            After = browser ? PageValue(e.After, pageText) : Value(e.After, values),
             Payload = Payload(e.Payload),
         };
         return f with { Event = filtered };
@@ -178,6 +193,19 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         RawValue.Plain p => new RawValue.Masked(p.ValueType, p.Text.Length, p.IsPassword ? null : Hash(p.Text)),
         _ => v,
     };
+
+    /// <summary>A browser-probe value: page text (<see cref="RawValue.Plain"/>: alert text, validation messages, field
+    /// values, dialog messages) is kept as text only inside the value window and never for sensitive fields; outside
+    /// it only the fact remains (<c>NotRead</c>), not even a length. Fixed words (labels) are kept.</summary>
+    private RawValue? PageValue(RawValue? v, bool pageText) => v switch
+    {
+        RawValue.Plain p when pageText && !p.IsPassword => new RawValue.Plain(Text(p.Text) ?? ""),
+        RawValue.Plain or RawValue.Masked => RawValue.NotReadValue,
+        _ => Value(v, false),
+    };
+
+    /// <summary>A page URL: origin + path with identifier segments templated (<see cref="UrlReducer"/>), capped.</summary>
+    private string? PageUrl(string? url) => UrlReducer.Reduce(url) is { } u ? Cap(u) : null;
 
     /// <summary>Keyed hash (HMAC-SHA256, first 16 hex chars): lets a reader match equal values without the content.</summary>
     public string? Hash(string text)

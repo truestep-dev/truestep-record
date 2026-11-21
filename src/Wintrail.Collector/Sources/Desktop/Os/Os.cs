@@ -137,6 +137,9 @@ internal static class Processes
         }
     }
 
+    /// <summary>The executable path of a process now, bypassing the cache (for security checks: pids are reused).</summary>
+    public static string? ExeNow(int pid) => pid > 0 ? Lookup(pid, Stopwatch.GetTimestamp()) : null;
+
     private static string? Lookup(int pid, long now)
     {
         string? exe = null;

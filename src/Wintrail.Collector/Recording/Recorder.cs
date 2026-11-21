@@ -1,4 +1,6 @@
+using Wintrail.Browser;
 using Wintrail.Collector.Pipeline;
+using Wintrail.Collector.Sources.Browser;
 using Wintrail.Collector.Sources.Desktop;
 using Wintrail.Collector.Sources.Excel;
 using Wintrail.Store;
@@ -24,6 +26,12 @@ public sealed record RecorderConfig
     /// <summary>Keep value/name changes of application chrome (status bars, ribbons) that are filtered as noise (<c>--keep-chrome-changes</c>).</summary>
     public bool KeepChromeChanges { get; init; }
     public RetentionPolicy Retention { get; init; } = RetentionPolicy.Default;
+    /// <summary>Web sites the browser probe records (<c>--allow-domain</c>; docs/browser.md). Empty = none.</summary>
+    public IReadOnlyList<string> AllowedDomains { get; init; } = [];
+    /// <summary>Observe JS dialogs in allowed pages through the extension's main-world wrapper (<c>--browser-dialogs</c>).</summary>
+    public bool BrowserDialogs { get; init; }
+    /// <summary>The time-boxed value permission (the tray's "record input values for n minutes"). Null = never.</summary>
+    public IValuePermission? ValuePermission { get; init; }
     /// <summary>Clear the pause flag when the recording starts (the CLI does; the tray app keeps a pause across restarts).</summary>
     public bool ResumeOnStart { get; init; } = true;
 }
@@ -69,6 +77,8 @@ public sealed class Recorder : IDisposable
                 ValueApps = new(config.ValueApps, StringComparer.OrdinalIgnoreCase),
                 AllowedFolders = config.Folders.Select(Path.GetFullPath).ToList(),
                 HashKey = store.GetOrCreateHashKey(),
+                AllowedDomains = new DomainList(config.AllowedDomains),
+                ValuePermission = config.ValuePermission,
             };
             var id = RecordingStore.NewRecordingId(DateTimeOffset.Now);
             var privacyFilter = new PrivacyFilter(privacy); // the keyed HMAC for clipboard text
@@ -92,6 +102,23 @@ public sealed class Recorder : IDisposable
                 new ExcelSource(ExcelSourceOptions.ForPrivacy(privacy.AllowsApp, config.ReadValues, denyValues, log, () => desktop.IsPaused)),
             };
             sources.AddRange(DesktopSources.Create(desktop));
+            // the host and the extension ids `wintrail browser install` registered: the manifest the browsers' registry
+            // keys point at (what the browser actually starts), else the one in this data directory
+            InstalledHost? Installed() => HostInstall.FindInstalled(OperatingSystem.IsWindows() ? new CurrentUserHostRegistry() : null, store.Root);
+            sources.Add(new BrowserSource(new BrowserSourceOptions
+            {
+                Domains = privacy.AllowedDomains,
+                Values = config.ValuePermission,
+                Dialogs = config.BrowserDialogs,
+                IsPaused = store.IsPaused,
+                Refs = desktop.Refs,
+                Listener = new PipeBrowserListener(BrowserPipe.NameForCurrentUser())
+                {
+                    VerifyClientImage = image => Installed()?.HostPaths.Any(p => HostInstall.IsSameFile(image, p)) == true,
+                },
+                Installed = Installed,
+                Log = log,
+            }));
 
             store.Log ??= log;
             if (config.ResumeOnStart) store.SetPaused(false);
