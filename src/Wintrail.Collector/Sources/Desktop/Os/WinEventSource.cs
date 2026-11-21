@@ -241,8 +241,13 @@ public sealed class WinEventSource(DesktopContext context) : ISource
             var info = res.Info;
             if (res.Value != null && info.ControlTypeId is UiaIds.EditType or UiaIds.DocumentType && info.Name == res.Value)
                 info.Name = null; // some edits expose their content as the name
-            subject = DesktopEvents.ElementSubject(info, context.Refs, topRef, exe, f.RootClass, f.Title);
-            context.Refs.NoteTopLevel(subject.Ref!, root);
+            // the event's window is reliable unless the element was found as "the focused element"; then prefer the
+            // element's own window handle, then the window it was last reliably seen in, then the event's window
+            long reliable = ReliableWindow(res.ViaFocused, root, info.NativeHwnd != 0 ? Win.Root((nint)info.NativeHwnd) : 0);
+            nint top = (nint)context.Refs.ResolveTopLevel(context.Refs.Element(info), reliable, root, h => Win.IsWindow((nint)h));
+            string topClass = top == root ? f.RootClass : Win.ClassName(top);
+            if (top != 0) topRef = context.Refs.TopLevel(top, topClass);
+            subject = DesktopEvents.ElementSubject(info, context.Refs, topRef, exe, topClass, top == root ? f.Title : Win.Text(top));
         }
         else subject = new RawSubject("Element") { TopLevelRef = topRef, ClassName = f.ClassName.Length > 0 ? f.ClassName : null };
 
@@ -278,6 +283,12 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         }
         return e;
     }
+
+    /// <summary>The window an element event reliably names: the event's own window, unless the element was found as
+    /// "the focused element" — then only the element's own window handle counts (a focus WinEvent can still name the
+    /// dialog that is closing while the focus is already back in the main window). 0 = unknown.</summary>
+    internal static long ReliableWindow(bool viaFocused, long eventRoot, long elementOwnRoot) =>
+        elementOwnRoot != 0 ? elementOwnRoot : viaFocused ? 0 : eventRoot;
 
     private RawEvent Ime(Fact f, RawApp? app)
     {

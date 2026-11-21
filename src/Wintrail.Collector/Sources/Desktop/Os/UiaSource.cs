@@ -44,6 +44,7 @@ public sealed class UiaSource(DesktopContext context) : ISource
     private readonly Channel<(string rid, int pid, string elementRef, nint top)> _pathRequests =
         Channel.CreateBounded<(string, int, string, nint)>(new BoundedChannelOptions(100) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
     private long _paths;
+    private long _extractUs, _extractMaxUs, _lookupUs, _lookupMaxUs;
     private long _callbacks, _cbTotalUs, _cbMaxUs, _cbErrors, _throttled, _filtered, _subErrors;
 
     private sealed class Sub
@@ -148,7 +149,9 @@ public sealed class UiaSource(DesktopContext context) : ISource
         return $"subscriptions={_subs.Values.Count(s => s.State == 1)} subErrors={Interlocked.Read(ref _subErrors)} callbacks={cb} " +
                $"cbAvgUs={(cb == 0 ? 0 : Interlocked.Read(ref _cbTotalUs) / cb)} cbMaxUs={Interlocked.Read(ref _cbMaxUs)} " +
                $"cbErrors={Interlocked.Read(ref _cbErrors)} throttled={Interlocked.Read(ref _throttled)} filtered={Interlocked.Read(ref _filtered)} " +
-               $"initialDropped={context.Properties.Dropped} paths={Interlocked.Read(ref _paths)}";
+               $"initialDropped={context.Properties.Dropped} paths={Interlocked.Read(ref _paths)} " +
+               $"extract{{avgUs={(cb == 0 ? 0 : Interlocked.Read(ref _extractUs) / cb)} maxUs={Interlocked.Read(ref _extractMaxUs)}}} " +
+               $"lookup{{avgUs={(cb == 0 ? 0 : Interlocked.Read(ref _lookupUs) / cb)} maxUs={Interlocked.Read(ref _lookupMaxUs)}}}";
     }
 
     private void Loop()
@@ -171,6 +174,11 @@ public sealed class UiaSource(DesktopContext context) : ISource
             try { a6.ConnectionRecoveryBehavior = (ConnectionRecoveryBehaviorOptions)1; } catch (COMException) { }
         }
         _cache = Uia.ElementCache(auto, live: false);
+        // warm up what the callbacks use (time zone, F# path rendering, process lookup), so the first callbacks do not
+        // pay for one-time initialisation
+        _ = context.Clock();
+        _ = PathStepInfo.Render([new PathStepInfo("Pane", Name: "warm-up")]);
+        _ = Processes.Exe(Environment.ProcessId);
         _focus = new FocusHandler(this);
         auto.AddFocusChangedEventHandler(_cache, _focus);
     }
@@ -280,7 +288,24 @@ public sealed class UiaSource(DesktopContext context) : ISource
     /// <param name="fallbackRoot">used only when neither the event nor earlier events tell the element's window.</param>
     private (ElementInfo info, RawSubject subject, RawApp app, string exe)? Describe(IUIAutomationElement sender, long root, int pid, long fallbackRoot = 0)
     {
-        var info = Uia.Extract(sender);
+        long t0 = Stopwatch.GetTimestamp();
+        var info = Uia.Extract(sender); // cached properties: in-process COM calls only
+        long t1 = Stopwatch.GetTimestamp();
+        Add(ref _extractUs, ref _extractMaxUs, t0, t1);
+        try { return Describe(info, root, pid, fallbackRoot); }
+        finally { Add(ref _lookupUs, ref _lookupMaxUs, t1, Stopwatch.GetTimestamp()); }
+    }
+
+    private static void Add(ref long total, ref long max, long from, long to)
+    {
+        long us = (to - from) * 1_000_000 / Stopwatch.Frequency;
+        Interlocked.Add(ref total, us);
+        if (us > Interlocked.Read(ref max)) Interlocked.Exchange(ref max, us);
+    }
+
+    /// <summary>Process, window and ref lookups for an extracted element (Win32 calls that do not message the target).</summary>
+    private (ElementInfo info, RawSubject subject, RawApp app, string exe)? Describe(ElementInfo info, long root, int pid, long fallbackRoot)
+    {
         if (info.Pid == 0) info.Pid = pid;
         if (info.Pid == _ownPid) return null;
         var exe = Processes.Exe(info.Pid);

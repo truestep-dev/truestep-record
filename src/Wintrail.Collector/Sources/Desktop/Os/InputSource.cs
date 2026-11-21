@@ -34,7 +34,32 @@ public sealed class InputSource(DesktopContext context) : ISource
 
     /// <summary>What a hook callback captures: the message, the key code or pointer position, and the OS time. Nothing
     /// else happens in the callback; the key code is classified (and dropped for typing) on the consumer thread.</summary>
-    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, uint Time);
+    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, uint Time, nint Foreground = 0);
+
+    /// <summary>
+    /// What was known about the target of a key when it was taken off the hook queue (within ~15 ms of the press):
+    /// the foreground window, its process and app, and its window subject. Captured then, because the window can be gone
+    /// by the time the key is attributed (Alt+Y closes the dialog it was pressed in). Equal = same window and process.
+    /// </summary>
+    internal sealed record KeyContext(long Foreground, int Pid, RawApp? App, RawSubject? Window)
+    {
+        public bool Equals(KeyContext? other) => other is not null && other.Foreground == Foreground && other.Pid == Pid;
+        public override int GetHashCode() => HashCode.Combine(Foreground, Pid);
+    }
+
+    /// <summary>
+    /// App and subject of a key: the element focused at key time when it belongs to the key's process; else the window
+    /// captured at key time; the app from the key-time capture, else from the focus. Null when nothing at all is known
+    /// (then the key cannot be attributed to an application and would not be recorded anyway).
+    /// </summary>
+    internal static (RawApp app, RawSubject subject)? Attribute(KeyContext ctx, FocusFact? focusAtKeyTime)
+    {
+        int pid = ctx.Pid != 0 ? ctx.Pid : focusAtKeyTime?.Pid ?? 0;
+        var app = ctx.App ?? (focusAtKeyTime != null && focusAtKeyTime.Pid == pid ? focusAtKeyTime.App : null);
+        if (app == null) return null;
+        var subject = KeySubject(focusAtKeyTime, pid) ?? ctx.Window ?? new RawSubject("Process") { Name = Path.GetFileName(app.Exe) };
+        return (app, subject);
+    }
 
     private readonly ConcurrentQueue<RawInput> _queue = new();
     private int _queued;
@@ -126,7 +151,7 @@ public sealed class InputSource(DesktopContext context) : ISource
         {
             long t0 = Stopwatch.GetTimestamp();
             var s = (KBDLLHOOKSTRUCT*)(nint)lParam;
-            Enqueue(new RawInput(false, (uint)(nuint)wParam, (int)s->vkCode, 0, 0, s->time));
+            Enqueue(new RawInput(false, (uint)(nuint)wParam, (int)s->vkCode, 0, 0, s->time, PInvoke.GetForegroundWindow()));
             Measure(t0);
         }
         return PInvoke.CallNextHookEx(_keyHook, code, wParam, lParam);
@@ -149,9 +174,9 @@ public sealed class InputSource(DesktopContext context) : ISource
     private void Consume(ChannelWriter<RawEvent> output, UiaWorker worker, CancellationToken stop)
     {
         var keys = new KeyClassifier();
-        var slicer = new KeySlicer<long>();
+        var slicer = new KeySlicer<KeyContext>();
         var clicks = new ClickClassifier(Win.DoubleClickTime(), Win.Metric(SYSTEM_METRICS_INDEX.SM_CXDOUBLECLK), Win.Metric(SYSTEM_METRICS_INDEX.SM_CYDOUBLECLK));
-        var deferred = new Queue<(DateTimeOffset t, KeyFact fact, nint fg)>();
+        var deferred = new Queue<(DateTimeOffset t, KeyFact fact, KeyContext ctx)>();
         long lastStats = Environment.TickCount64;
         void Write(RawEvent? e)
         {
@@ -166,7 +191,7 @@ public sealed class InputSource(DesktopContext context) : ISource
             while (deferred.TryPeek(out var d) && (all || now - d.t >= KeyAttributionDelay))
             {
                 deferred.Dequeue();
-                Write(KeyEvent(d.fact.Verb!, d.t, d.fg, d.fact.Keys, 1));
+                Write(KeyEvent(d.fact.Verb!, d.t, d.ctx, d.fact.Keys, 1));
             }
         }
         while (true)
@@ -189,12 +214,12 @@ public sealed class InputSource(DesktopContext context) : ISource
                     if (!down && r.Message is not (WM_KEYUP or WM_SYSKEYUP)) continue;
                     var fact = keys.OnKey(r.Vk, down); // the key code goes no further than this
                     if (fact.Kind == KeyKind.None) continue;
-                    nint fg = Win.Foreground();
-                    if (fact.Kind == KeyKind.Typing) Write(Slice(slicer.Key(t, fg)));
+                    var ctx = Capture(r.Foreground != 0 ? r.Foreground : Win.Foreground());
+                    if (fact.Kind == KeyKind.Typing) Write(Slice(slicer.Key(t, ctx)));
                     else
                     {
                         Write(Slice(slicer.Interrupt()));
-                        deferred.Enqueue((t, fact, fg));
+                        deferred.Enqueue((t, fact, ctx));
                     }
                 }
                 catch (Exception ex) { Health.RecordError($"{ex.GetType().Name}: {ex.Message}"); }
@@ -206,18 +231,21 @@ public sealed class InputSource(DesktopContext context) : ISource
         }
     }
 
-    private RawEvent? Slice(KeySlicer<long>.Slice? s) => s == null ? null : KeyEvent("key", s.Start, (nint)s.Target, null, s.Count);
+    private RawEvent? Slice(KeySlicer<KeyContext>.Slice? s) => s == null ? null : KeyEvent("key", s.Start, s.Target, null, s.Count);
+
+    private KeyContext Capture(nint fg)
+    {
+        if (fg == 0) return new KeyContext(0, 0, null, null);
+        int pid = Win.Pid(fg);
+        return pid == 0 ? new KeyContext(fg, 0, null, null) : new KeyContext(fg, pid, Processes.App(pid, fg), WindowSubject(fg));
+    }
 
     /// <summary>A keyboard fact, attributed to the element that had the focus when the key was pressed (the focus
     /// history at <paramref name="t"/>, not the focus now: the key may have opened a dialog that took the focus).</summary>
-    private RawEvent? KeyEvent(string verb, DateTimeOffset t, nint fg, string? keys, int count)
+    private RawEvent? KeyEvent(string verb, DateTimeOffset t, KeyContext ctx, string? keys, int count)
     {
-        if (fg == 0) return null;
-        int pid = Win.Pid(fg);
-        var exe = Processes.Exe(pid);
-        if (!context.Allowed(exe)) return null;
-        var app = Processes.App(pid, fg);
-        var subject = KeySubject(context.Refs.FocusAt(t), pid) ?? WindowSubject(fg);
+        if (Attribute(ctx, context.Refs.FocusAt(t)) is not var (app, subject)) return null;
+        if (!context.Allowed(app.Exe)) return null;
         return new RawEvent(SourceNames.Input, t, verb, subject) { App = app, Payload = DesktopEvents.InputPayload(keys), Count = count };
     }
 

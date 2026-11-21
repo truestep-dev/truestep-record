@@ -138,3 +138,81 @@ public class VmRegressionTests
         Assert.False(RuntimeHelpers.IsReferenceOrContainsReferences<InputSource.RawInput>());
     }
 }
+
+/// <summary>Regressions from the second VM run (wintrail-wt2-default, rec-20261121-050800-2f41).</summary>
+public class VmRegression2Tests
+{
+    private static readonly DateTimeOffset T = new(2026, 11, 21, 5, 8, 0, TimeSpan.Zero);
+    private static DateTimeOffset At(double s) => T.AddSeconds(s);
+    private static readonly RawApp App = new(7740, "WpfOrderApp.exe", "受注入力 - WpfOrderApp", "Wpf");
+    private const long Main = 0x1660456, Confirm = 0x3B0A1C;
+
+    /// <summary>A: Alt+Y on the 確認 dialog (≈35.6 s) was dropped: it was attributed 150 ms later, after the dialog
+    /// window was destroyed, so its process could not be found. The dialog_close / focus it caused (seq 81–85) had
+    /// actor app and no causedBy.</summary>
+    [Fact]
+    public void AKeyThatClosesItsWindowIsStillRecordedAndCausesTheClose()
+    {
+        var refs = new RefRegistry();
+        var w1 = refs.TopLevel(Main, "HwndWrapper[WpfOrderApp;;1]");
+        var save = DesktopEvents.ElementSubject(new ElementInfo { Pid = 7740, RuntimeId = "7.7740.1", ControlTypeId = UiaIds.ButtonType, AutomationId = "btnSave", FrameworkId = "WPF" }, refs, w1, App.Exe);
+        refs.NoteTopLevel(save.Ref!, Main);                                              // invoke from the main window's subscription (seq 79)
+        var d2 = refs.TopLevel(Confirm, "#32770");
+        var yes = DesktopEvents.ElementSubject(new ElementInfo { Pid = 7740, RuntimeId = "42.3869212.6", ControlTypeId = UiaIds.ButtonType, AutomationId = "6", Name = "Yes" }, refs, d2, App.Exe);
+        refs.SetFocus(At(33.585), new FocusFact(7740, yes, App));                         // seq 78
+
+        // captured when the key was taken off the hook queue, while the dialog still existed
+        var ctx = new InputSource.KeyContext(Confirm, 7740, App with { Title = "確認" }, new RawSubject("Dialog") { Ref = d2 });
+        refs.Forget(Confirm);                                                            // window_destroy (35.634) before attribution
+        var (app, subject) = InputSource.Attribute(ctx, refs.FocusAt(At(35.610)))!.Value;
+        Assert.Equal(yes.Ref, subject.Ref);
+        Assert.Equal(d2, subject.TopLevelRef);
+        Assert.Equal(7740, app.Pid);
+
+        // captured too late (window already gone): the focus at key time still names the app
+        var late = InputSource.Attribute(new InputSource.KeyContext(Confirm, 0, null, null), refs.FocusAt(At(35.610)))!.Value;
+        Assert.Equal((yes.Ref, 7740), (late.subject.Ref, late.app.Pid));
+        // nothing known at all: no app, nothing to attribute
+        Assert.Null(InputSource.Attribute(new InputSource.KeyContext(0, 0, null, null), null));
+        // a window captured but no focus in it: the window
+        var win = InputSource.Attribute(ctx, null)!.Value;
+        Assert.Equal(d2, win.subject.Ref);
+
+        var enc = new EventEncoder("rec-20261121-050800-2f41");
+        var key = enc.Encode(new FusedEvent(new RawEvent(SourceNames.Input, At(35.610), "shortcut", subject) { App = app, Payload = DesktopEvents.InputPayload("Alt+Y") }, [SourceNames.Input], 1));
+        var close = enc.Encode(new FusedEvent(new RawEvent(SourceNames.WinEvent, At(35.630), "dialog_close", new RawSubject("Dialog") { Ref = d2 }) { App = App }, [SourceNames.WinEvent], 1));
+        Assert.Equal("Alt+Y", (string?)key["payload"]!["keys"]);
+        Assert.Equal((long)key["seq"]!, (long)close["causedBy"]!);
+        Assert.Equal("user", (string?)close["actor"]);
+    }
+
+    [Fact]
+    public void KeyContextsAreTheSameTargetWhenWindowAndProcessMatch()
+    {
+        var a = new InputSource.KeyContext(Main, 7740, App, new RawSubject("Window") { Ref = "w1" });
+        var b = new InputSource.KeyContext(Main, 7740, App with { Title = "renamed" }, null);
+        Assert.Equal(a, b);                                                               // a title change does not split typing
+        Assert.NotEqual(a, new InputSource.KeyContext(Confirm, 7740, App, null));
+    }
+
+    /// <summary>B: focus back on btnSave (seq 81, 35.627) still had topLevelRef d2: the focus WinEvent named the closing
+    /// dialog, the element was found as "the focused element", and the dialog was taken as its window.</summary>
+    [Fact]
+    public void FocusFoundAsTheFocusedElementUsesTheElementsKnownWindow()
+    {
+        Assert.Equal(0, WinEventSource.ReliableWindow(viaFocused: true, eventRoot: Confirm, elementOwnRoot: 0));
+        Assert.Equal(Main, WinEventSource.ReliableWindow(viaFocused: true, eventRoot: Confirm, elementOwnRoot: Main));
+        Assert.Equal(Confirm, WinEventSource.ReliableWindow(viaFocused: false, eventRoot: Confirm, elementOwnRoot: 0));
+
+        var refs = new RefRegistry();
+        var w1 = refs.TopLevel(Main, "HwndWrapper[WpfOrderApp;;1]");
+        var d2 = refs.TopLevel(Confirm, "#32770");
+        var save = new ElementInfo { Pid = 7740, RuntimeId = "7.7740.1", ControlTypeId = UiaIds.ButtonType, AutomationId = "btnSave" };
+        var e5 = refs.Element(save);
+        refs.NoteTopLevel(e5, Main);                                                      // invoke, seq 79
+        long top = refs.ResolveTopLevel(e5, WinEventSource.ReliableWindow(true, Confirm, 0), Confirm, _ => true);
+        Assert.Equal(w1, refs.TopLevel(top, (string?)null));                              // was d2
+        Assert.Equal(Main, refs.KnownTopLevel(e5));                                       // and the dialog was not remembered as its window
+        Assert.NotEqual(d2, w1);
+    }
+}

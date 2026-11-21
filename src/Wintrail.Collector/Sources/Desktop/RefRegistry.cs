@@ -22,6 +22,7 @@ public sealed class RefRegistry : IElementCatalog
     private readonly Dictionary<string, string> _elements = [];
     private readonly Dictionary<string, ElementDescription> _descriptions = [];
     private readonly Dictionary<string, long> _elementTop = [];
+    private readonly Dictionary<string, string> _renderedPaths = [];
     private readonly List<(DateTimeOffset t, FocusFact f)> _focus = [];
     private int _w, _d, _e;
     public const int FocusHistory = 64;
@@ -119,14 +120,20 @@ public sealed class RefRegistry : IElementCatalog
     public void SetPath(string elementRef, IReadOnlyList<PathStepInfo> path)
     {
         lock (_lock)
-            if (_descriptions.TryGetValue(elementRef, out var d)) _descriptions[elementRef] = d with { Path = path };
+            if (_descriptions.TryGetValue(elementRef, out var d)) { _descriptions[elementRef] = d with { Path = path }; _renderedPaths.Remove(elementRef); }
     }
 
     /// <summary>The rendered <c>subject.path</c> of an element, when known.</summary>
     public string? PathOf(string elementRef)
     {
         lock (_lock)
-            return _descriptions.TryGetValue(elementRef, out var d) && d.Path != null ? PathStepInfo.Render(d.Path) : null;
+        {
+            // rendered once per element: this runs in UIA callbacks
+            if (_renderedPaths.TryGetValue(elementRef, out var p)) return p;
+            if (!_descriptions.TryGetValue(elementRef, out var d) || d.Path == null) return null;
+            if (_renderedPaths.Count > MaxElements) _renderedPaths.Clear();
+            return _renderedPaths[elementRef] = PathStepInfo.Render(d.Path);
+        }
     }
 
     public bool HasPath(string elementRef) { lock (_lock) return _descriptions.TryGetValue(elementRef, out var d) && d.Path != null; }

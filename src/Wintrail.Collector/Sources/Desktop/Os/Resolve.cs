@@ -13,6 +13,9 @@ internal sealed record Resolved(ElementInfo Info, string Ref, string? Value, str
     public IReadOnlyList<string> Inner { get; init; } = [];
     /// <summary>Refs of ancestors above <see cref="Info"/> that were fetched anyway (an effect on them is the same press).</summary>
     public IReadOnlyList<string> Ancestors { get; init; } = [];
+    /// <summary>Found as the focused element, not through the event's own window: the event's window says nothing
+    /// about where the element lives (a focus WinEvent can still name a dialog that is closing).</summary>
+    public bool ViaFocused { get; init; }
 }
 
 /// <summary>
@@ -35,7 +38,7 @@ internal static class Resolve
                 if (f != null)
                 {
                     var info = Uia.Extract(f);
-                    if (info.Pid == r.Pid) return Finish(c, f, info, r, dc, exe);
+                    if (info.Pid == r.Pid) return Finish(c, f, info, r with { TopLevel = 0 }, dc, exe) with { ViaFocused = true };
                 }
             }
             catch (Exception ex) when (ex is COMException or ArgumentException) { /* fall through */ }
