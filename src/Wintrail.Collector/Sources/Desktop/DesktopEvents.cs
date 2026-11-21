@@ -150,7 +150,7 @@ public static class DesktopEvents
         string? topLevelClass = null, string? topLevelTitle = null)
     {
         var controlType = info.ControlTypeId != 0 ? info.ControlType ?? UiaIds.ControlTypeName(info.ControlTypeId) : null;
-        var name = string.IsNullOrEmpty(info.Name) ? null : info.Name;
+        var name = ValuePolicy.LabelName(info); // the name of an edit / document / value element may be its content
         var description = topLevelExe == null ? null
             : new ElementDescription(info.AutomationId, name, controlType, info.ClassName, info.FrameworkId, null, topLevelExe, topLevelClass, topLevelTitle);
         var r = refs.Element(info, description);

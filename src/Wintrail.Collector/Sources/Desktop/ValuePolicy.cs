@@ -24,6 +24,17 @@ public sealed class ValuePolicy(bool readValues, IEnumerable<string>? denyApps =
 
     public string? DenyReason(ElementInfo e, string? exe) => DenyReason(e.IsPassword, exe, e.ControlTypeId, e.ExpandState);
 
+    /// <summary>
+    /// The Name of an edit, a document, or any element with a value pattern can be its content (some edits expose their
+    /// text as the name; Chromium links are named by their text). Such names are treated as values: never written as
+    /// <c>subject.name</c> or in elements.json, and a name change is a value change under this policy (NotRead by default).
+    /// </summary>
+    public static bool NameIsValue(ElementInfo e) =>
+        e.ControlTypeId is UiaIds.EditType or UiaIds.DocumentType || e.HasValue;
+
+    /// <summary>The name that may be written as a label (null when it may be content).</summary>
+    public static string? LabelName(ElementInfo e) => NameIsValue(e) || string.IsNullOrEmpty(e.Name) ? null : e.Name;
+
     /// <summary>The value to record: <c>NotRead</c> unless allowed; the privacy filter masks <c>Plain</c> later.</summary>
     public static Pipeline.RawValue ToRaw(string? denyReason, string? text) =>
         denyReason != null || text == null ? Pipeline.RawValue.NotReadValue

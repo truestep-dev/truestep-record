@@ -378,8 +378,17 @@ public sealed class UiaSource(DesktopContext context) : ISource
         {
             var label = UiaEventMap.StateLabel(propertyId, newValue);
             if (!context.Properties.Accept(r, propertyId, label, t, out var previous)) return;
-            after = string.IsNullOrEmpty(label) ? RawValue.EmptyValue : new RawValue.Label(label);
-            before = previous == null ? null : previous.Length == 0 ? RawValue.EmptyValue : new RawValue.Label(previous);
+            if (propertyId == UiaIds.Name && ValuePolicy.NameIsValue(d.info))
+            {
+                // the name of an edit / document / value element may be its content: a value under the value policy
+                after = ValuePolicy.ToRaw(context.Values.DenyReason(d.info, d.exe), label);
+                before = null;
+            }
+            else
+            {
+                after = string.IsNullOrEmpty(label) ? RawValue.EmptyValue : new RawValue.Label(label);
+                before = previous == null ? null : previous.Length == 0 ? RawValue.EmptyValue : new RawValue.Label(previous);
+            }
         }
         Emit(new RawEvent(SourceNames.Uia, t, map.verb, d.subject)
             { App = d.app, Before = before, After = after, Payload = DesktopEvents.ElementPayload(map.property, d.info.FrameworkId) });

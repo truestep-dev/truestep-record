@@ -357,8 +357,9 @@ public sealed class WinEventSource(DesktopContext context) : ISource
                 }
                 e = e with { Before = before, After = after };
                 break;
-            case "name_change" when res?.Info.Name is { } n:
-                e = e with { After = new RawValue.Label(n) };
+            case "name_change" when res?.Info is { Name: { } n } ni:
+                // the name of an edit / document / value element may be its content: a value under the value policy
+                e = e with { After = ValuePolicy.NameIsValue(ni) ? ValuePolicy.ToRaw(context.Values.DenyReason(ni, exe), n) : new RawValue.Label(n) };
                 break;
         }
         return e;
