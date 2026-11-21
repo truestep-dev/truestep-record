@@ -18,7 +18,7 @@ possible, and that you stay in control of it.
 
 | Setting | Default | Change with |
 |---|---|---|
-| Applications recorded | **none** | `wintrail record --allow EXCEL.EXE,notepad.exe` (`*` = all) |
+| Applications recorded | **none** (command line); the tray app proposes Excel, Word, PowerPoint, Outlook, Edge, Chrome, Explorer and Notepad in its consent dialog and records nothing until you agree | `wintrail record --allow EXCEL.EXE,notepad.exe` (`*` = all); tray: *Settings…* |
 | Applications never recorded | password managers (KeePass, KeePassXC, 1Password, Bitwarden) | — (always excluded) |
 | Folders for file events | **none** | `--folder <dir>` (repeatable) |
 | Reading field / cell values | **off** (`NotRead`) | `--read-values` |
@@ -128,9 +128,10 @@ the same installation. Treat it like the recording.
 | Action | Command |
 |---|---|
 | See exactly what was recorded | `wintrail view` (the same text Claude sees), or `wintrail export --out events.jsonl` |
-| Pause immediately | `wintrail pause` — events are discarded, not buffered; `wintrail resume` to continue |
+| Pause immediately | `wintrail pause` — events are discarded, not buffered; `wintrail resume` to continue. Tray: *Pause*, *Pause for 15 min* (resumes by itself), *Resume* |
+| See it from the tray | *Open today's timeline* (a plain-text copy in `%TEMP%\wintrail`, deleted when the tray app exits or purges), *Export* |
 | Delete one recording | `wintrail purge <recording> --yes` |
-| Delete everything | `wintrail purge --yes` (all recordings, the data key, the hash key and the pause flag; stop the recorder first) |
+| Delete everything | `wintrail purge --yes` (all recordings, the data key, the hash key and the pause flag; stop the recorder first). Tray: *Delete all data…* (stops, purges, starts a fresh recording) |
 | Delete old events now | `wintrail prune [--retain-days <n>] [--max-size-mb <n>]` (the recorder also does this at start and daily) |
 
 ## Local only
@@ -147,10 +148,16 @@ the same installation. Treat it like the recording.
 Planned, not in this repository yet — do not rely on them:
 
 * automatic stop at the end of the recording period;
-* a tray icon that is always visible while recording;
 * per-control rules that forbid reading specific controls known to react to reads (today: per application, plus the
   built-in control rules above);
 * a log of what was handed to MCP clients.
+
+## Tray app consent
+
+The tray app (`wintrail-tray`) shows, before anything is recorded, what is and is not recorded and which applications;
+recording starts only after you agree, and the answer is kept in `tray-settings.json` (a declined or unreadable answer
+means the dialog is shown again at the next start, and declining also removes "Start at sign-in"). Its icon is always
+visible while it runs, and shows whether it is recording, paused or partly blind.
 
 ## Recording other people
 

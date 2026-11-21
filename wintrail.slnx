@@ -8,6 +8,8 @@
     <Project Path="src/Wintrail.Render/Wintrail.Render.fsproj" />
     <Project Path="src/Wintrail.Schema/Wintrail.Schema.fsproj" />
     <Project Path="src/Wintrail.Store/Wintrail.Store.csproj" />
+    <Project Path="src/Wintrail.Tray/Wintrail.Tray.csproj" />
+    <Project Path="src/Wintrail.Tray.Core/Wintrail.Tray.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Wintrail.Collector.Tests/Wintrail.Collector.Tests.csproj" />
@@ -17,5 +19,6 @@
     <Project Path="tests/Wintrail.Render.Tests/Wintrail.Render.Tests.fsproj" />
     <Project Path="tests/Wintrail.Schema.Tests/Wintrail.Schema.Tests.fsproj" />
     <Project Path="tests/Wintrail.Store.Tests/Wintrail.Store.Tests.csproj" />
+    <Project Path="tests/Wintrail.Tray.Tests/Wintrail.Tray.Tests.csproj" />
   </Folder>
 </Solution>

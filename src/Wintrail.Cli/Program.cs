@@ -1,10 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using Wintrail.Collector.Pipeline;
 using Wintrail.Collector.Recording;
-using Wintrail.Collector.Sources.Desktop;
-using Wintrail.Collector.Sources.Excel;
 using Wintrail.Store;
 
 namespace Wintrail.Cli;
@@ -88,55 +85,31 @@ public static class Program
         var allow = a.List("--allow");
         if (allow.Count == 0)
             Console.Error.WriteLine("note: no application allowed (--allow EXCEL.EXE,...): only recording/session/health events will be written.");
-        var retention = Retention(a);
-        var privacy = new PrivacyOptions
+        var config = new RecorderConfig
         {
-            AllowedApps = new(allow, StringComparer.OrdinalIgnoreCase),
-            ValueApps = new(a.List("--allow-values"), StringComparer.OrdinalIgnoreCase),
-            AllowedFolders = a.All("--folder").Select(Path.GetFullPath).ToList(),
-            HashKey = store.GetOrCreateHashKey(),
-        };
-        var id = RecordingStore.NewRecordingId(DateTimeOffset.Now);
-        void Log(string m) => Console.Error.WriteLine($"[wintrail] {m}");
-        var privacyFilter = new PrivacyFilter(privacy); // the keyed HMAC for clipboard text
-        var denyValues = new HashSet<string>(["OUTLOOK.EXE", .. a.List("--value-deny")], StringComparer.OrdinalIgnoreCase);
-        var desktop = new DesktopContext(new DesktopOptions
-        {
+            AllowedApps = allow,
+            ValueApps = a.List("--allow-values"),
+            Folders = a.All("--folder").ToList(),
             ReadValues = a.Flag("--read-values"),
-            ValueDenyApps = denyValues,
-            IsAppAllowed = privacy.AllowsApp,
-            UiaStructureApps = new(a.List("--uia-structure"), StringComparer.OrdinalIgnoreCase),
+            ValueDenyApps = a.List("--value-deny"),
+            UiaStructureApps = a.List("--uia-structure"),
             ClipboardText = !a.Flag("--no-clipboard-text"),
             ElementPaths = !a.Flag("--no-paths"),
             KeepChromeChanges = a.Flag("--keep-chrome-changes") || a.Flag("--office-command-bars"), // old name kept as an alias
-            Folders = privacy.AllowedFolders,
-            Hash = privacyFilter.Hash,
-            Log = Log,
-        });
-        var sources = new List<ISource>
-        {
-            new ExcelSource(new ExcelSourceOptions { ReadValues = a.Flag("--read-values"), Log = Log }),
+            Retention = Retention(a),
         };
-        sources.AddRange(DesktopSources.Create(desktop));
-
-        store.SetPaused(false);
-        if (store.Keys is InsecureTestKeyProvider)
-            Log($"WARNING: the data key is NOT protected ({store.Keys.Kind}, {store.Keys.KeyFile}); for tests only");
-        using var sink = new StoreEventSink(store.OpenWriter(id, new StoreWriterOptions { Retention = retention, Log = Log }));
+        void Log(string m) => Console.Error.WriteLine($"[wintrail] {m}");
+        using var recorder = Recorder.TryOpen(store, config, Log);
+        if (recorder == null)
+        {
+            Console.Error.WriteLine($"wintrail: another recorder (`wintrail record` or the tray app) is already recording into {store.Root}. Stop it first.");
+            return 1;
+        }
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
         if (a.Option("--duration") is { } d) cts.CancelAfter(TimeSpan.FromSeconds(int.Parse(d, CultureInfo.InvariantCulture)));
-        Log($"recording {id} -> {store.DatabaseFile}  (Ctrl+C to stop; `wintrail pause` to pause)");
-        var pipeline = new RecordingPipeline(sources, new PipelineOptions
-        {
-            RecordingId = id,
-            Privacy = privacy,
-            IsPaused = store.IsPaused,
-            Elements = desktop.Refs,
-            SaveElements = sink.SaveElements,
-            Log = Log,
-        }, sink);
-        pipeline.RunAsync(cts.Token).GetAwaiter().GetResult();
+        Log($"recording {recorder.Id} -> {store.DatabaseFile}  (Ctrl+C to stop; `wintrail pause` to pause)");
+        recorder.RunAsync(cts.Token).GetAwaiter().GetResult();
         return 0;
     }
 

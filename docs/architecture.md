@@ -34,6 +34,8 @@ wintrail has two halves that never run in the same process:
 | `Wintrail.Collector` | C# | Sources, channel pipeline, fusion, privacy filter, encoder, store sink and JSONL writer. |
 | `Wintrail.Com` | C# | COM reference ownership for the Windows sources (see below). |
 | `Wintrail.Cli` | C# | The `wintrail` command. |
+| `Wintrail.Tray.Core` | C# | The tray app without a desktop: settings, consent, menu/icon state, texts, icon pixels, recorder lifecycle, Run key. Tested on any OS. |
+| `Wintrail.Tray` | C# | `wintrail-tray`, the notification-area app (WinForms). Records in-process. |
 
 C# is used where Windows APIs, COM and hooks are involved; F# where the work is transforming event sequences.
 
@@ -240,7 +242,10 @@ closes it. `Wintrail.Com` makes ownership explicit and checks it at build time:
   wintrail.db (-wal, -shm)          the store (SQLite, WAL)
   data.key                          data key of the store, protected with DPAPI (CurrentUser)
   key.bin                           per-installation hash key for value hashes (32 random bytes)
-  control.json                      {"paused": true|false}
+  control.json                      {"paused": true|false, "until": "<ISO time>"}  (until: a timed pause)
+  recorder.lock                     held open (no sharing) by the running recorder: one recorder per directory
+  tray-settings.json                the tray app's settings and the consent answer
+  tray.log, tray.log.1              the tray app's diagnostic log (recorder messages, no event data; 1 MB each)
   recordings\<recordingId>\         recordings of older versions (still read; `wintrail migrate` imports them)
     events.jsonl, elements.json
 ```
@@ -271,6 +276,49 @@ Tables of `wintrail.db` (`PRAGMA user_version` = 1):
   directories are deleted by file age. `wintrail prune` applies the same policy on demand.
 * **Failures.** While the database cannot be written (disk full, locked), events stay in memory (up to 100,000, then
   the oldest are dropped and counted) and the write is retried on the next tick.
+
+## Tray app
+
+`wintrail-tray` (`src/Wintrail.Tray`) runs the recorder in its own process for days, for users who do not use a
+terminal. It is split so that everything testable lives in `Wintrail.Tray.Core` (no WinForms; tested on Linux):
+
+```text
+Program (mutex, consent, lock check)
+  └─ TrayApp (NotifyIcon + ContextMenuStrip, 2 s UI timer)          Wintrail.Tray      — Windows UI only
+       ├─ TrayMenuState.From(TrayInputs, TrayText)                   Wintrail.Tray.Core — pure: icon, tooltip, items
+       ├─ RecorderController ── IRecordingSession ── Recorder.TryOpen(store, settings.ToRecorderConfig())
+       ├─ TraySettingsStore (tray-settings.json: load / save / migrate)
+       ├─ StartupRegistration ── IRunKey (RegistryRunKey: HKCU\Software\Microsoft\Windows\CurrentVersion\Run)
+       ├─ TrayData (today's timeline via Wintrail.Render, export via Wintrail.Export), StoreStats (count / size)
+       └─ IconPixels (ARGB pixels → .ico bytes; no binary assets, no native handles)
+```
+
+* **Same recorder as the CLI.** `Recorder.TryOpen` (`Wintrail.Collector.Recording`) composes the sources, the pipeline
+  and the store sink for both `wintrail record` and the tray app from a `RecorderConfig`. It takes
+  `recorder.lock` (opened with `FileShare.None`; released by the OS if the process dies), so only one recorder writes a
+  data directory: the CLI prints an error, the tray app refuses to start. The tray app passes
+  `ResumeOnStart = false`, so a pause survives a sign-out; the CLI clears it as before.
+* **Consent first.** Until `tray-settings.json` says `"consent": "Accepted"` the recorder is not even composed. A
+  corrupt settings file is moved to `tray-settings.json.bad` and the consent dialog is shown again; a file written by a
+  newer version is read but never overwritten. A version-less (hand-written) file is migrated (comma-separated lists,
+  `"consent": true`).
+* **Control.** Pause / resume write `control.json`, which the pipeline polls every second (so `wintrail pause` from a
+  terminal works too). *Pause for 15 min* writes `"until"`; the pipeline resumes by itself once it has passed, even if
+  the tray app was restarted meanwhile. *Mark* calls `RecordingPipeline.Mark`, which writes a `mark` event (`actor`
+  user, payload `Mark` with the label) on the next tick — dropped while paused, like every event.
+* **State.** The UI polls the controller (phase, error) and source health every 2 s; an `Unavailable` or `Stopped`
+  source turns the icon amber and is named in the menu and tooltip (recording continues with the other sources).
+  Event count since local midnight and the store's size are read every 10 s off the UI thread (`StoreStats`: the
+  indexed `t` column and file sizes; nothing is decrypted).
+* **Settings apply on restart.** Every (re)start reads `tray-settings.json`; after saving settings the app offers to
+  restart the recording (a new recording id). *Delete all data* stops the recorder, runs the same purge as
+  `wintrail purge --yes`, deletes the temporary timeline files and starts a fresh recording.
+* **Timeline.** *Open today's timeline* renders every recording with events since midnight (from its first event of
+  today) with the `wintrail view` renderer into `%TEMP%\wintrail\wintrail-<date>.txt` and opens it with the default
+  editor. The file is a plain-text copy; it is deleted on exit and on purge.
+* **Own windows only.** The app shows and activates only its own dialogs; the banned-API list applies to it as well,
+  and it never focuses, activates or acts on another process.
+* **Sign-out.** `SystemEvents.SessionEnded` stops the recorder (final events, element table) within 5 s.
 
 ## Prototype measurements
 
