@@ -237,3 +237,23 @@ let ``browser sample round-trips, validates, and its causes and actors are consi
             match e.subject.path |> Option.filter (fun _ -> e.subject.kind = SubjectKind.Element) with
             | Some p -> Assert.True((ElementPath.tryParse p).IsSome, $"#{e.seq} path {p}")
             | None -> ()
+
+/// samples/lineage-sample.jsonl: a capture → AI prompt (OCR) → answer → copy → paste into Excel chain (docs/lineage.md).
+[<Fact>]
+let ``lineage sample round-trips, validates, and its causes, actors and clipSeqs are consistent`` () =
+    let lines = File.ReadAllLines(Paths.file "samples/lineage-sample.jsonl") |> Array.filter (fun l -> not (String.IsNullOrWhiteSpace l))
+    for line in lines do
+        Assert.Equal(line, Json.serialize (Json.deserialize<Event> line))
+        match SchemaValidation.validate "event" line with
+        | [] -> ()
+        | errs -> failwithf "invalid lineage sample event:\n%s\n%s" line (String.Join("\n", errs))
+    let evs = lines |> Json.parseJsonl
+    Assert.Equal<int64 list>([ 1L .. int64 evs.Length ], evs |> List.map (fun e -> e.seq))
+    let bySeq s = evs |> List.find (fun e -> e.seq = s)
+    for e in evs do
+        Assert.True((Actor.ofEvent e = e.actor), $"#{e.seq} {e.verb}: written {e.actor}, derived {Actor.ofEvent e}")
+        match e.causedBy with
+        | Some c -> Assert.True(c < e.seq && Verbs.isInput (bySeq c).verb, $"#{e.seq} causedBy #{c}")
+        | None -> ()
+    Assert.Contains(evs, fun e -> e.subject.kind = SubjectKind.AiTurn && e.subject.ref = Some "a1")
+    Assert.Contains(evs, fun e -> match e.payload with Some(Payload.ScreenCapture(clipSeq = Some 120L)) -> true | _ -> false)

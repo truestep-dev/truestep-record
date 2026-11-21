@@ -1,0 +1,11 @@
+14:03 "請求一覧"!$B$3 ("請求書管理.xlsx") ← 14:03 pasted ← copied from chatgpt.com Button "コピーする" ← AI answer in chatgpt.com, turn 3 ← prompt (OCR) ← pasted image ← 14:00 screen capture of OrderApp.exe "受注入力 - 受注管理"
+
+#16 14:03:11 value written to "請求一覧"!$B$3 ("請求書管理.xlsx") in EXCEL.EXE (string, 12 chars, masked)
+  ← [certain: pasted into this range (the selection)] #15 14:03:11 pasted into "請求一覧"!$B$3 ("請求書管理.xlsx") in EXCEL.EXE (Ctrl+V)
+    ← [certain: same clipboard sequence number clip#125] #13 14:01:02 clipboard (text, 12 chars, msedge.exe) clip#125
+      ← [certain: the first clipboard change after the copy, same application] #12 14:01:02 copied (command) in chatgpt.com: Button "コピーする"
+        ← [certain: copied inside this answer] #11 14:00:41 AI answer (chatgpt.com, turn 3)
+          ← [certain: same turn] #10 14:00:24 AI prompt (kind: OCR, chatgpt.com, turn 3, 1 attachment(s))
+            ← [certain: attached to the prompt] attachment: pasted image
+              ← [certain: same clipboard sequence number] #5 14:00:09 clipboard (image, ScreenClippingHost.exe) clip#120
+                ← [certain: same clipboard sequence number] #4 14:00:09 screen capture (region, Snipping overlay) of OrderApp.exe "受注入力 - 受注管理"

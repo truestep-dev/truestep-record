@@ -13,7 +13,13 @@
     <Compile Include="Text.fs" />
     <Compile Include="TextFormat.fs" />
     <Compile Include="Digest.fs" />
+    <Compile Include="Lineage.fs" />
     <Compile Include="Context.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- the tool catalog shared with the recorder (lineage step labels) -->
+    <EmbeddedResource Include="../../shared/tool-catalog.json" LogicalName="tool-catalog.json" />
   </ItemGroup>
 
   <ItemGroup>
