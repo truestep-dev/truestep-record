@@ -20,8 +20,10 @@ public static class Program
           wintrail pause | resume     pause/resume the running recording (events are discarded while paused)
           wintrail view [<id>] [--since <seq>] [--budget <tokens>]
                                       print the timeline as text (what Claude sees through MCP)
-          wintrail export [<id>] --out <file>
-                                      copy a recording's events (JSONL)
+          wintrail export [<id>] --out <file> [--format jsonl|ocel|xes] [--case window|day] [--include-recorder]
+                                      export a recording: jsonl (default) copies its events; ocel = OCEL 2.0 JSON and
+                                      xes = IEEE 1849 XES for process mining (--case: XES trace per window stint or day;
+                                      --include-recorder: keep recording_state / source_health). See docs/export.md.
           wintrail purge [<id>] --yes delete one recording, or everything incl. the hash key
           wintrail mcp [args]         run the MCP server (wintrail-mcp) on stdio
 
@@ -161,9 +163,22 @@ public static class Program
     {
         var id = ResolveId(store, a);
         var outPath = a.Option("--out") ?? throw new ArgumentException("export needs --out <file>");
-        // TODO: OCEL 2.0 / XES exporters.
-        File.WriteAllLines(outPath, ReadShared(store.EventsFile(id)));
-        Console.WriteLine($"exported {id} -> {outPath}");
+        var format = a.Option("--format") ?? "jsonl";
+        var file = store.EventsFile(id);
+        if (!File.Exists(file)) throw new ArgumentException($"no such recording: {id}");
+        if (format == "jsonl")
+        {
+            File.WriteAllLines(outPath, ReadShared(file));
+        }
+        else
+        {
+            var elementsFile = store.ElementsFile(id);
+            var elements = File.Exists(elementsFile) ? File.ReadAllText(elementsFile) : null;
+            var text = Wintrail.Export.Exporter.Export(
+                ReadShared(file), elements, format, a.Option("--case") ?? "window", a.Flag("--include-recorder"));
+            File.WriteAllText(outPath, text, new UTF8Encoding(false));
+        }
+        Console.WriteLine($"exported {id} -> {outPath} ({format})");
         return 0;
     }
 
@@ -218,7 +233,7 @@ public static class Program
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--no-clipboard-text", "--no-paths", "--office-command-bars"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--no-clipboard-text", "--no-paths", "--office-command-bars", "--include-recorder"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }
