@@ -219,6 +219,8 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
                             {
                                 Health.LastEventAt = raw.Time;
                                 Interlocked.Increment(ref _events);
+                                if (raw.App is { } pa && raw.Subject.Url is { } pu && Uri.TryCreate(pu, UriKind.Absolute, out var pageUri))
+                                    _lastHost[pa.Pid] = pageUri.Host.ToLowerInvariant(); // the page the user last acted in
                                 if (!output.TryWrite(raw)) Interlocked.Increment(ref _channelFull);
                             }
                         break;
@@ -257,6 +259,13 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
 
     /// <summary>A browser host of this browser process is connected (its page reports can still arrive).</summary>
     public bool HasConnection(int pid) => pid > 0 && _connections.Keys.Any(c => c.Client.Pid == pid);
+
+    private readonly ConcurrentDictionary<int, string> _lastHost = new();
+
+    /// <summary>True when the page last reported by browser <paramref name="pid"/> is on a site whose AI-chat adapter
+    /// works ("ok"): only then a hook copy waits for the page's copy (which names the answer's turn).</summary>
+    public bool HasActiveAiPage(int pid) =>
+        HasConnection(pid) && _lastHost.TryGetValue(pid, out var host) && _ai.TryGetValue(host, out var state) && state == "ok";
 
     private static BrowserClient ClientOf(JsonObject hello)
     {

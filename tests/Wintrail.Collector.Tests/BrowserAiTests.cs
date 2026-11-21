@@ -202,6 +202,20 @@ public class BrowserAiTests
     }
 
     [Fact]
+    public void AHookCopyWaitsOnlyOnAnAiChatPage()
+    {
+        // a browser with a connected host, but the page is not an AI chat with a working adapter: the normal hold
+        var f = new FusionStage(hold: TimeSpan.FromMilliseconds(300)) { WaitForPage = _ => true, WaitForPageCopy = _ => false, PageWait = TimeSpan.FromSeconds(3) };
+        var hook = new RawEvent(SourceNames.Input, Now, "copy", new RawSubject("Element") { Ref = "e3" }) { App = new RawApp(Edge.Pid, "msedge.exe") };
+        Assert.Empty(f.Push(hook));
+        Assert.Single(f.FlushExpired(Now.AddSeconds(1)));
+        // clicks still wait for the page
+        var click = hook with { Verb = "click" };
+        Assert.Empty(f.Push(click));
+        Assert.Empty(f.FlushExpired(Now.AddSeconds(1)));
+    }
+
+    [Fact]
     public void EncodedAiEventsValidateAndParse()
     {
         var map = Map(new RefRegistry());

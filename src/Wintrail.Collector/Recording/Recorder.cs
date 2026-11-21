@@ -159,6 +159,8 @@ public sealed class Recorder : IDisposable
                 SaveElements = sink.SaveElements,
                 // a hook click in a browser with a connected host waits for the page's report of the same click
                 WaitForPage = e => e.App is { Pid: > 0 } a && browser.HasConnection(a.Pid),
+                // a hook copy waits for the page's copy only on an AI chat page with a working adapter
+                WaitForPageCopy = e => e.App is { Pid: > 0 } a && browser.HasActiveAiPage(a.Pid),
                 Log = log,
             };
             var recorder = new Recorder(@lock, () => store.OpenWriter(id, new StoreWriterOptions { Retention = config.Retention with { AllowValuesApps = string.Join(",", config.ValueApps) }, Log = log }), Options, id, store, sources);
