@@ -779,6 +779,10 @@ let private groupKey (e: Event) =
         | _ -> None
     target |> Option.map (fun t -> $"{defaultArg (appOf e) String.Empty}|{e.verb}|{t}")
 
+/// Actions kept before each error / dialog / alert in *Recent actions*, whatever the list limit.
+[<Literal>]
+let private LeadUp = 5
+
 let private recentSection (c: Ctx) =
     // in time order: a values_on carries its window's start, which can be earlier than events written before it
     let shown = c.win |> List.filter shownInRecent |> List.sortBy (fun e -> e.t, e.seq)
@@ -792,12 +796,17 @@ let private recentSection (c: Ctx) =
             []
         |> List.map List.rev
         |> List.rev
-    let errorTimes = c.win |> List.filter isErrorish |> List.map (fun e -> e.t)
     let total = groups.Length
-    let keep = groups |> List.skip (max 0 (total - c.tpl.recentMax))
+    // what is kept: the latest `recentMax` groups, and — whatever the cut — each error / dialog / alert of the period
+    // (the last few) with the actions that led to it, so a burst of noise after an error cannot push its cause out
+    let errorGroups =
+        groups |> List.indexed |> List.filter (fun (_, g) -> g |> List.exists isErrorish) |> List.map fst |> List.rev |> List.truncate 5
+    let leadUp = set [ for i in errorGroups do for j in max 0 (i - LeadUp) .. i -> j ]
+    let latest = set [ max 0 (total - c.tpl.recentMax) .. total - 1 ]
+    let keep = Set.union latest leadUp |> Set.toList |> List.map (fun i -> i, groups[i])
     let items =
         keep
-        |> List.mapi (fun i g ->
+        |> List.map (fun (i, g) ->
             let first = List.head g
             let last = List.last g
             let n = g |> List.sumBy (fun e -> defaultArg e.count 1)
@@ -823,14 +832,14 @@ let private recentSection (c: Ctx) =
                                   $"triggered by the {cause.verb} #{cause.seq}") [ cause.seq ] ]
                     | _ -> []
                 | _ -> []
-            let nearError = c.tpl.errorFocus && errorTimes |> List.exists (fun t -> first.t <= t && t - last.t <= TimeSpan.FromSeconds 60.)
-            let local = i + (if nearError then 500 else 0)
+            // under a budget: newer first, and for the error template an error and its lead-up before everything else
+            let local = (i * 499) / max 1 total + (if c.tpl.errorFocus && leadUp.Contains i then 500 else 0)
             let id = match groupKey first with Some k -> $"recent.#{k}" | None -> $"recent.{first.seq}"
             { item id Basis.Observed $"{hms first.t}{app} {text}" (g |> List.map (fun e -> e.seq)) (prio c "recent" local) with sub = causal })
     let older = total - keep.Length
     let items =
         if older > 0 then
-            items @ [ { item "recent.older" Basis.Observed (tr c.lang $"（これより前の {older} 件はこの一覧の上限のため省略）" $"({older} earlier actions left out: list limit)") [] (prio c "recent" 0) with removable = false } ]
+            items @ [ { item "recent.older" Basis.Observed (tr c.lang $"（このほか {older} 件はこの一覧の上限のため省略）" $"({older} more actions left out: list limit)") [] (prio c "recent" 0) with removable = false } ]
         else items
     { id = "recent"
       title = tr c.lang "直近の操作" "Recent actions"
