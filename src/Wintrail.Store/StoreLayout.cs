@@ -8,7 +8,8 @@ namespace Wintrail.Store;
 ///   data.key                           the store's data key, protected with DPAPI (CurrentUser) — Windows
 ///   data.key.insecure-test             the same key UNPROTECTED — non-Windows test key provider only
 ///   key.bin                            per-installation hash key for value hashes (32 random bytes)
-///   control.json                       {"paused": true|false}
+///   control.json                       {"paused": true|false, "until": "&lt;ISO time&gt;" (optional: a timed pause)}
+///   recorder.lock                      held open by the running recorder (one per data directory)
 ///   recordings/&lt;recordingId&gt;/           legacy recordings (before the store), still read; `wintrail migrate` imports them
 ///     events.jsonl, elements.json
 /// </code>

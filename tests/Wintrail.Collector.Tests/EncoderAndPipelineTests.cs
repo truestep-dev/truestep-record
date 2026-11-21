@@ -129,6 +129,45 @@ public class EncoderAndPipelineTests
         Assert.Equal("Masked", (string?)change["after"]!["kind"]);
         Assert.Equal(nodes.Select((_, i) => (long)i + 1), nodes.Select(n => (long)n["seq"]!));
     }
+
+    [Fact]
+    public async Task MarksAreWrittenAsSchemaValidUserEventsAndDroppedWhilePaused()
+    {
+        var now = T0;
+        bool paused = false;
+        var sw = new StringWriter();
+        using var writer = new JsonlWriter(sw);
+        using var cts = new CancellationTokenSource();
+        var pipeline = new RecordingPipeline([new ScriptedSource([])], new PipelineOptions
+        {
+            RecordingId = "rec-test",
+            Privacy = new PrivacyOptions(),
+            IsPaused = () => paused,
+            Clock = () => now = now.AddMilliseconds(400),
+        }, writer);
+        var run = pipeline.RunAsync(cts.Token);
+        pipeline.Mark("invoice 1 done");
+        await WaitFor(() => sw.ToString().Contains("invoice 1 done"));
+        paused = true;
+        await WaitFor(() => sw.ToString().Contains("\"Paused\""));
+        pipeline.Mark("while paused");
+        await Task.Delay(600);
+        await cts.CancelAsync();
+        await run;
+
+        var nodes = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).ToList();
+        foreach (var n in nodes) Assert.Empty(Repo.SchemaErrors(n));
+        var mark = Assert.Single(nodes, n => (string)n["verb"]! == "mark");
+        Assert.Equal("invoice 1 done", (string?)mark["payload"]!["label"]);
+        Assert.Equal("user", (string?)mark["actor"]);
+        Assert.DoesNotContain("while paused", sw.ToString());
+    }
+
+    private static async Task WaitFor(Func<bool> condition)
+    {
+        for (int i = 0; i < 100 && !condition(); i++) await Task.Delay(50);
+        Assert.True(condition());
+    }
 }
 
 public class RecordingStoreTests : IDisposable
@@ -157,5 +196,36 @@ public class RecordingStoreTests : IDisposable
         Assert.Empty(store.List());
         Assert.False(File.Exists(store.KeyFile));   // purge also forgets the hash key: old hashes become unlinkable
         Assert.False(store.IsPaused());
+    }
+
+    [Fact]
+    public void TimedPauseEndsByItself()
+    {
+        var store = new RecordingStore(_root);
+        var now = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(9));
+        store.SetPaused(true, now.AddMinutes(15));
+        Assert.Equal(now.AddMinutes(15), store.PausedUntil());
+        Assert.True(store.IsPaused(now.AddMinutes(14)));
+        Assert.False(store.IsPaused(now.AddMinutes(15)));
+        store.SetPaused(true);
+        Assert.Null(store.PausedUntil());
+        Assert.True(store.IsPaused(now.AddYears(1)));
+        store.SetPaused(false);
+        Assert.False(store.IsPaused(now));
+    }
+
+    [Fact]
+    public void OneRecorderPerDataDirectory()
+    {
+        Assert.False(RecorderLock.IsHeld(_root));
+        using (var first = RecorderLock.TryAcquire(_root))
+        {
+            Assert.NotNull(first);
+            Assert.Null(RecorderLock.TryAcquire(_root));
+            Assert.True(RecorderLock.IsHeld(_root));
+        }
+        Assert.False(RecorderLock.IsHeld(_root));
+        using var again = RecorderLock.TryAcquire(_root);
+        Assert.NotNull(again);
     }
 }

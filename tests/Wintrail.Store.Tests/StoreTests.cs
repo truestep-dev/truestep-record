@@ -144,6 +144,22 @@ public class RetentionTests
     }
 
     [Fact]
+    public void StatsCountEventsSinceAPointInTimeWithoutTheKey()
+    {
+        using var root = new TempRoot();
+        Assert.Equal(new StoreStats(0, 0), StoreStats.Read(root.Path, root.Keys, Sample));
+        using (var s = root.Open())
+        {
+            s.Append("rec-a", Rows(Sample.AddDays(-1)));
+            s.Append("rec-b", Rows(Sample));
+        }
+        var stats = StoreStats.Read(root.Path, root.Keys, Sample);
+        Assert.Equal(53, stats.EventsSince);
+        Assert.True(stats.Bytes > 0);
+        Assert.Equal(106, StoreStats.Read(root.Path, root.Keys, Sample.AddDays(-2)).EventsSince);
+    }
+
+    [Fact]
     public void ElementsWhoseEventsWerePrunedGoToo()
     {
         using var root = new TempRoot();

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 
@@ -32,7 +33,16 @@ public sealed class PipelineOptions
 public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOptions options, IEventSink writer)
 {
     private long _channelDropped;
+    private readonly ConcurrentQueue<string> _marks = new();
     public long ChannelDropped => Interlocked.Read(ref _channelDropped);
+
+    /// <summary>Places a <c>mark</c> (a bookmark the user placed, e.g. "invoice 1 done") in the recording. Thread-safe;
+    /// written on the next tick. Like every event, a mark is discarded while the recording is paused.</summary>
+    public void Mark(string label)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        _marks.Enqueue(label);
+    }
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -113,6 +123,8 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                     if (paused) continue;
                     EmitAll(fusion.Push(raw));
                 }
+                while (_marks.TryDequeue(out var label))
+                    if (!paused) Recorder("mark", new JsonObject { ["kind"] = "Mark", ["label"] = label });
                 EmitAll(fusion.FlushExpired(now));
                 if (now - lastHealth >= options.HealthInterval) { lastHealth = now; Health(); WriteElements(); }
                 writer.Commit();

@@ -43,21 +43,37 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
         return key;
     }
 
-    public bool IsPaused()
+    /// <summary>True while the pause flag is set and, for a timed pause, its end has not passed.</summary>
+    public bool IsPaused() => IsPaused(DateTimeOffset.Now);
+
+    public bool IsPaused(DateTimeOffset now) => ReadPause() is { } p && (p.Until is not { } until || now < until);
+
+    /// <summary>End of a timed pause (<c>wintrail</c> tray "Pause for 15 min"), or null (not paused, or until resumed).</summary>
+    public DateTimeOffset? PausedUntil() => ReadPause()?.Until;
+
+    private (bool Paused, DateTimeOffset? Until)? ReadPause()
     {
         try
         {
-            if (!File.Exists(ControlFile)) return false;
+            if (!File.Exists(ControlFile)) return null;
             using var doc = JsonDocument.Parse(File.ReadAllText(ControlFile));
-            return doc.RootElement.TryGetProperty("paused", out var p) && p.ValueKind == JsonValueKind.True;
+            var root = doc.RootElement;
+            if (!(root.TryGetProperty("paused", out var p) && p.ValueKind == JsonValueKind.True)) return null;
+            DateTimeOffset? until = root.TryGetProperty("until", out var u) && u.ValueKind == JsonValueKind.String
+                && DateTimeOffset.TryParse(u.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null;
+            return (true, until);
         }
-        catch (Exception ex) when (ex is IOException or JsonException) { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
-    public void SetPaused(bool paused)
+    /// <summary>Sets the pause flag polled by a running recorder. <paramref name="until"/>: the pause ends by itself
+    /// then (the recorder resumes on its next poll; the flag file is left as is).</summary>
+    public void SetPaused(bool paused, DateTimeOffset? until = null)
     {
         Directory.CreateDirectory(Root);
-        File.WriteAllText(ControlFile, paused ? "{\"paused\":true}\n" : "{\"paused\":false}\n");
+        File.WriteAllText(ControlFile, !paused ? "{\"paused\":false}\n"
+            : until is { } u ? $"{{\"paused\":true,\"until\":\"{u.ToString("o", CultureInfo.InvariantCulture)}\"}}\n"
+            : "{\"paused\":true}\n");
     }
 
     /// <summary>Deletes recordings (all, or one id). Purging everything also deletes the database, the data key, the

@@ -288,6 +288,10 @@ public sealed class EventStore : IDisposable
         return list;
     }
 
+    /// <summary>Events (all recordings) at or after <paramref name="since"/> (uses the index on <c>t</c>; nothing is decrypted).</summary>
+    public long CountEventsSince(DateTimeOffset since) =>
+        Scalar(_db, "SELECT count(*) FROM events WHERE t >= $t", ("$t", since.ToUnixTimeMilliseconds())) ?? 0;
+
     public IReadOnlyList<string> RecordingIds()
     {
         using var cmd = _db.CreateCommand();

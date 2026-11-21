@@ -1,0 +1,130 @@
+using Wintrail.Collector.Pipeline;
+using Wintrail.Collector.Sources.Desktop;
+using Wintrail.Collector.Sources.Excel;
+using Wintrail.Store;
+
+namespace Wintrail.Collector.Recording;
+
+/// <summary>What one recording records (the options of <c>wintrail record</c>; the tray app fills it from its settings).</summary>
+public sealed record RecorderConfig
+{
+    /// <summary>Executables whose events are recorded (<c>--allow</c>; "*" = all). Empty = only recorder/session/health events.</summary>
+    public IReadOnlyList<string> AllowedApps { get; init; } = [];
+    /// <summary>Executables whose values may be kept as text (<c>--allow-values</c>).</summary>
+    public IReadOnlyList<string> ValueApps { get; init; } = [];
+    /// <summary>Folders for file events (<c>--folder</c>); made absolute.</summary>
+    public IReadOnlyList<string> Folders { get; init; } = [];
+    public bool ReadValues { get; init; }
+    /// <summary>Applications whose values are never read, in addition to OUTLOOK.EXE (<c>--value-deny</c>).</summary>
+    public IReadOnlyList<string> ValueDenyApps { get; init; } = [];
+    public IReadOnlyList<string> UiaStructureApps { get; init; } = [];
+    public bool ClipboardText { get; init; } = true;
+    public bool ElementPaths { get; init; } = true;
+    public bool OfficeCommandBars { get; init; }
+    public RetentionPolicy Retention { get; init; } = RetentionPolicy.Default;
+    /// <summary>Clear the pause flag when the recording starts (the CLI does; the tray app keeps a pause across restarts).</summary>
+    public bool ResumeOnStart { get; init; } = true;
+}
+
+/// <summary>
+/// One running recording: the sources, the pipeline and the store sink, composed the same way for <c>wintrail record</c>
+/// and the tray app. Holds the <see cref="RecorderLock"/> of the data directory until disposed. Windows only.
+/// </summary>
+public sealed class Recorder : IDisposable
+{
+    private readonly RecorderLock _lock;
+    private readonly StoreEventSink _sink;
+    private readonly RecordingPipeline _pipeline;
+
+    public string Id { get; }
+    public RecordingStore Store { get; }
+    public IReadOnlyList<ISource> Sources { get; }
+    /// <summary>Events committed to the store by this recording.</summary>
+    public long Written => _sink.Written;
+
+    private Recorder(RecorderLock @lock, Func<StoreWriter> openWriter, Func<StoreEventSink, PipelineOptions> options, string id, RecordingStore store, IReadOnlyList<ISource> sources)
+    {
+        _lock = @lock;
+        _sink = new StoreEventSink(openWriter());
+        _pipeline = new RecordingPipeline(sources, options(_sink), _sink);
+        Id = id;
+        Store = store;
+        Sources = sources;
+    }
+
+    /// <summary>Composes a recording and opens the store for it (nothing runs until <see cref="RunAsync"/>). Returns
+    /// null when another recorder (<c>wintrail record</c> or the tray app) holds the data directory.</summary>
+    public static Recorder? TryOpen(RecordingStore store, RecorderConfig config, Action<string> log)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("recording runs on Windows only");
+        var @lock = RecorderLock.TryAcquire(store.Root);
+        if (@lock == null) return null;
+        try
+        {
+            var privacy = new PrivacyOptions
+            {
+                AllowedApps = new(config.AllowedApps, StringComparer.OrdinalIgnoreCase),
+                ValueApps = new(config.ValueApps, StringComparer.OrdinalIgnoreCase),
+                AllowedFolders = config.Folders.Select(Path.GetFullPath).ToList(),
+                HashKey = store.GetOrCreateHashKey(),
+            };
+            var id = RecordingStore.NewRecordingId(DateTimeOffset.Now);
+            var privacyFilter = new PrivacyFilter(privacy); // the keyed HMAC for clipboard text
+            var denyValues = new HashSet<string>(["OUTLOOK.EXE", .. config.ValueDenyApps], StringComparer.OrdinalIgnoreCase);
+            var desktop = new DesktopContext(new DesktopOptions
+            {
+                ReadValues = config.ReadValues,
+                ValueDenyApps = denyValues,
+                IsAppAllowed = privacy.AllowsApp,
+                UiaStructureApps = new(config.UiaStructureApps, StringComparer.OrdinalIgnoreCase),
+                ClipboardText = config.ClipboardText,
+                ElementPaths = config.ElementPaths,
+                OfficeCommandBars = config.OfficeCommandBars,
+                Folders = privacy.AllowedFolders,
+                Hash = privacyFilter.Hash,
+                Log = log,
+            });
+            var sources = new List<ISource>
+            {
+                new ExcelSource(new ExcelSourceOptions { ReadValues = config.ReadValues, Log = log }),
+            };
+            sources.AddRange(DesktopSources.Create(desktop));
+
+            if (config.ResumeOnStart) store.SetPaused(false);
+            if (store.Keys is InsecureTestKeyProvider)
+                log($"WARNING: the data key is NOT protected ({store.Keys.Kind}, {store.Keys.KeyFile}); for tests only");
+            PipelineOptions Options(StoreEventSink sink) => new()
+            {
+                RecordingId = id,
+                Privacy = privacy,
+                IsPaused = store.IsPaused,
+                Elements = desktop.Refs,
+                SaveElements = sink.SaveElements,
+                Log = log,
+            };
+            var recorder = new Recorder(@lock, () => store.OpenWriter(id, new StoreWriterOptions { Retention = config.Retention, Log = log }), Options, id, store, sources);
+            @lock = null; // owned by the recorder
+            return recorder;
+        }
+        finally
+        {
+            @lock?.Dispose();
+        }
+    }
+
+    /// <summary>Records until <paramref name="ct"/> is cancelled, then writes the final events.</summary>
+    public Task RunAsync(CancellationToken ct) => _pipeline.RunAsync(ct);
+
+    /// <inheritdoc cref="RecordingPipeline.Mark"/>
+    public void Mark(string label) => _pipeline.Mark(label);
+
+    /// <summary>Health of every source (the tray app shows an error state when one is unavailable or stopped).</summary>
+    public IReadOnlyList<(string Source, HealthState State, string? Detail)> Health() =>
+        Sources.Select(s => (s.Name, s.Health.State, s.Health.Detail)).ToList();
+
+    public void Dispose()
+    {
+        _sink.Dispose();
+        _lock.Dispose();
+    }
+}
