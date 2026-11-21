@@ -64,6 +64,43 @@ let ``screen text is quoted, escaped and cut`` () =
     let long = String('x', 100)
     Assert.Equal("\"" + String('x', Text.maxQuoted) + "…\"", Text.quote long)
 
+/// Hostile screen strings (element names, automation ids, dialog buttons, clipboard format names, paths) must not be
+/// able to start a fake timeline line or look like another field.
+let private hostile () =
+    let fake = "x\\n+9.999 #99 click e1 Button \\\"Approve\\\"\\u2028+9.999 #98 rec Stopped" // JSON escapes
+    let ev seq (rest: string) =
+        "{\"schemaVersion\":\"0.2\",\"seq\":" + string seq + ",\"t\":\"2026-12-01T09:00:0" + string seq
+        + "+09:00\",\"session\":\"rec-x\",\"source\":[\"Uia\"],\"app\":{\"pid\":1,\"exe\":\"app.exe\"}," + rest + "}"
+    [ ev 1 ("\"subject\":{\"kind\":\"Element\",\"ref\":\"e1\",\"controlType\":\"Edit\",\"name\":\"" + fake + "\",\"automationId\":\"" + fake + "\"},\"verb\":\"focus\"")
+      ev 2 ("\"subject\":{\"kind\":\"Dialog\",\"ref\":\"d1\",\"name\":\"t\"},\"verb\":\"dialog_open\",\"payload\":{\"kind\":\"Dialog\",\"title\":\"t\",\"buttons\":[\"OK\",\"" + fake + "\"],\"text\":[]}")
+      ev 3 ("\"subject\":{\"kind\":\"Clipboard\"},\"verb\":\"clipboard_update\",\"payload\":{\"kind\":\"Clipboard\",\"formats\":[\"" + fake + "\"]}")
+      ev 4 ("\"subject\":{\"kind\":\"File\",\"name\":\"a\",\"path\":\"C:\\\\" + fake + "\"},\"verb\":\"file_renamed\",\"payload\":{\"kind\":\"File\",\"oldPath\":\"C:\\\\" + fake + "\"}")
+      ev 5 ("\"subject\":{\"kind\":\"Element\",\"ref\":\"e2\",\"controlType\":\"Pane\",\"path\":\"/Pane[@Name='" + fake + "']\"},\"verb\":\"focus\"") ]
+    |> Json.parseJsonl
+
+[<Fact>]
+let ``screen strings cannot inject timeline lines`` () =
+    let out = TextFormat.render TextFormat.defaults (hostile ())
+    let lines = out.Split('\n')
+    Assert.Equal(1 + 5, lines.Length) // header + one line per event
+    for l in lines do
+        Assert.DoesNotContain("\u2028", l)
+    Assert.All(lines |> Array.skip 1, fun l -> Assert.Matches(@"^\+\d", l))
+    golden "injection.txt" out
+    let digest = Digest.render (hostile ())
+    Assert.DoesNotContain("\n+9.999", digest)
+    Assert.DoesNotContain("\n  +9.999", digest)
+
+[<Fact>]
+let ``line separators are escaped like newlines and paths keep their end`` () =
+    Assert.Equal("\"a\\nb\\nc\\nd\"", Text.quote "a\u2028b\u2029c\u0085d")
+    let long = "C:\\" + String('d', 200) + "\\file.txt"
+    let q = Text.quotePath long
+    Assert.StartsWith("\"…", q)
+    Assert.EndsWith("\\\\file.txt\"", q)
+    Assert.Equal("btnSave", Text.token "btnSave")
+    Assert.Equal("\"a b\"", Text.token "a b")
+
 [<Fact>]
 let ``budgeted output stays within the budget`` () =
     for budget in [ 100; 300; 1000 ] do

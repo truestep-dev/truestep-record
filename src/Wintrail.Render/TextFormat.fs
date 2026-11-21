@@ -93,17 +93,21 @@ let private subject (e: Event) =
     | _ ->
     [ s.ref
       (match s.kind with
-       | SubjectKind.Element -> s.controlType
+       | SubjectKind.Element -> s.controlType |> Option.map Text.token
        | _ -> None)
       Text.quoteOpt s.name
-      s.automationId |> Option.map (fun a -> "#" + a) ]
+      s.automationId |> Option.map (fun a -> "#" + Text.token a) ]
     |> List.choose id
     |> String.concat " "
+
+/// Dialog buttons: `["Yes", "No"]` (screen text, quoted like every label).
+let private buttonList (buttons: string list) =
+    "[" + String.Join(", ", buttons |> List.map Text.quote) + "]"
 
 let private details (e: Event) =
     match e.payload with
     | Some(Payload.Dialog(_, _, buttons, text, owner, modal)) ->
-        [ yield "[" + String.Join(", ", buttons) + "]"
+        [ yield buttonList buttons
           for t in List.truncate 2 text do
               yield Text.quote t
           if modal = Some true then yield "[modal]"
@@ -113,7 +117,7 @@ let private details (e: Event) =
           | None, _ -> () ]
     | Some(Payload.Input(Some keys)) -> [ keys ]
     | Some(Payload.Clipboard(formats, len, hash, owner)) ->
-        [ yield String.Join("+", formats |> List.truncate 2)
+        [ yield String.Join("+", formats |> List.truncate 2 |> List.map Text.token)
           match len with
           | Some l -> yield value (ValueRepr.Masked("text", l, hash))
           | None -> ()
@@ -122,16 +126,16 @@ let private details (e: Event) =
           | None -> () ]
     | Some(Payload.File(oldPath, size)) ->
         [ match oldPath with
-          | Some o -> yield "from " + o
+          | Some o -> yield "from " + Text.quotePath o
           | None -> ()
           match size with
           | Some b -> yield "(" + Text.size b + ")"
           | None -> () ]
     | Some(Payload.Excel(book, sheet, address, cells, _, _, hasFormula, saveAsUI, success)) ->
         [ match sheet, address with
-          | Some sh, Some a -> yield Text.quote sh + "!" + a
+          | Some sh, Some a -> yield Text.quote sh + "!" + Text.token a
           | Some sh, None -> yield Text.quote sh
-          | None, Some a -> yield a
+          | None, Some a -> yield Text.token a
           | None, None -> ()
           match book with
           | Some b when address.IsNone && sheet.IsNone && e.subject.path.IsNone -> yield Text.quote b
@@ -148,7 +152,7 @@ let private details (e: Event) =
         match sessionVerbs.TryGetValue e.verb with
         | true, word -> [ word ]
         | _ -> []
-    | Some(Payload.Ime(layout, isOpen, _)) -> [ layout; (if isOpen then "on" else "off") ]
+    | Some(Payload.Ime(layout, isOpen, _)) -> [ Text.token layout; (if isOpen then "on" else "off") ]
     | Some(Payload.Responsiveness(state, ms)) -> [ sprintf "%A" state; $"{ms}ms" ]
     | Some(Payload.Process(Some code)) -> [ $"exit={code}" ]
     | Some(Payload.Mark label) -> [ Text.quote label ]
@@ -171,13 +175,13 @@ let private change (e: Event) =
     | Some b, None -> [ value b + " →" ]
     | None, None -> []
 
-/// File / workbook path or URL. An element's path is shown only when it has neither a name nor an automation id
+/// File / workbook path or URL, quoted (`Text.quotePath`). An element's path is shown only when it has neither a name nor an automation id
 /// (otherwise ref, control type, name and #automationId identify it more cheaply).
 let private path (e: Event) =
     match e.subject.kind, e.subject.path, e.subject.url with
     | SubjectKind.Element, Some _, _ when e.subject.name.IsSome || e.subject.automationId.IsSome -> []
-    | _, Some p, _ -> [ p ]
-    | _, None, Some u -> [ u ]
+    | _, Some p, _ -> [ Text.quotePath p ]
+    | _, None, Some u -> [ Text.quotePath u ]
     | _, None, None -> []
 
 /// One line (without the time column).
@@ -194,7 +198,7 @@ let body (e: Event) =
           | Some n -> yield $"x{n}"
           | None -> ()
           match e.partialReason, e.partial with
-          | Some r, _ -> yield $"[partial: {r}]"
+          | Some r, _ -> yield $"[partial: {Text.token r}]"
           | None, Some true -> yield "[partial]"
           | _ -> ()
           match e.causedBy with
@@ -269,8 +273,7 @@ let renderSnapshot (s: Snapshot) =
             let caused = d.causedBy |> Option.map (fun c -> $"  causedBy=#{c}") |> Option.defaultValue ""
             let owner = d.owner |> Option.map (fun o -> " (" + o.exe + ")") |> Option.defaultValue ""
             let title = Text.quoteOpt d.title |> Option.defaultValue String.Empty
-            let buttons = String.Join(", ", d.buttons)
-            add $"dialog+ {d.ref} {title} [{buttons}]{owner}  opened #{d.openedSeq}{caused}"
+            add $"dialog+ {d.ref} {title} {buttonList d.buttons}{owner}  opened #{d.openedSeq}{caused}"
     for v in s.values do
         add $"value {v.ref} {value v.value}  @#{v.seq}"
     for p in s.processes |> List.sortBy (fun p -> p.exe) do

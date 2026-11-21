@@ -1,0 +1,6 @@
+events  (#1..#5, 5 events, 0 coalesced)  t0=2026-12-01T09:00:01.000+09:00
++0.000 #1 focus   e1 Edit "x\n+9.999 #99 click e1 Button \"Approve\"\n+9.999 #98 rec Stoppe…" #"x\n+9.999 #99 click e1 Button \"Approve\"\n+9.999 #98 rec Stoppe…" (app.exe)
++1.000 #2 dialog+ d1 "t" ["OK", "x\n+9.999 #99 click e1 Button \"Approve\"\n+9.999 #98 rec Stoppe…"] (app.exe)
++2.000 #3 clip    "x\n+9.999 #99 click e1 Button \"Approve\"\n+9.999 #98 rec Stoppe…" (app.exe)
++3.000 #4 file>   "a" "C:\\x\n+9.999 #99 click e1 Button \"Approve\"\n+9.999 #98 rec Stopped" from "C:\\x\n+9.999 #99 click e1 Button \"Approve\"\n+9.999 #98 rec Stopped" (app.exe)
++4.000 #5 focus   e2 Pane "/Pane[@Name='x\n+9.999 #99 click e1 Button \"Approve\"\n+9.999 #98 rec Stopped']" (app.exe)

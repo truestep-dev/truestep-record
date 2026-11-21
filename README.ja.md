@@ -35,8 +35,8 @@ B3 が変わった」「Excel から 12 文字のテキストがクリップボ�
 +12.010 #12  paste   e12 Edit #txtCustomer Ctrl+V (SampleOrderApp.exe)
 +12.090 #13  ~       e12 Edit #txtCustomer <empty> → <string len=12 h:5f1c> (SampleOrderApp.exe)  causedBy=#12
 +15.480 #15  click   e6 Button "Save" #btnSave (SampleOrderApp.exe)
-+15.620 #16  dialog+ d1 "Confirm" [Yes, No] "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#15
-+17.010 #19  file~   "orders.db" ~\AppData\Local\SampleOrderApp\orders.db (1.2MB) (SampleOrderApp.exe)  causedBy=#17
++15.620 #16  dialog+ d1 "Confirm" ["Yes", "No"] "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#15
++17.010 #19  file~   "orders.db" "~\\AppData\\Local\\SampleOrderApp\\orders.db" (1.2MB) (SampleOrderApp.exe)  causedBy=#17
 ```
 
 同じ出来事は手元の暗号化された SQLite ストアに保存され、JSON Lines（または OCEL 2.0 / XES）で書き出せます（[docs/event-schema.md](docs/event-schema.md)、
