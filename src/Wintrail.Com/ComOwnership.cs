@@ -123,7 +123,7 @@ internal static class ComRelease
         catch (InvalidComObjectException ex)
         {
             // "COM object that has been separated from its underlying RCW": someone else FinalReleased a shared RCW.
-            // With these types that should be impossible; count it so tests/VM runs can assert zero.
+            // With these types that should be impossible; count it so tests and Windows runs can assert zero.
             ComLeakTracker.RecordReleaseError(ex);
         }
     }

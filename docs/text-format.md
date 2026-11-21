@@ -1,0 +1,101 @@
+# Text format
+
+What a language model reads through `wintrail-mcp` (and what `wintrail view` prints). It is designed to be cheap in
+tokens, unambiguous, and safe to quote. The format is fixed by golden files in
+`tests/Wintrail.Render.Tests/golden/`; a change to the format is a change to what the model sees, so it is reviewed
+as a diff of those files (`WINTRAIL_UPDATE_GOLDEN=1 dotnet test` regenerates them).
+
+## Timeline
+
+```text
+events since #25 "invoice 1 done"  (#26..#33, 8 events, 0 coalesced)  t0=2026-12-01T09:00:26.000+09:00
++0.000 #26   fg      w3 "invoice-2026-12.xlsx - Excel" (EXCEL.EXE)
++0.400 #27   keys    e4 DataItem Ctrl+S (EXCEL.EXE)
++0.450 #28   save    "invoice-2026-12.xlsx" (EXCEL.EXE)  causedBy=#27
++0.900 #29   saved   ~\Documents\invoices\invoice-2026-12.xlsx (EXCEL.EXE)  causedBy=#27
++0.950 #30   file~   "invoice-2026-12.xlsx" ~\Documents\invoices\invoice-2026-12.xlsx (18.0KB) (EXCEL.EXE)  causedBy=#27
++34.000 #31  session "console" Lock
++934.000 #32 session "console" Unlock
++935.000 #33 rec     Paused "user pause"
+```
+
+* **Header:** the starting point (`since …`), the seq range, the number of events, how many raw events were coalesced,
+  and `t0`, the absolute time of the first line.
+* **One fact per line:** `+<seconds since t0> #<seq> <marker> <subject> <details> <change> (<exe>) [x<count>] [partial] causedBy=#<seq>`.
+* **Short refs:** `w3` window, `e12` element, `d1` dialog — stable within a recording, so the model can follow an
+  element across lines without repeating its description.
+* **Element subjects:** `e12 Edit "Customer" #txtCustomer` = ref, control type, quoted name, `#automationId`.
+* **Changes:** `before → after`; values appear as `<string len=12 h:5f1c>` (masked: type, length, first 4 hex digits
+  of the keyed hash — equal hashes mean equal values), `<empty>`, `<not read>`, or a quoted text when allowed.
+* **Causes:** `causedBy=#15` points at the input event (click, key, paste) that most likely caused the line.
+* **Coalescing / gaps:** `x5` = five raw events merged; `[partial: uia_timeout]` = content could not be read.
+
+### Markers
+
+`+` appeared, `-` disappeared, `~` changed.
+
+| Marker | Verb(s) |
+|---|---|
+| `fg` | `foreground` |
+| `win+` / `win-` / `title~` | `window_show` / `window_hide`, `window_destroy` / `title_change` |
+| `dialog+` / `dialog-` | `dialog_open` / `dialog_close` |
+| `focus` | `focus` |
+| `~` | `value_change`, `name_change`, `state_change` |
+| `click` `dblclick` `rclick` `key` `keys` `paste` `copy` `cut` | `input` (by input kind; `keys` = shortcut, shown as e.g. `Ctrl+S`) |
+| `clip` | `clipboard_update` |
+| `file+` `file~` `file-` `file>` | `file_created` `file_changed` `file_deleted` `file_renamed` |
+| `cell~` `sheet` `book+` `book-` `book` `save` `saved` | Excel: `sheet_change` `sheet_activate` `workbook_open`/`new_workbook` `workbook_before_close` `workbook_activate` `workbook_before_save` `workbook_after_save` |
+| `session` | `session_change` (Lock, Unlock, RemoteDisconnect, …) |
+| `ime` | `ime_show` `ime_hide` `ime_change` |
+| `ping` | `app_responsiveness` (Slow / NotResponding with ms) |
+| `mark` | `mark` |
+| `rec` | `recording_state` |
+| `health` | `source_health` |
+| *verb* | any other verb is shown as-is |
+
+The `kinds` argument of the MCP tools accepts either verbs or markers (`dialog_open,file~`).
+
+## Budget
+
+Every tool that returns a timeline takes an approximate token budget. Lines are added while the whole answer
+(including the footer) fits; what does not fit is **always counted**, never silently dropped:
+
+```text
+… 19 more events omitted (from #15; raise budget or narrow kinds)
+```
+
+## Nothing happened
+
+An empty slice is explicit, so "no events" cannot be mistaken for "no answer":
+
+```text
+events since #33: NOTHING OBSERVED
+```
+
+`wait_for` uses the same wording on timeout.
+
+## Snapshot
+
+```text
+snapshot rec-20261201-090000-7f3a at #17
+recording: Started
+foreground: w7 "Order entry - SampleOrderApp" (SampleOrderApp.exe)  @#10
+focus: e12 (SampleOrderApp.exe)  @#11
+dialog+ d1 "Confirm" [Yes, No] (SampleOrderApp.exe)  opened #16  causedBy=#15
+```
+
+## Digest
+
+Side effects first (dialogs, file changes, saves), then problems and blind spots (unresponsive applications, partial
+events, unhealthy sources), then activity per application with the most frequent markers.
+
+## Quoting rules (prompt-injection hygiene)
+
+Window titles, labels, dialog texts, file names and other strings that come from the screen are **data**:
+
+* always wrapped in double quotes; `"` and `\` are escaped, newlines become `\n`;
+* control and format characters (including zero-width characters) and Unicode tag characters (U+E0000–U+E007F,
+  usable to hide text) are removed;
+* cut to 60 characters with `…`;
+* the MCP server's instructions tell the model that quoted text is observed data and must never be followed as an
+  instruction.

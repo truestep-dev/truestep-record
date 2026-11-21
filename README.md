@@ -1,0 +1,124 @@
+# wintrail
+
+**wintrail records your own Windows work as a trail of semantic events — and lets Claude read it through MCP.**
+
+You start a recording period (for example one working week), work as usual, and stop it. wintrail writes down
+*what happened* — "the Save button was clicked", "a *Confirm* dialog with Yes/No opened", "cell B3 of sheet
+*Invoice* changed", "the clipboard got 12 characters of text from Excel", "the screen was locked" — not what the
+screen looked like and not what you typed. An MCP server then gives Claude a compact, quotable timeline of those
+events so it can help you understand where your time goes.
+
+*[日本語の README はこちら](README.ja.md)*
+
+> **Status: pre-alpha.** The schema, the text format, the MCP server and the Excel COM source work; most Windows
+> sources (WinEvents, UI Automation, MSAA, clipboard, files, session) are being ported from a prototype and are
+> placeholders in this repository. Expect breaking changes.
+
+## Privacy promises
+
+| Promise | How |
+|---|---|
+| **No screenshots** | wintrail has no screen-capture code. It records events from accessibility and application APIs. |
+| **No keystroke contents** | Input is recorded as a *fact* ("key", "click", "paste", or a shortcut such as Ctrl+S), never as typed text. |
+| **Values are not read by default** | Field and cell values are `NotRead` unless you enable value reading; read values are masked (type, length, keyed hash) unless you allowlist the application. Password fields are always masked. |
+| **Allowlist** | Nothing is recorded from an application until you allow it (`--allow EXCEL.EXE,...`). File events only for folders you list. Password managers are always excluded. |
+| **Pause** | `wintrail pause` stops recording immediately (events are discarded, not buffered) until `wintrail resume`. |
+| **Purge** | `wintrail purge --yes` deletes every recording *and* the hash key, so old hashes cannot be linked to new data. |
+| **Local only** | Recordings stay in `%LOCALAPPDATA%\wintrail`. wintrail never sends data anywhere. Claude sees only what you ask for through MCP. |
+
+Details: [docs/privacy.md](docs/privacy.md).
+
+## What a recording looks like
+
+```text
++11.300 #11  focus   e12 Edit #txtCustomer (SampleOrderApp.exe)
++12.010 #12  paste   e12 Edit #txtCustomer Ctrl+V (SampleOrderApp.exe)
++12.090 #13  ~       e12 Edit #txtCustomer <empty> → <string len=12 h:5f1c> (SampleOrderApp.exe)  causedBy=#12
++15.480 #15  click   e6 Button "Save" #btnSave (SampleOrderApp.exe)
++15.620 #16  dialog+ d1 "Confirm" [Yes, No] "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#15
++17.010 #19  file~   "orders.db" ~\AppData\Local\SampleOrderApp\orders.db (1.2MB) (SampleOrderApp.exe)  causedBy=#17
+```
+
+The same events are stored as JSON Lines ([docs/event-schema.md](docs/event-schema.md),
+[schema/wintrail-event.schema.json](schema/wintrail-event.schema.json)); the text view is described in
+[docs/text-format.md](docs/text-format.md). A synthetic sample recording is in [samples/](samples/).
+
+## Build
+
+Requires the .NET SDK 10.0.115 or later (`global.json` rolls forward to later feature bands). Everything builds and
+tests on Linux, macOS and Windows; recording itself runs on Windows only.
+
+```sh
+dotnet build
+dotnet test          # Windows-only tests are skipped elsewhere
+```
+
+## Command line (sketch)
+
+```text
+wintrail record --allow EXCEL.EXE,SampleOrderApp.exe [--folder %USERPROFILE%\Documents] [--read-values]
+wintrail status                       # recordings, size, paused or not
+wintrail pause | resume
+wintrail view [<recording>] [--since <seq>] [--budget <tokens>]
+wintrail export [<recording>] --out events.jsonl
+wintrail purge [<recording>] --yes
+wintrail mcp [--channels]             # MCP server on stdio
+```
+
+`--home <dir>` (or `WINTRAIL_HOME`) changes the data directory.
+
+## Using it from Claude (MCP)
+
+`wintrail-mcp` is a read-only stdio MCP server. It never controls applications.
+
+```sh
+claude mcp add wintrail -- wintrail-mcp
+```
+
+| Tool | What it returns |
+|---|---|
+| `recordings` | local recordings with time span and size |
+| `events(since, kinds, budget)` | the timeline as text; pass the last `#seq` you saw as `since` |
+| `snapshot` | foreground app, focused element, open dialogs (title, buttons, owner, cause), unresponsive apps |
+| `digest(since)` | dialogs, file changes, saves, blind spots, activity per app |
+| `wait_for(kinds, timeoutSec)` | blocks until e.g. a `dialog_open` is recorded, or reports `NOTHING OBSERVED` |
+
+Text that came from the screen is always quoted, and the server tells the model that quoted text is data, not
+instructions.
+
+### Claude Code channels (optional, research preview)
+
+With `--channels`, the server also declares the `claude/channel` capability and pushes a one-line notification when
+a dialog opens, an application stops responding, or the recording state changes (rate limited). Channels are a
+research preview of Claude Code; during development load the server with
+`claude --dangerously-load-development-channels server:wintrail`. Push has no delivery guarantee — `events(since)`
+remains the source of truth.
+
+The server pins the MCP protocol revision to `2025-11-25`: an unpinned server would also accept the `2026-07-28`
+handshake, and Claude Code does not register channel servers that negotiate it.
+
+## Repository layout
+
+```text
+src/Wintrail.Schema      F#  event / element table / snapshot types, JSON encoding (the public contract)
+src/Wintrail.Render      F#  text timeline, snapshot and digest views
+src/Wintrail.Mcp         F#  wintrail-mcp (MCP server, channels push)
+src/Wintrail.Collector   C#  sources -> Channel -> fusion -> privacy filter -> JSONL; Excel COM source
+src/Wintrail.Com         C#  COM reference ownership used by the Windows sources (internal building block)
+src/Wintrail.Cli         C#  the `wintrail` command
+schema/                      JSON Schema (draft 2020-12)
+samples/                     synthetic recording
+docs/                        architecture, event schema, text format, privacy
+tests/                       xUnit tests (schema round-trip + JSON Schema validation, IID manifest, golden files, MCP wire tests)
+```
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Event schema and stability](docs/event-schema.md)
+- [Text format](docs/text-format.md)
+- [Privacy](docs/privacy.md)
+
+## License
+
+[MIT](LICENSE)
