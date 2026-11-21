@@ -1,0 +1,29 @@
+{
+  "$comment": "Tools that transform or carry content, by executable (case-insensitive file name) or by web domain (the host or a subdomain of it). Used to label lineage steps (docs/lineage.md#tool-catalog) and by the recorder to recognise screen-capture tools and desktop AI chat apps. Roles: ocr, ai_chat, translate, capture. `alsoOcr`: the tool can also put recognised text on the clipboard (a text clipboard update owned by it is an OCR step). `weak`: the role is only a possibility (the app does many other things).",
+  "version": 1,
+  "exes": {
+    "PowerToys.TextExtractor.exe": { "role": "ocr", "name": "PowerToys Text Extractor" },
+    "ScreenClippingHost.exe": { "role": "capture", "name": "Snipping overlay", "alsoOcr": true },
+    "SnippingTool.exe": { "role": "capture", "name": "Snipping Tool", "alsoOcr": true },
+    "ShareX.exe": { "role": "capture", "name": "ShareX", "alsoOcr": true },
+    "Greenshot.exe": { "role": "capture", "name": "Greenshot" },
+    "Lightshot.exe": { "role": "capture", "name": "Lightshot" },
+    "ONENOTE.EXE": { "role": "ocr", "name": "OneNote (copy text from picture)", "weak": true },
+    "ChatGPT.exe": { "role": "ai_chat", "name": "ChatGPT" },
+    "Claude.exe": { "role": "ai_chat", "name": "Claude" },
+    "Copilot.exe": { "role": "ai_chat", "name": "Microsoft Copilot" },
+    "M365Copilot.exe": { "role": "ai_chat", "name": "Microsoft 365 Copilot" },
+    "DeepL.exe": { "role": "translate", "name": "DeepL" }
+  },
+  "domains": {
+    "chatgpt.com": { "role": "ai_chat", "name": "ChatGPT" },
+    "chat.openai.com": { "role": "ai_chat", "name": "ChatGPT" },
+    "claude.ai": { "role": "ai_chat", "name": "Claude" },
+    "gemini.google.com": { "role": "ai_chat", "name": "Gemini" },
+    "copilot.microsoft.com": { "role": "ai_chat", "name": "Microsoft Copilot" },
+    "m365.cloud.microsoft": { "role": "ai_chat", "name": "Microsoft 365 Copilot" },
+    "lens.google.com": { "role": "ocr", "name": "Google Lens" },
+    "translate.google.com": { "role": "translate", "name": "Google Translate" },
+    "deepl.com": { "role": "translate", "name": "DeepL" }
+  }
+}

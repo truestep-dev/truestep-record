@@ -94,6 +94,10 @@ module ObjectType =
     [<Literal>]
     let Interaction = "interaction"
 
+    /// One turn of an AI chat (prompt + answer), `<recording id>:a…`.
+    [<Literal>]
+    let AiTurn = "ai_turn"
+
     /// The recording itself: every event relates to it, so events without any other object (mark, session_lock,
     /// power_suspend, ...) are not dropped by tools that discard object-less events.
     [<Literal>]
@@ -120,12 +124,20 @@ module ObjectType =
                     "topLevelExe"
                     "topLevelClassName"
                     "topLevelTitle" ] }
-          { name = File; attributes = str [ "path"; "name" ] }
+          { name = File; attributes = str [ "path"; "name"; "nameHash" ] @ [ "size", "integer" ] }
           { name = Workbook; attributes = str [ "name"; "path" ] }
           { name = Sheet; attributes = str [ "name"; "workbook" ] }
           { name = ClipboardItem
-            attributes = [ "textHash", "string"; "textLen", "integer"; "formats", "string"; "ownerExe", "string" ] }
-          { name = Interaction; attributes = str [ "verb" ] } ]
+            attributes =
+              [ "textHash", "string"
+                "textLen", "integer"
+                "formats", "string"
+                "ownerExe", "string"
+                "clipSeq", "integer"
+                "history", "boolean" ] }
+          { name = Interaction; attributes = str [ "verb" ] }
+          { name = AiTurn
+            attributes = str [ "site"; "app"; "promptKind"; "conversationHash" ] @ [ "turnIndex", "integer" ] } ]
 
 /// Mutable object under construction (local to one `ofEvents` call).
 type private ObjectBuilder =
@@ -161,14 +173,31 @@ let private payloadAttributes (p: Payload) : Attribute list =
     let b n v = Some { name = n; value = Value.Boolean v }
     let opt f n v = v |> Option.bind (f n)
     match p with
-    | Payload.Input(keys, aiTurn) -> [ opt s "keys" keys; opt s "aiTurn" aiTurn ]
+    | Payload.Input(keys, aiTurn, clipSeq, via, range) ->
+        [ opt s "keys" keys
+          opt i "clipSeq" clipSeq
+          opt s "via" via
+          opt s "aiTurn" aiTurn
+          opt s "book" (range |> Option.bind (fun r -> r.book))
+          opt s "sheet" (range |> Option.bind (fun r -> r.sheet))
+          opt s "address" (range |> Option.bind (fun r -> r.address)) ]
     | Payload.AiPrompt(site, kind, hash, _, attachments) ->
         [ s "site" site; s "promptKind" kind; opt s "promptHash" hash; i "attachments" (int64 attachments.Length) ]
     | Payload.AiAnswer turn -> [ i "turnIndex" (int64 turn) ]
     | Payload.Element(property, _) -> [ opt s "property" property ]
     | Payload.Window(_, _, modal) -> [ opt b "modal" modal ]
     | Payload.Dialog _ -> []
-    | Payload.Clipboard _ -> []
+    | Payload.Clipboard(clipSeq = clipSeq; history = history) -> [ opt i "clipSeq" clipSeq; opt b "history" history ]
+    | Payload.ScreenCapture(tool, mode, rect, _, clipSeq, w, h) ->
+        [ s "tool" tool
+          s "mode" mode
+          opt i "rectX" (rect |> Option.map (fun r -> int64 r.x))
+          opt i "rectY" (rect |> Option.map (fun r -> int64 r.y))
+          opt i "rectWidth" (rect |> Option.map (fun r -> int64 r.width))
+          opt i "rectHeight" (rect |> Option.map (fun r -> int64 r.height))
+          opt i "clipSeq" clipSeq
+          opt i "imageWidth" (w |> Option.map int64)
+          opt i "imageHeight" (h |> Option.map int64) ]
     | Payload.File(_, size) -> [ opt i "size" size ]
     | Payload.Excel(_, _, address, cells, areas, _, hasFormula, saveAsUI, success) ->
         [ opt s "address" address
@@ -299,25 +328,56 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
         addRel o.relationships (workbook book None).id "workbook"
         o
 
-    /// Clipboard items are keyed by the keyed text hash (equal text = one item); without a hash, one item per update.
+    /// Clipboard items are keyed by the clipboard sequence number when it was recorded (one item per copied content,
+    /// `clipboard:<recording id>#clip<n>`), else by the keyed text hash (equal text = one item), else one item per update.
     let clipboardKey (e: Event) =
         match e.payload with
-        | Some(Payload.Clipboard(_, _, Some hash, _)) -> "clipboard:" + hash
+        | Some(Payload.Clipboard(clipSeq = Some n)) -> $"clipboard:{e.session}#clip{n}"
+        | Some(Payload.Clipboard(_, _, Some hash, _, _, _, _)) -> "clipboard:" + hash
         | _ -> "clipboard:" + Common.eventId e
+
+    let addInt (o: ObjectBuilder) name (v: int64 option) =
+        if not (o.attributes.Exists(fun a -> a.name = name)) then
+            v |> Option.iter (fun n -> o.attributes.Add { name = name; time = epoch; value = Value.Integer n })
 
     let clipboard (e: Event) =
         let o = get ObjectType.ClipboardItem (clipboardKey e)
         match e.payload with
-        | Some(Payload.Clipboard(formats, textLen, textHash, ownerExe)) ->
+        | Some(Payload.Clipboard(formats, textLen, textHash, ownerExe, clipSeq, history, _)) ->
             setStatic o "textHash" textHash
-            if not (o.attributes.Exists(fun a -> a.name = "textLen")) then
-                textLen
-                |> Option.iter (fun n -> o.attributes.Add { name = "textLen"; time = epoch; value = Value.Integer(int64 n) })
+            addInt o "textLen" (textLen |> Option.map int64)
             setStatic o "formats" (if formats.IsEmpty then None else Some(String.Join(",", formats)))
             setStatic o "ownerExe" ownerExe
+            addInt o "clipSeq" clipSeq
+            if history = Some true && not (o.attributes.Exists(fun a -> a.name = "history")) then
+                o.attributes.Add { name = "history"; time = epoch; value = Value.Boolean true }
             ownerExe |> Option.iter (fun exe -> addRel o.relationships (application exe None).id "owner")
         | _ -> ()
         o
+
+    /// An AI chat turn (`<recording id>:a…`), its attributes from its prompt / answer.
+    let aiTurn (ref: string) = get ObjectType.AiTurn (localId ref)
+
+    let fillAiTurn (o: ObjectBuilder) (e: Event) =
+        match e.payload with
+        | Some(Payload.AiPrompt(site = site; promptKind = kind)) ->
+            setStatic o "site" (Some site)
+            setStatic o "promptKind" (Some kind)
+        | _ -> ()
+        setStatic o "app" (e.app |> Option.map (fun a -> a.exe))
+        setStatic o "conversationHash" e.subject.conversationHash
+        addInt o "turnIndex" (e.subject.turnIndex |> Option.map int64)
+        // answered by the application (the browser for a site; the site is an attribute)
+        e.app |> Option.iter (fun a -> addRel o.relationships (application a.exe a.tech).id "answered_by")
+
+    /// An attached file, pseudonymous: keyed by its name hash.
+    let attachedFile (a: AiAttachment) =
+        a.nameHash
+        |> Option.map (fun h ->
+            let o = get ObjectType.File ("file:hash:" + h)
+            setStatic o "nameHash" (Some h)
+            addInt o "size" a.size
+            o)
 
     // first pass: which inputs exist (targets of causedBy) and which clipboard hashes
     let inputs =
@@ -327,10 +387,35 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
         events
         |> List.choose (fun e ->
             match e.subject.kind, e.payload with
-            | SubjectKind.Clipboard, Some(Payload.Clipboard(_, _, Some hash, _)) -> Some(hash, "clipboard:" + hash)
+            | SubjectKind.Clipboard, Some(Payload.Clipboard(_, _, Some hash, _, _, _, _)) -> Some(hash, clipboardKey e)
             | _ -> None)
         |> List.distinctBy fst
         |> dict
+
+    /// Clipboard updates by their clipboard sequence number (the latest one wins).
+    let updateByClipSeq =
+        events
+        |> List.choose (fun e ->
+            match e.verb, e.payload with
+            | "clipboard_update", Some(Payload.Clipboard(clipSeq = Some n)) -> Some(n, e)
+            | _ -> None)
+        |> dict
+
+    let clipSeqOf (e: Event) =
+        match e.payload with
+        | Some(Payload.Input(clipSeq = s)) -> s
+        | _ -> None
+
+    /// The clipboard update a copy / cut produced: the first one after it, in the same process, within 5 s (with a
+    /// larger clipSeq when both have one).
+    let producedBy (cp: Event) =
+        events
+        |> List.tryFind (fun u ->
+            u.verb = "clipboard_update" && u.seq > cp.seq && (u.t - cp.t).TotalSeconds <= 5.0
+            && (match u.app, cp.app with Some a, Some b -> a.pid = b.pid | _ -> true)
+            && (match clipSeqOf cp, (match u.payload with Some(Payload.Clipboard(clipSeq = s)) -> s | _ -> None) with
+                | Some a, Some b -> b > a
+                | _ -> true))
 
     let eventTypes = Dictionary<string, ResizeArray<string * string>>()
     let eventTypeOrder = ResizeArray<string>()
@@ -396,6 +481,10 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                           sh |> Option.orElse name |> Option.map (sheet b)
                       | _ -> None
                   | SubjectKind.Clipboard, _ -> Some(clipboard e)
+                  | SubjectKind.AiTurn, Some ref ->
+                      let o = aiTurn ref
+                      fillAiTurn o e
+                      Some o
                   | _ -> None
               subjectObject |> Option.iter (fun o -> relate o "subject")
               relate (get ObjectType.Recording ("recording:" + e.session)) "recording"
@@ -416,6 +505,65 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                   sh |> Option.iter (fun n -> unlessSubject (sheet b n) "sheet")
               | Some(Payload.File(oldPath = Some old)) ->
                   file (Some old) None |> Option.iter (fun o -> relate o "renamed from")
+              | _ -> ()
+              // lineage (docs/lineage.md): copies and pastes relate to the clipboard item they produced / pasted; the
+              // item relates to where it was copied from and pasted to, captures to the windows they captured
+              let rangeSheet (r: RangeRef option) =
+                  match r with
+                  | Some { book = Some b; sheet = Some sh } -> Some(sheet b sh)
+                  | Some { book = Some b } -> Some(workbook b None)
+                  | _ -> None
+              match e.verb, e.payload with
+              | ("copy" | "cut"), Some(Payload.Input(_, ai, _, _, range)) ->
+                  match producedBy e with
+                  | Some u ->
+                      let item = clipboard u
+                      relate item "clipboard"
+                      let source =
+                          match ai, rangeSheet range with
+                          | Some a, _ -> Some(aiTurn a)
+                          | None, Some sh -> Some sh
+                          | None, None -> subjectObject
+                      source |> Option.iter (fun s -> addRel item.relationships s.id "copied_from")
+                  | None -> ()
+              | "paste", Some(Payload.Input(_, _, Some n, _, range)) ->
+                  match updateByClipSeq.TryGetValue n with
+                  | true, u when u.seq < e.seq ->
+                      let item = clipboard u
+                      relate item "clipboard"
+                      match rangeSheet range |> Option.orElse subjectObject with
+                      | Some target -> addRel item.relationships target.id "pasted_to"
+                      | None -> ()
+                  | _ -> ()
+              | "ai_prompt", Some(Payload.AiPrompt(attachments = attachments)) ->
+                  let turn = subjectObject
+                  for a in attachments do
+                      let attached =
+                          match a.clipSeq with
+                          | Some n ->
+                              match updateByClipSeq.TryGetValue n with
+                              | true, u when u.seq < e.seq -> Some(clipboard u)
+                              | _ -> None
+                          | None -> attachedFile a
+                      match attached with
+                      | Some o ->
+                          relate o "attachment"
+                          turn |> Option.iter (fun t -> addRel o.relationships t.id "attached_to")
+                      | None -> ()
+              | "screen_capture", Some(Payload.ScreenCapture(captured = captured; clipSeq = clipSeq)) ->
+                  let windows =
+                      captured |> List.choose (fun w -> w.windowRef |> Option.map (fun r -> topLevel r, w))
+                  for o, w in windows do
+                      setTimed o "title" e.t w.title
+                      linkApp o (Some(application w.exe None))
+                      relate o "captured_from"
+                  match clipSeq |> Option.bind (fun n -> match updateByClipSeq.TryGetValue n with | true, u -> Some u | _ -> None) with
+                  | Some u ->
+                      let item = clipboard u
+                      relate item "clipboard"
+                      for o, _ in windows do
+                          addRel item.relationships o.id "captured_from"
+                  | None -> ()
               | _ -> ()
               // a masked value whose keyed hash equals a clipboard item's: the same text (same installation only)
               for qualifier, v in [ "value before", e.before; "value after", e.after ] do

@@ -54,7 +54,6 @@ declare global {
   // --- AI chats (src/ai/): only on a known chat site, only in the top frame, only while the page is observed ---
 
   let hashKey: CryptoKey | null = null;
-  let hashKeyText: string | null = null;
   const adapter = window.top === window ? adapterFor(location.hostname) : null;
   const ai = adapter
     ? new AiObserver(adapter, document, {
@@ -73,10 +72,9 @@ declare global {
       })
     : null;
 
-  /** The hash key comes with the policy; it is imported once per value (non-extractable). */
+  /** The hash key comes with the policy (only on an AI chat page's top frame): it is imported as a non-extractable
+   * CryptoKey right away and the base64 text is not kept anywhere in the page. */
   async function useKey(text: string | null): Promise<void> {
-    if (text === hashKeyText) return;
-    hashKeyText = text;
     hashKey = await importHashKey(text);
   }
 
@@ -324,9 +322,10 @@ declare global {
       values: c.values === true,
       valuesUntil: typeof c.valuesUntil === 'number' ? c.valuesUntil : null,
       dialogs: c.dialogs === true,
-      hashKey: typeof c.hashKey === 'string' ? c.hashKey : null,
+      hashKey: null, // never kept as text: imported below
     };
-    if (policy.observe) void useKey(policy.hashKey).then(() => { if (policy.observe) attach(); });
+    const keyText = typeof c.hashKey === 'string' ? c.hashKey : null;
+    if (policy.observe) void useKey(keyText).then(() => { if (policy.observe) attach(); });
     else {
       detach();
       void useKey(null);

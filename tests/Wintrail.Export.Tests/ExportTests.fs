@@ -120,6 +120,37 @@ let ``a clipboard item is keyed by its hash and linked to the values with that h
     Assert.Contains((rel item "value after"), (ocelEvent log 13).relationships)
     Assert.Contains((rel item "value after"), (ocelEvent log 5).relationships)
 
+let private lineageSample () =
+    File.ReadAllLines(Paths.file "samples/lineage-sample.jsonl") |> Json.parseJsonl
+
+[<Fact>]
+let ``OCEL export of the lineage sample: clipboard items by clipSeq, AI turns, captures`` () =
+    let log = Ocel.ofEvents Options.defaults None (lineageSample ())
+    golden "lineage.ocel.json" (Ocel.toJson log)
+    assertValid (OcelValidator.validate (Ocel.toJson log))
+    let s = "rec-20261201-140000-5d2e"
+    let obj id = log.objects |> List.find (fun o -> o.id = id)
+    let ev n = log.events |> List.find (fun e -> e.id = $"{s}#{n}")
+    // the image: captured from the order window, attached to the AI turn
+    let image = obj $"clipboard:{s}#clip120"
+    Assert.Contains((rel $"{s}:w1" "captured_from"), image.relationships)
+    Assert.Contains((rel $"{s}:a1" "attached_to"), image.relationships)
+    Assert.Contains((rel $"{s}:w1" "captured_from"), (ev 4).relationships)
+    Assert.Contains((rel image.id "attachment"), (ev 10).relationships)
+    // the answer text: copied from the AI turn, pasted to the sheet
+    let text = obj $"clipboard:{s}#clip125"
+    Assert.Contains((rel $"{s}:a1" "copied_from"), text.relationships)
+    Assert.Contains((rel "sheet:請求書管理.xlsx!請求一覧" "pasted_to"), text.relationships)
+    Assert.Contains((rel text.id "clipboard"), (ev 12).relationships)
+    Assert.Contains((rel text.id "clipboard"), (ev 15).relationships)
+    // the Excel copy: copied from the sheet, pasted into the other book
+    let cell = obj $"clipboard:{s}#clip128"
+    Assert.Contains((rel "sheet:請求書管理.xlsx!請求一覧" "copied_from"), cell.relationships)
+    Assert.Contains((rel "sheet:集計.xlsx!集計" "pasted_to"), cell.relationships)
+    let turn = obj $"{s}:a1"
+    Assert.Equal("ai_turn", turn.``type``)
+    Assert.Contains((rel "application:msedge.exe" "answered_by"), turn.relationships)
+
 // ---- privacy ----
 
 /// Every string leaf of a JSON document.

@@ -1,0 +1,5 @@
+14:05 Edit #txtAmount ← typed (inferred) ← EXCEL.EXE "集計.xlsx - Excel" in view before (inferred)
+
+#27 14:05:10 value written to Edit #txtAmount in OrderApp.exe (string, 6 chars, masked)
+  ← [inferred: the key input just before the change] #26 14:05:10 typed Enter
+    ← [inferred: typed; possibly copied by eye from the window in front just before (low confidence)] #19 14:04:25 in front just before: EXCEL.EXE "集計.xlsx - Excel"

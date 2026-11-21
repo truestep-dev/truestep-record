@@ -48,7 +48,8 @@ Each event type declares exactly the attributes its events use, with their OCEL 
 | `file` | `file:<path>` (`~` for the profile) | `path`, `name` | `subject`; `renamed from` (`oldPath`) |
 | `workbook` | `workbook:<book name>` | `name`, `path` | `subject`; `workbook` (Excel events in it) |
 | `sheet` | `sheet:<book>!<sheet>` | `name`, `workbook` | `subject`; `sheet` |
-| `clipboard_item` | `clipboard:<textHash>`, or `clipboard:<event id>` without a hash | `textHash`, `textLen`, `formats`, `ownerExe` | `subject`; `value before` / `value after` (see below) |
+| `clipboard_item` | `clipboard:<recording id>#clip<clipSeq>` when the clipboard number was recorded, else `clipboard:<textHash>`, else `clipboard:<event id>` | `textHash`, `textLen`, `formats`, `ownerExe`, `clipSeq`, `history` | `subject`; `value before` / `value after` (see below); `clipboard` (copy, paste, capture), `attachment` (AI prompt) |
+| `ai_turn` | `<recording id>:a…` | `site`, `app`, `promptKind`, `conversationHash`, `turnIndex` | `subject` (ai_prompt, ai_answer) |
 | `interaction` | `interaction:<event id of the input>` | `verb` | `input` / `effect` (see below) |
 
 Object-to-object relationships: window / dialog → application (`app`), element → its window or dialog (`in`; without
@@ -93,6 +94,26 @@ A clipboard update with a keyed text hash is the object `clipboard:<hash>`; equa
 event whose `before` / `after` is `Masked` with the **same hash** is related to that item (`value before` /
 `value after`): the copied Excel cell, the order field the text was pasted into. This is the "copied here == pasted
 there" link of the recording made explicit; it uses only the hashes already recorded, never the text.
+
+### Lineage
+
+The lineage facts of a recording ([lineage.md](lineage.md)) become object-centric relationships:
+
+| From | Qualifier | To |
+|---|---|---|
+| `copy` / `cut` event | `clipboard` | the clipboard item it produced (the first update after it, same process) |
+| `paste` event | `clipboard` | the item with the paste's `clipSeq` |
+| `ai_prompt` event | `attachment` | a pasted image's clipboard item, or `file:hash:<nameHash>` (a `file` object with `nameHash`, `size`; pseudonymous) |
+| `screen_capture` event | `captured_from` / `clipboard` | the captured windows / the bitmap's item |
+| clipboard item | `copied_from` | the AI turn (`aiTurn`), the sheet of the copied range, or the copied element |
+| clipboard item | `pasted_to` | the sheet of the pasted range, or the pasted-into element |
+| clipboard item, file | `attached_to` | the AI turn |
+| clipboard item | `captured_from` | the windows a capture captured |
+| `ai_turn` | `answered_by` | the application (browser or AI app) |
+
+Payload fields of these events are event attributes: `clipSeq`, `via`, `aiTurn`, `book` / `sheet` / `address` (range),
+`history`, `site`, `promptKind`, `promptHash`, `attachments` (count), `turnIndex`, `tool`, `mode`, `rectX` / `rectY` /
+`rectWidth` / `rectHeight`, `imageWidth` / `imageHeight`. Golden: `golden/lineage.ocel.json`.
 
 ### Validation
 

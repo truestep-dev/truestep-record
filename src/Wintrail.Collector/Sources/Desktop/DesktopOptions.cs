@@ -66,5 +66,14 @@ public sealed class DesktopOptions
     /// <summary>Keyed hash for clipboard text (the privacy filter's HMAC). Null = no hash.</summary>
     public Func<string, string?>? Hash { get; init; }
 
+    /// <summary>The AI-chat hash key (<c>AiHash.DeriveKey</c> of the installation key; the browser extension gets the
+    /// same key): prompt and conversation hashes of desktop AI apps. Null = no hashes.</summary>
+    public byte[]? AiHashKey { get; init; }
+
+    /// <summary>Observe screen captures and the clipboard of capture / OCR tools and of the clipboard history
+    /// (docs/lineage.md): the tool, the region, the windows under it, the bitmap's clipboard number — never pixels.
+    /// On by default; these tools need not be in the allow list (their clipboard is recorded as formats and number only).</summary>
+    public bool ObserveCaptures { get; init; } = true;
+
     public Action<string> Log { get; init; } = static _ => { };
 }

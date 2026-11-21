@@ -442,15 +442,15 @@ let describe (lang: Lang) (elements: ElementTable option) (windows: ValueSpan li
     | "click", _ -> withSubj "クリック" "clicked"
     | "double_click", _ -> withSubj "ダブルクリック" "double-clicked"
     | "right_click", _ -> withSubj "右クリック" "right-clicked"
-    | "key", Some(Payload.Input(Some k, _)) -> (tr lang $"キー {k}" $"key {k}" + (if subj = "" then "" else " " + subj))
+    | "key", Some(Payload.Input(keys = Some k)) -> (tr lang $"キー {k}" $"key {k}" + (if subj = "" then "" else " " + subj))
     | "key", _ ->
         let n = defaultArg e.count 1
         (tr lang $"文字入力（{n}回、内容は記録なし）" $"typing ({n}x, contents not recorded)" + (if subj = "" then "" else " " + subj))
-    | "shortcut", Some(Payload.Input(Some k, _)) -> (tr lang $"ショートカット {k}" $"shortcut {k}" + (if subj = "" then "" else " " + subj))
+    | "shortcut", Some(Payload.Input(keys = Some k)) -> (tr lang $"ショートカット {k}" $"shortcut {k}" + (if subj = "" then "" else " " + subj))
     | "paste", _ -> withSubj "貼り付け" "pasted into"
     | "copy", _ -> withSubj "コピー" "copied from"
     | "cut", _ -> withSubj "切り取り" "cut from"
-    | "clipboard_update", Some(Payload.Clipboard(formats, len, _, owner)) ->
+    | "clipboard_update", Some(Payload.Clipboard(formats, len, _, owner, _, _, _)) ->
         let what =
             match len with
             | Some l -> tr lang $"テキスト {l}文字" $"text, {l} chars"
@@ -738,7 +738,7 @@ let private appsSection (c: Ctx) =
         c.win
         |> List.choose (fun e ->
             match e.payload with
-            | Some(Payload.Clipboard(_, _, Some h, owner)) ->
+            | Some(Payload.Clipboard(_, _, Some h, owner, _, _, _)) ->
                 let src = owner |> Option.orElse (appOf e)
                 c.win
                 |> List.filter (fun v ->
@@ -804,7 +804,7 @@ let private groupKey (e: Event) =
         | "sheet_change", Some(Payload.Excel(book, sheet, _, _, _, _, _, _, _)) -> Some($"{book}|{sheet}")
         | ("key" | "value_change" | "text_change" | "name_change" | "title_change"), _ ->
             match e.verb, e.payload with
-            | "key", Some(Payload.Input(Some _, _)) -> None // named keys (Enter, Tab) stay separate
+            | "key", Some(Payload.Input(keys = Some _)) -> None // named keys (Enter, Tab) stay separate
             | _ -> e.subject.ref |> Option.orElse e.subject.name
         | _ -> None
     target |> Option.map (fun t -> $"{defaultArg (appOf e) String.Empty}|{e.verb}|{t}")
@@ -964,7 +964,7 @@ let private dataSection (c: Ctx) =
     // clipboard flow
     for clip in c.win |> List.filter (fun e -> e.verb = "clipboard_update") do
         match clip.payload with
-        | Some(Payload.Clipboard(_, len, hash, owner)) ->
+        | Some(Payload.Clipboard(_, len, hash, owner, _, _, _)) ->
             let src = owner |> Option.orElse (appOf clip) |> Option.defaultValue "?"
             let nextClip = c.win |> List.tryFind (fun e -> e.verb = "clipboard_update" && e.seq > clip.seq) |> Option.map (fun e -> e.seq) |> Option.defaultValue Int64.MaxValue
             let pastes = c.win |> List.filter (fun e -> e.verb = "paste" && e.seq > clip.seq && e.seq < nextClip)
@@ -991,6 +991,19 @@ let private dataSection (c: Ctx) =
         |> List.groupBy (fun e -> e.subject.ref |> Option.orElse (match e.payload with Some(Payload.Excel(b, s, a, _, _, _, _, _, _)) -> Some $"{b}|{s}|{a}" | _ -> None))
         |> List.map (snd >> List.last)
         |> List.sortBy (fun e -> e.seq)
+    // lineage (docs/lineage.md): where a value came from, when the recording says more than "it was written"; from the
+    // pack's window only, one item per value (so it can be left out on its own)
+    let lineageOf (v: Event) =
+        match Lineage.build (c.lang = Lang.Ja) c.win (Lineage.Target.Seq v.seq) with
+        | Ok n when Lineage.isInformative n ->
+            let rec seqs (n: Lineage.Node) = [ yield! Option.toList n.seq; for f in n.from do yield! seqs f ]
+            let rec allCertain (n: Lineage.Node) =
+                n.from |> List.forall (fun f -> (match f.link with Some(Lineage.Link.Certain _) -> true | _ -> false) && allCertain f)
+            let basis =
+                if allCertain n then Basis.Observed
+                else Basis.Inferred(tr c.lang "来歴の一部は推定（理由は wintrail lineage で確認できる）" "part of the lineage is inferred (see wintrail lineage for the reasons)")
+            Some(subItem basis (tr c.lang $"来歴: {Lineage.summary true n}" $"Lineage: {Lineage.summary false n}") (seqs n |> List.filter (fun s -> s <> v.seq)))
+        | _ -> None
     for v in typed |> List.truncate 20 do
         let target =
             match v.payload with
@@ -999,7 +1012,34 @@ let private dataSection (c: Ctx) =
         let value = match v.after with Some a -> valueText c.lang true a | None -> ""
         let app = appOf v |> Option.map (fun x -> $" ({x})") |> Option.defaultValue ""
         let key = v.subject.ref |> Option.orElse (match v.payload with Some(Payload.Excel(b, s, a, _, _, _, _, _, _)) -> Some $"{b}|{s}|{a}" | _ -> None)
-        add $"data.value.#{defaultArg (appOf v) String.Empty}|{key}" Basis.Observed $"{hms v.t} {target}{app}: {value}" [ v.seq ] 440
+        items.Add(
+            { item $"data.value.#{defaultArg (appOf v) String.Empty}|{key}" Basis.Observed $"{hms v.t} {target}{app}: {value}" [ v.seq ] (prio c "data" 440) with
+                sub = [] })
+        match lineageOf v with
+        | Some line -> items.Add({ item $"data.lineage.{v.seq}" Basis.Observed (tr c.lang $"{hms v.t} {target}{app} の値" $"{hms v.t} value of {target}{app}") [ v.seq ] (prio c "data" 435) with sub = [ line ] })
+        | None -> ()
+    // pasted values (not shown as typed values): their lineage, latest first, at most 5
+    let typedSeqs = typed |> List.map (fun v -> v.seq) |> Set.ofList
+    let pasted =
+        c.win
+        |> List.filter (fun e ->
+            (e.verb = "value_change" || e.verb = "sheet_change" || e.verb = "text_change") && not (typedSeqs.Contains e.seq)
+            && (e.causedBy |> Option.bind c.bySeq.TryFind |> Option.exists (fun p -> p.verb = "paste")))
+        |> List.rev
+        |> List.truncate 5
+        |> List.rev
+    for v in pasted do
+        match lineageOf v with
+        | Some line ->
+            let target =
+                match v.payload with
+                | Some(Payload.Excel(_, sh, a, _, _, _, _, _, _)) -> sheetCell sh a
+                | _ -> subjectText c.els v
+            let app = appOf v |> Option.map (fun x -> $" ({x})") |> Option.defaultValue ""
+            items.Add(
+                { item $"data.lineage.{v.seq}" Basis.Observed (tr c.lang $"{hms v.t} {target}{app} に貼り付けた値" $"{hms v.t} value pasted into {target}{app}") [ v.seq ] (prio c "data" 430) with
+                    sub = [ line ] })
+        | None -> ()
     // marks the user placed
     for m in c.win |> List.filter (fun e -> e.verb = "mark") do
         add $"data.mark.{m.seq}" Basis.Observed $"{hms m.t} {describe c.lang c.els c.windows m}" [ m.seq ] 380

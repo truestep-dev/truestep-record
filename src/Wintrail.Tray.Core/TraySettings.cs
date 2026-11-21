@@ -37,6 +37,8 @@ public sealed record TraySettings
     public IReadOnlyList<string> AllowedDomains { get; init; } = [];
     /// <summary>Observe JS dialogs in those sites (the extension's main-world wrapper). Off by default.</summary>
     public bool BrowserDialogs { get; init; }
+    /// <summary>Observe screen captures, capture / OCR tools and the clipboard history for lineage. On by default.</summary>
+    public bool CaptureLineage { get; init; } = true;
 
     public bool MayRecord => Consent == Consent.Accepted;
 
@@ -73,6 +75,7 @@ public sealed record TraySettings
         Retention = new RetentionPolicy(RetainDays, (long)MaxSizeMb * 1024 * 1024, ValueRetainDays),
         AllowedDomains = AllowedDomains,
         BrowserDialogs = BrowserDialogs,
+        CaptureLineage = CaptureLineage,
         ResumeOnStart = false, // a pause survives a restart of the tray app (sign-out, reboot)
     };
 }
@@ -163,6 +166,7 @@ public sealed class TraySettingsStore(string root)
             Folders = List("folders", d.Folders),
             AllowedDomains = List("allowedDomains", d.AllowedDomains),
             BrowserDialogs = o["browserDialogs"] is JsonValue bd && bd.TryGetValue<bool>(out var dialogs) && dialogs,
+            CaptureLineage = o["captureLineage"] is not JsonValue cl || !cl.TryGetValue<bool>(out var capture) || capture,
         };
     }
 
@@ -180,6 +184,7 @@ public sealed class TraySettingsStore(string root)
         ["folders"] = new JsonArray(s.Folders.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
         ["allowedDomains"] = new JsonArray(s.AllowedDomains.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
         ["browserDialogs"] = s.BrowserDialogs,
+        ["captureLineage"] = s.CaptureLineage,
     };
 
     /// <summary>Writes the settings (normalized) atomically: a crash never leaves a half-written file.</summary>

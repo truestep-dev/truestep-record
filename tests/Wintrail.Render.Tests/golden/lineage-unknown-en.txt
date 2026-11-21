@@ -1,0 +1,5 @@
+14:05 Edit #txtCustomer ← 14:05 pasted ← unknown
+
+#24 14:05:04 value written to Edit #txtCustomer in OrderApp.exe (string, 8 chars, masked)
+  ← [certain: the cause of this change (same element)] #23 14:05:04 pasted into Edit #txtCustomer in OrderApp.exe (Ctrl+V)
+    ← ? the pasted content was not copied while recording (clipboard history, the Office clipboard, or copied before the recording)
