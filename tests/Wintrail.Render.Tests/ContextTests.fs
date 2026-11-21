@@ -39,6 +39,11 @@ let private input events tpl lang goal minutes =
         goal = goal
         minutes = minutes }
 
+[<Fact>]
+let ``pasted values carry their lineage in related data`` () =
+    let evs = File.ReadAllLines(Path.Combine(repoRoot, "samples", "lineage-sample.jsonl")) |> Json.parseJsonl
+    golden "context-lineage-ja.md" (build { input evs howto Lang.Ja "この値がどこから来たか確認したい" 10 with elements = None }).markdown
+
 let private goalJa = "請求書の金額を受注画面に入力する手順を整理したい"
 let private errorGoalJa = "このエラーを解決したい"
 

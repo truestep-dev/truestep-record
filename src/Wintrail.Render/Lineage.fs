@@ -13,6 +13,7 @@ open System
 open System.Collections.Generic
 open System.Globalization
 open System.Text.Json
+open System.Text.Json.Nodes
 open Wintrail.Schema
 
 // ---- tool catalog (shared/tool-catalog.json) --------------------------------------------------------------------
@@ -390,7 +391,7 @@ and private clipNode (c: Ctx) (u: Event) (link: Link option) : Node =
                             [ unknown c $"{o} がクリップボードに入れた（コピー操作は記録にない）" $"put on the clipboard by {o} (the copy itself is not recorded)" ]
         node "clipboard" (Some u)
             (tr c $"{hms u.t} クリップボード（{what}{ownerText}）{clip}" $"{hms u.t} clipboard ({what}{ownerText}){clip}")
-            (tr c "クリップボード" "clipboard") link from)
+            (tr c $"クリップボード（{what}{ownerText}）" $"clipboard ({what}{ownerText})") link from)
         (fun () -> node "clipboard" (Some u) (tr c $"{hms u.t} クリップボード（上と同じ）" $"{hms u.t} clipboard (see above)") "" link [])
 
 /// The copy / cut that produced clipboard update `u`: same process as the owner, at most 5 s before. Certain when its
@@ -738,9 +739,12 @@ let build (ja: bool) (events: Event list) (target: Target) : Result<Node, string
                 let name = rangeText book sheet (Some cell)
                 Error(tr c $"{name} の変更は記録にない" $"no recorded change of {name}")
 
-/// True when the lineage says more than "a value was written" (some step beyond the root is not unknown).
+/// True when the lineage reaches a source beyond the paste: a copy, an Excel range, an AI turn, an attachment, a
+/// screen capture, an OCR / translation tool.
 let isInformative (n: Node) =
-    n.from |> List.exists (fun f -> f.kind <> "unknown")
+    let rec go (n: Node) =
+        List.contains n.kind [ "copy"; "range"; "ai_answer"; "ai_prompt"; "attachment"; "screen_capture"; "ocr"; "tool" ] || List.exists go n.from
+    go n
 
 let private linkLabel ja (l: Link) =
     match l with
@@ -767,10 +771,42 @@ let render (ja: bool) (root: Node) : string =
 let summary (ja: bool) (root: Node) : string =
     let parts = ResizeArray<string>()
     let rec go (n: Node) =
-        if n.brief <> "" && n.kind <> "clipboard" && n.kind <> "range" then
+        let shown = n.kind <> "range" && (n.kind <> "clipboard" || not (n.from |> List.exists (fun f -> List.contains f.kind [ "copy"; "screen_capture"; "ocr"; "clipboard" ])))
+        if n.brief <> "" && shown then
             let mark = match n.link with Some(Link.Inferred _) -> (if ja then "（推定）" else " (inferred)") | _ -> ""
             parts.Add(n.brief + mark)
         for f in n.from do
             go f
     go root
     String.Join(" ← ", parts)
+
+/// The answer to a lineage question as text: the one-line summary, then the tree; or as indented JSON
+/// (`{"summary": …, "tree": Node}`). `Error` = the target was not found (the message says why).
+let answer (ja: bool) (asJson: bool) (events: Event list) (target: Target) : Result<string, string> =
+    build ja events target
+    |> Result.map (fun n ->
+        if asJson then
+            let o = JsonObject()
+            o["summary"] <- JsonValue.Create(summary ja n)
+            o["tree"] <- JsonNode.Parse(Json.serialize n)
+            o.ToJsonString(Json.indentedOptions)
+        else summary ja n + "\n\n" + render ja n)
+
+/// For C# callers (the CLI): one of `excel` ("Book!Sheet!B3"), `seq` or `elementRef` names the target; `lang` "ja" |
+/// "en". `Ok` false = `Text` is the reason.
+type LineageResult = { Ok: bool; Text: string }
+
+type LineageQuery =
+    static member Run(lines: string seq, excel: string, seq: Nullable<int64>, elementRef: string, lang: string, json: bool) : LineageResult =
+        let ja = not (isNull lang) && lang.Trim().ToLowerInvariant().StartsWith "ja"
+        let target =
+            if not (String.IsNullOrWhiteSpace excel) then
+                match Target.tryParseExcel excel with
+                | Some t -> Ok t
+                | None -> Error((if ja then "Excel のセルを読めない: " else "cannot read the Excel cell: ") + excel + " (Book!Sheet!B3)")
+            elif seq.HasValue then Ok(Target.Seq seq.Value)
+            elif not (String.IsNullOrWhiteSpace elementRef) then Ok(Target.Ref(elementRef.Trim()))
+            else Error(if ja then "対象（--excel / --seq / --ref）がない" else "no target (--excel, --seq or --ref)")
+        match target |> Result.bind (answer ja json (Json.parseJsonl lines)) with
+        | Ok text -> { Ok = true; Text = text }
+        | Error why -> { Ok = false; Text = why }

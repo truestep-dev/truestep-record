@@ -49,6 +49,25 @@ let ``lines of another major version are skipped and reported`` () =
     File.AppendAllText(home.EventsFile, line + "\n")
     Assert.Contains("(1 unreadable lines skipped)", Observe.events home.Store "" 30L "" 0)
 
+[<Fact>]
+let ``lineage answers from the recording only, and needs exactly one target`` () =
+    let root = Path.Combine(Path.GetTempPath(), "wintrail-mcp-lineage-" + Guid.NewGuid().ToString "N")
+    try
+        let dir = Path.Combine(root, "recordings", "rec-20261201-140000-5d2e")
+        Directory.CreateDirectory dir |> ignore
+        File.Copy(Path.Combine(repoRoot, "samples", "lineage-sample.jsonl"), Path.Combine(dir, "events.jsonl"))
+        let store = Store.Store root
+        let text = Observe.lineage store "" "請求一覧!B3" 0L "" "en"
+        Assert.StartsWith("recording rec-20261201-140000-5d2e", text)
+        Assert.Contains("[certain: same clipboard sequence number clip#125]", text)
+        Assert.Contains("AI prompt (kind: OCR", text)
+        Assert.Contains("← [確実: 同じターン]", Observe.lineage store "" "" 11L "" "ja")
+        Assert.StartsWith("NOT FOUND", Observe.lineage store "" "" 0L "e99" "en")
+        Assert.StartsWith("LINEAGE needs exactly one target", Observe.lineage store "" "B3" 5L "" "en")
+        Assert.StartsWith("LINEAGE needs exactly one target", Observe.lineage store "" "" 0L "" "en")
+    finally
+        try Directory.Delete(root, true) with _ -> ()
+
 /// Generous bounds: they only matter when something is wrong (a loaded CI host must not make these tests fail).
 let private generousSec = 120
 let private generous = TimeSpan.FromSeconds(float generousSec)

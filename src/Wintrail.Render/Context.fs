@@ -991,6 +991,18 @@ let private dataSection (c: Ctx) =
         |> List.groupBy (fun e -> e.subject.ref |> Option.orElse (match e.payload with Some(Payload.Excel(b, s, a, _, _, _, _, _, _)) -> Some $"{b}|{s}|{a}" | _ -> None))
         |> List.map (snd >> List.last)
         |> List.sortBy (fun e -> e.seq)
+    // lineage (docs/lineage.md): where a value came from, when the recording says more than "it was written"
+    let lineageOf (v: Event) =
+        match Lineage.build (c.lang = Lang.Ja) c.all (Lineage.Target.Seq v.seq) with
+        | Ok n when Lineage.isInformative n ->
+            let rec seqs (n: Lineage.Node) = [ yield! Option.toList n.seq; for f in n.from do yield! seqs f ]
+            let rec allCertain (n: Lineage.Node) =
+                n.from |> List.forall (fun f -> (match f.link with Some(Lineage.Link.Certain _) -> true | _ -> false) && allCertain f)
+            let basis =
+                if allCertain n then Basis.Observed
+                else Basis.Inferred(tr c.lang "来歴の一部は推定（理由は wintrail lineage で確認できる）" "part of the lineage is inferred (see wintrail lineage for the reasons)")
+            Some(subItem basis (tr c.lang $"来歴: {Lineage.summary true n}" $"Lineage: {Lineage.summary false n}") (seqs n |> List.filter (fun s -> s <> v.seq)))
+        | _ -> None
     for v in typed |> List.truncate 20 do
         let target =
             match v.payload with
@@ -999,7 +1011,31 @@ let private dataSection (c: Ctx) =
         let value = match v.after with Some a -> valueText c.lang true a | None -> ""
         let app = appOf v |> Option.map (fun x -> $" ({x})") |> Option.defaultValue ""
         let key = v.subject.ref |> Option.orElse (match v.payload with Some(Payload.Excel(b, s, a, _, _, _, _, _, _)) -> Some $"{b}|{s}|{a}" | _ -> None)
-        add $"data.value.#{defaultArg (appOf v) String.Empty}|{key}" Basis.Observed $"{hms v.t} {target}{app}: {value}" [ v.seq ] 440
+        items.Add(
+            { item $"data.value.#{defaultArg (appOf v) String.Empty}|{key}" Basis.Observed $"{hms v.t} {target}{app}: {value}" [ v.seq ] (prio c "data" 440) with
+                sub = lineageOf v |> Option.toList })
+    // pasted values (not shown as typed values): their lineage, latest first, at most 5
+    let typedSeqs = typed |> List.map (fun v -> v.seq) |> Set.ofList
+    let pasted =
+        c.win
+        |> List.filter (fun e ->
+            (e.verb = "value_change" || e.verb = "sheet_change" || e.verb = "text_change") && not (typedSeqs.Contains e.seq)
+            && (e.causedBy |> Option.bind c.bySeq.TryFind |> Option.exists (fun p -> p.verb = "paste")))
+        |> List.rev
+        |> List.truncate 5
+        |> List.rev
+    for v in pasted do
+        match lineageOf v with
+        | Some line ->
+            let target =
+                match v.payload with
+                | Some(Payload.Excel(_, sh, a, _, _, _, _, _, _)) -> sheetCell sh a
+                | _ -> subjectText c.els v
+            let app = appOf v |> Option.map (fun x -> $" ({x})") |> Option.defaultValue ""
+            items.Add(
+                { item $"data.lineage.{v.seq}" Basis.Observed (tr c.lang $"{hms v.t} {target}{app} に貼り付けた値" $"{hms v.t} value pasted into {target}{app}") [ v.seq ] (prio c "data" 430) with
+                    sub = [ line ] })
+        | None -> ()
     // marks the user placed
     for m in c.win |> List.filter (fun e -> e.verb = "mark") do
         add $"data.mark.{m.seq}" Basis.Observed $"{hms m.t} {describe c.lang c.els c.windows m}" [ m.seq ] 380
