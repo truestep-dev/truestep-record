@@ -298,6 +298,29 @@ public static class ClipboardPolicy
 
     public enum Decision { Skip, FormatsOnly, FormatsAndText }
 
+    /// <summary>The formats on the clipboard, as far as they were enumerated.</summary>
+    public sealed record ScanResult(List<string> Formats, bool Truncated, uint CanIncludeInHistoryFormat, uint CanUploadToCloudFormat);
+
+    /// <summary>
+    /// Enumerates the clipboard's formats (<paramref name="next"/> = EnumClipboardFormats, 0 = end) up to
+    /// <see cref="MaxFormatsScanned"/>. <see cref="ScanResult.Truncated"/> = there were more: the caller must then treat
+    /// the content as opted out (fail closed), since a marker may be among the formats not seen.
+    /// </summary>
+    public static ScanResult Scan(Func<uint, uint> next, Func<uint, string?> registeredName)
+    {
+        var all = new List<string>();
+        uint f = 0, canHistory = 0, canCloud = 0;
+        while ((f = next(f)) != 0)
+        {
+            if (all.Count >= MaxFormatsScanned) return new ScanResult(all, true, canHistory, canCloud);
+            var registered = registeredName(f);
+            if (registered == CanIncludeInClipboardHistory) canHistory = f;
+            if (registered == CanUploadToCloudClipboard) canCloud = f;
+            all.Add(DesktopEvents.ClipboardFormatName(f, registered));
+        }
+        return new ScanResult(all, false, canHistory, canCloud);
+    }
+
     /// <param name="formats">format names on the clipboard.</param>
     /// <param name="canIncludeInHistory">the DWORD of CanIncludeInClipboardHistory, if present.</param>
     /// <param name="canUploadToCloud">the DWORD of CanUploadToCloudClipboard, if present.</param>

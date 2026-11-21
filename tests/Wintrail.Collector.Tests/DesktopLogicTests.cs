@@ -516,3 +516,40 @@ public class ClipboardMarkerScanTests
         Assert.Equal(ClipboardPolicy.Decision.FormatsOnly, ClipboardPolicy.Decide(names.Take(ClipboardPolicy.MaxFormatsRecorded).ToList(), null, null, false, "app.exe")); // what the old scan saw
     }
 }
+
+/// <summary>Review 3, minor 3: the opt-out scan failed open past 512 formats.</summary>
+public class ClipboardScanTests
+{
+    /// <summary>A fake clipboard: registered formats 0xC000.. with the given names (EnumClipboardFormats semantics).</summary>
+    private static (Func<uint, uint> next, Func<uint, string?> name) Clipboard(IReadOnlyList<string> names) =>
+        (f => f == 0 ? (names.Count > 0 ? 0xC000u : 0u) : f - 0xC000 + 1 < names.Count ? f + 1 : 0u,
+         f => f >= 0xC000 && f - 0xC000 < names.Count ? names[(int)(f - 0xC000)] : null);
+
+    [Fact]
+    public void ScanFindsMarkersAndFlagFormats()
+    {
+        var names = new List<string> { "HTML Format", ClipboardPolicy.CanIncludeInClipboardHistory, "Rich Text Format" };
+        var (next, name) = Clipboard(names);
+        var scan = ClipboardPolicy.Scan(next, name);
+        Assert.False(scan.Truncated);
+        Assert.Equal(names, scan.Formats);
+        Assert.Equal(0xC001u, scan.CanIncludeInHistoryFormat);
+        Assert.Equal(0u, scan.CanUploadToCloudFormat);
+    }
+
+    [Fact]
+    public void MoreFormatsThanScannedIsTruncatedAndMustBeSkipped()
+    {
+        var names = Enumerable.Range(0, ClipboardPolicy.MaxFormatsScanned + 10).Select(i => $"F{i}").ToList();
+        names[^1] = ClipboardPolicy.ExcludeFromMonitor;                // the marker comes after the cap
+        var (next, name) = Clipboard(names);
+        var scan = ClipboardPolicy.Scan(next, name);
+        Assert.True(scan.Truncated);
+        Assert.Equal(ClipboardPolicy.MaxFormatsScanned, scan.Formats.Count);
+        var exact = Enumerable.Range(0, ClipboardPolicy.MaxFormatsScanned).Select(i => $"F{i}").ToList();
+        var (n2, nm2) = Clipboard(exact);
+        Assert.False(ClipboardPolicy.Scan(n2, nm2).Truncated);           // exactly the cap: all seen
+        var (n3, nm3) = Clipboard([]);
+        Assert.Empty(ClipboardPolicy.Scan(n3, nm3).Formats);
+    }
+}
