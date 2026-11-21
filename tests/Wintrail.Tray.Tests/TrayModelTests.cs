@@ -132,6 +132,23 @@ public class IconPixelsTests
     }
 
     [Fact]
+    public void IcoFileHasOneImagePerSize()
+    {
+        var ico = IconPixels.ToIco(TrayIconKind.Recording, [16, 32]);
+        Assert.Equal([0, 0, 1, 0, 2, 0], ico[..6]);
+        Assert.Equal(16, ico[6]);
+        Assert.Equal(32, ico[6 + 16]);
+        int size16 = BitConverter.ToInt32(ico, 6 + 8), offset16 = BitConverter.ToInt32(ico, 6 + 12);
+        int offset32 = BitConverter.ToInt32(ico, 6 + 16 + 12);
+        Assert.Equal(6 + 32, offset16);
+        Assert.Equal(40 + 16 * 16 * 4 + 4 * 16, size16);
+        Assert.Equal(offset16 + size16, offset32);
+        Assert.Equal(40, BitConverter.ToInt32(ico, offset16));       // BITMAPINFOHEADER
+        Assert.Equal(32, BitConverter.ToInt32(ico, offset16 + 8));   // height doubled (XOR + AND)
+        Assert.Equal(ico.Length, offset32 + 40 + 32 * 32 * 4 + 4 * 32);
+    }
+
+    [Fact]
     public void RecordingIsRedAndPausedIsNot()
     {
         static (uint r, uint g, uint b) Center(TrayIconKind k)

@@ -8,6 +8,7 @@
     <Project Path="src/Wintrail.Render/Wintrail.Render.fsproj" />
     <Project Path="src/Wintrail.Schema/Wintrail.Schema.fsproj" />
     <Project Path="src/Wintrail.Store/Wintrail.Store.csproj" />
+    <Project Path="src/Wintrail.Tray/Wintrail.Tray.csproj" />
     <Project Path="src/Wintrail.Tray.Core/Wintrail.Tray.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">

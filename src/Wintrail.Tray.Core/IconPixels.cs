@@ -40,6 +40,46 @@ public static class IconPixels
         return px;
     }
 
+    /// <summary>Sizes put in one .ico, so Windows picks the right one for the display scale (100 % … 300 %).</summary>
+    public static IReadOnlyList<int> IcoSizes { get; } = [16, 20, 24, 32, 40, 48];
+
+    /// <summary>An .ico file (32-bit BMP images with alpha, one per size) for <c>new System.Drawing.Icon(stream, size)</c>:
+    /// no native icon handle to leak and nothing to P/Invoke.</summary>
+    public static byte[] ToIco(TrayIconKind kind, IReadOnlyList<int>? sizes = null)
+    {
+        sizes ??= IcoSizes;
+        var images = sizes.Select(s => Bmp(Render(kind, s), s)).ToList();
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write((ushort)0); w.Write((ushort)1); w.Write((ushort)sizes.Count);           // ICONDIR
+        int offset = 6 + 16 * sizes.Count;
+        for (int i = 0; i < sizes.Count; i++)                                              // ICONDIRENTRY
+        {
+            w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i])); w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+            w.Write((byte)0); w.Write((byte)0); w.Write((ushort)1); w.Write((ushort)32);
+            w.Write((uint)images[i].Length); w.Write((uint)offset);
+            offset += images[i].Length;
+        }
+        foreach (var img in images) w.Write(img);
+        w.Flush();
+        return ms.ToArray();
+    }
+
+    /// <summary>One icon image: BITMAPINFOHEADER (height doubled for the mask), BGRA rows bottom-up, an all-zero AND mask.</summary>
+    private static byte[] Bmp(uint[] px, int size)
+    {
+        int maskStride = (size + 31) / 32 * 4;
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write(40); w.Write(size); w.Write(size * 2); w.Write((ushort)1); w.Write((ushort)32);
+        w.Write(0); w.Write(size * size * 4 + maskStride * size); w.Write(0); w.Write(0); w.Write(0); w.Write(0);
+        for (int y = size - 1; y >= 0; y--)
+            for (int x = 0; x < size; x++) w.Write(px[y * size + x]); // little endian ARGB = B, G, R, A
+        w.Write(new byte[maskStride * size]);
+        w.Flush();
+        return ms.ToArray();
+    }
+
     /// <summary>Colour at (u, v) in the unit square.</summary>
     private static uint Shade(TrayIconKind kind, double u, double v)
     {
