@@ -68,3 +68,6 @@ GetWindowRect
 GetNamedPipeClientProcessId
 GetClipboardSequenceNumber
 IsIconic
+MonitorFromWindow
+GetMonitorInfo
+MONITORINFO

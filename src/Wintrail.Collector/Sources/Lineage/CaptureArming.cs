@@ -27,10 +27,11 @@ public sealed class CaptureArming
     /// whole screen and is topmost (the snipping overlay is accepted without the topmost style). An editor or a
     /// maximized tool window does not cover the screen including the taskbar, and is not topmost.
     /// </summary>
-    public static bool IsOverlay(string? exe, bool topmost, CaptureRect window, CaptureRect primaryScreen, CaptureRect virtualScreen)
+    /// <param name="monitor">the monitor the window is on (an overlay per monitor, e.g. on a secondary one).</param>
+    public static bool IsOverlay(string? exe, bool topmost, CaptureRect window, CaptureRect primaryScreen, CaptureRect virtualScreen, CaptureRect? monitor = null)
     {
         if (!ToolCatalog.IsCaptureOverlay(exe)) return false;
-        bool covers = Covers(window, primaryScreen) || Covers(window, virtualScreen);
+        bool covers = Covers(window, primaryScreen) || Covers(window, virtualScreen) || monitor is { } m && Covers(window, m);
         bool snipping = Path.GetFileName(exe!.Replace('\\', '/')).Equals("ScreenClippingHost.exe", StringComparison.OrdinalIgnoreCase);
         return covers && (topmost || snipping);
     }

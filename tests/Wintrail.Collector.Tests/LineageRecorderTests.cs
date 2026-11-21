@@ -461,6 +461,63 @@ public class LineageRecorderTests
     }
 
     [Fact]
+    public void DesktopEventsInABrowserOnAnAiChatPageLoseTheConversationTitle()
+    {
+        var p = new PrivacyFilter(new PrivacyOptions
+        {
+            AllowedApps = new(["msedge.exe"], StringComparer.OrdinalIgnoreCase), HashKey = Key,
+            AllowedDomains = new Wintrail.Browser.DomainList(["chatgpt.com", "orders.example.com"]),
+        });
+        var edge = new RawApp(6120, "msedge.exe", "請求書の読み取り - Microsoft Edge");
+        RawEvent Tab(string url) => new(SourceNames.Browser, T0, "tab_activate", new RawSubject("Window") { Ref = "t1", Url = url }) { App = edge };
+        RawEvent Desktop(string verb) => new(SourceNames.WinEvent, T0.AddSeconds(1), verb, new RawSubject("Window") { Ref = "w9", Name = edge.Title })
+        { App = edge, After = verb == "title_change" ? new RawValue.Label(edge.Title!) : null };
+        p.Apply(F(Tab("https://chatgpt.com/c/abc")));
+        var fg = p.Apply(F(Desktop("foreground")))!.Event;
+        Assert.Equal("ChatGPT", fg.App!.Title);
+        Assert.Equal("ChatGPT", fg.Subject.Name);
+        Assert.Equal("ChatGPT", ((RawValue.Label)p.Apply(F(Desktop("title_change")))!.Event.After!).Text);
+        // another page in front: the title stays
+        p.Apply(F(Tab("https://orders.example.com/orders")));
+        Assert.Equal("請求書の読み取り - Microsoft Edge", p.Apply(F(Desktop("foreground")))!.Event.App!.Title);
+        // without the extension: a title that names an AI chat
+        var q = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["chrome.exe"], StringComparer.OrdinalIgnoreCase), HashKey = Key });
+        var chrome = new RawEvent(SourceNames.WinEvent, T0, "foreground", new RawSubject("Window") { Ref = "w2", Name = "請求書の読み取り - Claude - Google Chrome" })
+        { App = new RawApp(77, "chrome.exe", "請求書の読み取り - Claude - Google Chrome") };
+        Assert.Equal("Claude", q.Apply(F(chrome))!.Event.App!.Title);
+        // windows under a capture and the element table
+        var cap = new RawEvent(SourceNames.Clipboard, T0, "screen_capture", new RawSubject("Process") { Name = "ScreenClippingHost.exe" })
+        {
+            Payload = CaptureRegion.Payload("ScreenClippingHost.exe", "region", null,
+                [CaptureRegion.CapturedEntry(true, "msedge.exe", "w9", "請求書の読み取り - ChatGPT - Microsoft Edge", null)], 5, null),
+        };
+        Assert.Equal("ChatGPT", (string)q.Apply(F(cap))!.Event.Payload!["captured"]![0]!["title"]!);
+        Assert.Equal("Gemini", PrivacyFilter.AiTitleMarker("x - Gemini"));
+        Assert.Null(PrivacyFilter.AiTitleMarker("受注一覧 - Microsoft Edge"));
+    }
+
+    [Fact]
+    public void NameChangesOfAiAppMessagesAreNotKept()
+    {
+        var p = new PrivacyFilter(Opts("ChatGPT.exe"));
+        var e = new RawEvent(SourceNames.Uia, T0, "name_change", new RawSubject("Element") { Ref = "e5", ControlType = "Text", Name = "途中の回答" })
+        { App = new RawApp(5, "ChatGPT.exe"), Before = new RawValue.Label("途中"), After = new RawValue.Label("途中の回答") };
+        var r = p.Apply(F(e))!.Event;
+        Assert.IsType<RawValue.NotRead>(r.After);
+        Assert.IsType<RawValue.NotRead>(r.Before);
+        var button = e with { Subject = e.Subject with { ControlType = "Button" }, After = new RawValue.Label("停止") };
+        Assert.Equal("停止", ((RawValue.Label)p.Apply(F(button))!.Event.After!).Text);
+    }
+
+    [Fact]
+    public void AnOverlayCoveringASecondaryMonitorArms()
+    {
+        var second = new CaptureRect(1920, 0, 3840, 1080);
+        Assert.True(CaptureArming.IsOverlay("ShareX.exe", topmost: true, second, Screen, new CaptureRect(0, 0, 3840, 1080), second));
+        Assert.False(CaptureArming.IsOverlay("ShareX.exe", topmost: false, second, Screen, new CaptureRect(0, 0, 3840, 1080), second));
+    }
+
+    [Fact]
     public void AiChatPageTitlesAreTheSiteNameOutsideTheWindow()
     {
         Assert.Equal("ChatGPT", Sources.Browser.BrowserEventMap.AiChatTitle("https://chatgpt.com/c/:id", "請求書の読み取り", valueWindow: false));

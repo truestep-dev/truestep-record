@@ -50,6 +50,17 @@ internal static class CaptureOs
             y + Win.Metric(Windows.Win32.UI.WindowsAndMessaging.SYSTEM_METRICS_INDEX.SM_CYVIRTUALSCREEN));
     }
 
+    /// <summary>The monitor a window is on (its whole rectangle), or null.</summary>
+    public static unsafe CaptureRect? MonitorOf(nint hwnd)
+    {
+        var mon = PInvoke.MonitorFromWindow((HWND)hwnd, Windows.Win32.Graphics.Gdi.MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONULL);
+        if (mon.IsNull) return null;
+        var info = new Windows.Win32.Graphics.Gdi.MONITORINFO { cbSize = (uint)sizeof(Windows.Win32.Graphics.Gdi.MONITORINFO) };
+        if (!PInvoke.GetMonitorInfo(mon, ref info)) return null;
+        var r = info.rcMonitor;
+        return new CaptureRect(r.left, r.top, r.right, r.bottom);
+    }
+
     /// <summary>The bounds of a window (for a window / full-screen capture).</summary>
     public static CaptureRect? Bounds(nint hwnd) =>
         hwnd != 0 && PInvoke.GetWindowRect((HWND)hwnd, out var r) ? new CaptureRect(r.left, r.top, r.right, r.bottom) : null;

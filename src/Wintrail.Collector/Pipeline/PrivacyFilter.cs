@@ -105,19 +105,34 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         if (browser && s.HasContentNames && !pageText) s = s with { Name = s.LabelOnlyName, Path = s.LabelOnlyPath };
         // AI chats (docs/lineage.md): the conversation's title and the messages shown are content. A desktop AI app's
         // title is always its name; an AI site's title, and the names of message elements, only inside the value window
+        if (browser && e.App != null && e.Verb is "tab_activate" or "navigate" && Uri.TryCreate(e.Subject.Url, UriKind.Absolute, out var page))
+            _browserPage[e.App.Pid] = page.Host.ToLowerInvariant(); // the page in front of that browser from now on
         var aiTool = browser ? Sources.Lineage.ToolCatalog.OfUrl(e.Subject.Url) : Sources.Lineage.ToolCatalog.Of(app?.Exe);
         if (aiTool?.Role != "ai_chat") aiTool = null;
+        // a desktop event in a browser while its page in front is an AI chat site (or, without the extension, its window
+        // title names an AI chat): the title is the conversation's
+        bool browserWindow = !browser && app != null && Sources.Desktop.ValuePolicy.IsBrowser(app.Exe);
+        if (browserWindow && aiTool == null)
+            aiTool = (_browserPage.TryGetValue(e.App!.Pid, out var host) ? Sources.Lineage.ToolCatalog.OfUrl("https://" + host + "/") : null) is { Role: "ai_chat" } site
+                ? site : AiTitleMarker(e.App.Title ?? e.Subject.Name) is { } marker ? new Sources.Lineage.ToolCatalog.Tool("", "ai_chat", marker, false) : null;
         bool aiWindow = browser ? pageText
             : app != null && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
-        bool gateAiNames = aiTool != null && !browser && !aiWindow;
+        bool gateAiNames = aiTool != null && !browser && !browserWindow && !aiWindow;
         var after = e.After;
-        if (aiTool != null && (!browser || !aiWindow))
+        var before = e.Before;
+        if (aiTool != null && (!browser && !browserWindow || !aiWindow))
         {
             if (app != null) app = app with { Title = aiTool.Name };
             if (s.Kind is "Window" or "Dialog") s = s with { Name = aiTool.Name };
             if (e.Verb == "title_change" && after is RawValue.Label) after = new RawValue.Label(aiTool.Name);
         }
-        if (gateAiNames && s.Kind == "Element") s = s with { Name = AiAppName(s.ControlType, s.Name) };
+        if (gateAiNames && s.Kind == "Element")
+        {
+            s = s with { Name = AiAppName(s.ControlType, s.Name) };
+            // a name change of a message element: its new name is content too
+            if (e.Verb == "name_change" && after is RawValue.Label && AiAppName(s.ControlType, "x") == null) after = RawValue.NotReadValue;
+            if (e.Verb == "name_change" && e.Before is RawValue.Label && AiAppName(s.ControlType, "x") == null) before = RawValue.NotReadValue;
+        }
         var filtered = e with
         {
             App = app,
@@ -129,9 +144,9 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
                 Path = s.Kind == "Element" ? ElementPathOf(s.Path, app?.Exe, gateAiNames) : PathOf(s.Path), Url = browser ? PageUrl(s.Url) : UrlOf(s.Url),
                 ConversationHash = AiHash.IsHash(s.ConversationHash) ? s.ConversationHash : null,
             },
-            Before = browser ? PageValue(e.Before, pageText) : Value(e.Before, values),
+            Before = browser ? PageValue(before, pageText) : Value(before, values),
             After = browser ? PageValue(after, pageText) : Value(after, values),
-            Payload = AiPromptPayload(e.Payload, browser ? pageText : window, browser ? null : app?.Exe) ?? Payload(e.Payload),
+            Payload = AiPromptPayload(e.Payload, browser ? pageText : window, browser ? null : app?.Exe) ?? CaptureTitles(Payload(e.Payload), e.Time),
         };
         // a browser event mapped with content names is flagged even when they were dropped here: the element table
         // entry the probe registered may hold them
@@ -139,6 +154,35 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             : (values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain)) || filtered.Payload?["promptText"] is JsonObject
               || (aiTool != null && aiWindow && s.Kind == "Element"); // message names of an AI app kept in the window
         return f with { Event = filtered };
+    }
+
+    /// <summary>Per browser process: the host of the page in front (from tab_activate / navigate), for desktop events
+    /// in that browser's window.</summary>
+    private readonly Dictionary<int, string> _browserPage = [];
+
+    /// <summary>AI chat products named in window titles ("… - ChatGPT", "Claude", "Gemini", "Copilot"): without the
+    /// browser extension, the only way to recognise an AI chat page's window (a site whose title has none of them is not
+    /// recognised).</summary>
+    private static readonly string[] AiTitleMarkers = ["ChatGPT", "Claude", "Gemini", "Copilot"];
+
+    internal static string? AiTitleMarker(string? title) =>
+        title == null ? null : AiTitleMarkers.FirstOrDefault(m => title.Contains(m, StringComparison.Ordinal));
+
+    /// <summary>A screen capture's windows: a browser window whose title names an AI chat, or an AI app, shows its
+    /// conversation's title: outside the value window only the product's name.</summary>
+    private JsonObject? CaptureTitles(JsonObject? payload, DateTimeOffset t)
+    {
+        if (payload?["kind"] is not JsonValue k || (string?)k != "ScreenCapture" || payload["captured"] is not JsonArray captured) return payload;
+        if (Options.ValuePermission?.IsActive(t) == true) return payload;
+        foreach (var c in captured.OfType<JsonObject>())
+        {
+            var exe = (string?)c["exe"];
+            var title = (string?)c["title"];
+            if (title == null || exe == null) continue;
+            if (Sources.Lineage.ToolCatalog.Of(exe) is { Role: "ai_chat" } app) c["title"] = app.Name;
+            else if (Sources.Desktop.ValuePolicy.IsBrowser(exe) && AiTitleMarker(title) is { } marker) c["title"] = marker;
+        }
+        return payload;
     }
 
     /// <summary>App-less lineage facts (docs/lineage.md): a screen capture, and the clipboard change of a capture / OCR

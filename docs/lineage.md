@@ -47,7 +47,7 @@ From the target back:
 | `paste` ← `clipboard_update` | **equal `clipSeq`** | certain; no update with that number = **unknown** (clipboard history, the Office clipboard pane, copied before the recording). Without `clipSeq` (older recordings): the last clipboard change before the paste, inferred |
 | `clipboard_update` ← `copy` / `cut` | the copy in the owner's process within 5 s whose `clipSeq` is just below the update's (no other change in between); an update without a known owner never matches a copy, and a capture with an equal `clipSeq` is tried first | certain; else inferred. A copy from an AI answer's copy button without a number: the change after it within 1 s in the same application — inferred, by timing (marked in the reason) |
 | `clipboard_update` (history) | `history: true` → an earlier update with the same text hash | inferred, else unknown |
-| `clipboard_update` (image — a bitmap format and no text format; Office offers CF_BITMAP with copied cells — or OCR text) ← `screen_capture` | equal `clipSeq` | certain; a capture by the same tool within 60 s, inferred. Text owned by an OCR tool becomes an **OCR** step |
+| `clipboard_update` (image — a bitmap format and no plain text: Office offers CF_BITMAP with copied cells and text, a browser's Copy image offers HTML — or OCR text) ← `screen_capture` | equal `clipSeq` | certain; a capture by the same tool within 60 s, inferred. Text owned by an OCR tool becomes an **OCR** step |
 | `copy` ← Excel range | the copy's `range`; then the last recorded change of the cell at the asked cell's offset (B5 of a paste into B1:B10 → A5 of a copied A1:A10), followed further (recursion) | the range is certain, its last change inferred |
 | `copy` ← AI turn | the copy's `aiTurn` → `ai_answer` ← `ai_prompt` (same `a…` ref) | certain. A copy in an AI chat without `aiTurn`: the last answer shown there, inferred |
 | `copy` ← OCR / translation tool | the page's domain or the app's executable in the tool catalog | inferred (labelled) |
@@ -109,7 +109,9 @@ All additive within schema 0.2 ([event-schema.md](event-schema.md#lineage-fields
 * The event is written when the capture's result reaches the clipboard: an image owned by the capture's own tool (a
   pending capture of another tool stays pending), an image without an owner within 30 s of a PrintScreen key
   (recorded with the pseudo owner `PrintScreen`, never the application in front), or recognised text owned by an OCR
-  overlay. Escape, or the overlay closing without an image (3 s), cancels a pending capture. `clipSeq` is that update's number;
+  overlay. Escape, or the overlay closing without an image (3 s), cancels a pending capture. An ownerless text change
+  while a PrintScreen is pending is attributed to the window in front as usual. A topmost overlay covering one monitor
+  (a secondary one too) counts as the overlay. `clipSeq` is that update's number;
   `imageWidth` / `imageHeight` come from the first 12 bytes of the BITMAPINFOHEADER (never pixels).
 * The capture tools' and the clipboard history's own clipboard changes are recorded **without an application** (formats
   and number only), even when the tools are not in the allow list: they hold no document content of their own.
@@ -121,10 +123,12 @@ All additive within schema 0.2 ([event-schema.md](event-schema.md#lineage-fields
 
 ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
 
-* **Prompt**: Enter in the app's **composer** (not Shift+Enter, and not the Enter that commits an IME composition: the
-  hook sees VK_PROCESSKEY while the IME composes) or a click on its Send / 送信 button. The composer is recognised by an
-  adapter per app (control type plus the class / automation id of its prompt box; to be verified on Windows); Enter in
-  any other field sends nothing. For a Send click the composer is read before the click is resolved. The focused element's value (the
+* **Prompt**: Enter in the app's **composer** (not Shift+Enter) or a click on its Send / 送信 button is a
+  **candidate**. The composer is recognised by an adapter per app (control type plus the class / automation id of its
+  prompt box; to be verified on Windows); Enter in any other field is nothing. The candidate is **confirmed** 300 ms –
+  1.2 s later by one check: the composer is now empty (only its emptiness is used). Only a confirmed candidate becomes
+  `ai_prompt`, with the time of the Enter / click; an Enter that commits an IME composition or inserts a line break,
+  or a refused send, leaves the composer filled and gives nothing (no turn; pasted images stay for the next prompt). The focused element's value (the
   composer) is read **once, at that moment**, on the UI Automation worker — never for password fields or value-denied
   applications — classified with `shared/prompt-kinds.json` and hashed with `AiHash.Prompt` (the same key as the
   browser extension, so equal prompts give equal hashes); then dropped. It is kept as `promptText` only while the value
@@ -134,11 +138,15 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
 * **Attachments**: images pasted into the app since its previous prompt (`clipboard_image` with their `clipSeq`).
 * **Copy**: a copy / cut in the app (keys, or a Copy / コピー button) carries `aiTurn` = the window's latest turn.
 * **Content in the app**: outside the value window the names of elements that are not labels (texts, list items,
-  groups of the conversation) are dropped from events, their paths and the element table; the app's title (the
-  conversation's) is always recorded as the app's name. On AI chat sites the page title is the site's name outside the
-  value window.
+  groups of the conversation) are dropped from events (also their name changes), their paths and the element table;
+  the app's title (the conversation's) is always recorded as the app's name. On AI chat sites the page title is the
+  site's name outside the value window — in the browser probe's events, and in the desktop events of the browser's
+  window while the page in front (its last `tab_activate` / `navigate`) is an AI chat site, in windows under a capture
+  and in the element table. Without the extension, a browser window whose title names ChatGPT, Claude, Gemini or
+  Copilot is treated the same; **the title of an AI chat site that names none of them cannot be recognised** then.
 * Not seen (to be verified on Windows): the composer text when Electron clears it before the read (a few ms; then the
-  kind is `other` and there is no hash) or when it is not exposed as a UIA value; which answer a Copy button belongs to
+  kind is `other` and there is no hash), when it is not exposed as a UIA value, or when a Send click moved the focus
+  away from the composer (then it is not read and the send is not confirmed); which answer a Copy button belongs to
   (the latest turn is assumed); files chosen in the app's file dialog (the dialog is recorded, the chosen name is not);
   `ai_answer` (the end of an answer is not observable without reading its text).
 

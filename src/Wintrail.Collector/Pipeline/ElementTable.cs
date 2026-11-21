@@ -83,7 +83,9 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
         // AI chat apps: message names and the conversation's title are content; the table keeps labels and the app name
         var ai = Sources.Lineage.ToolCatalog.Of(exe) is { Role: "ai_chat" } tool ? tool : null;
         var name = ai != null ? PrivacyFilter.AiAppName(d.ControlType, d.Name) : d.Name;
-        var title = ai != null ? ai.Name : d.TopLevelTitle;
+        var title = ai != null ? ai.Name
+            : Sources.Desktop.ValuePolicy.IsBrowser(exe) && PrivacyFilter.AiTitleMarker(d.TopLevelTitle) is { } marker ? marker // an AI chat page's window
+            : d.TopLevelTitle;
         var descriptor = new ElementDescriptor(
             Opt(privacy.Text(PrivacyFilter.DomId(exe, d.AutomationId))), Opt(privacy.Text(name)), Opt(d.ControlType), Opt(privacy.Text(d.ClassName)), Opt(d.FrameworkId),
             d.Path == null ? FSharpOption<FSharpList<PathStep>>.None

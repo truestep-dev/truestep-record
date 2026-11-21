@@ -433,7 +433,7 @@ public sealed class InputSource(DesktopContext context) : ISource
             {
                 exe = Processes.Exe(Win.Pid(fg));
                 if (ToolCatalog.IsCaptureOverlay(exe) && CaptureOs.Bounds(fg) is { } bounds)
-                    overlay = CaptureArming.IsOverlay(exe, (Win.ExStyle(fg) & 0x8) != 0 /* WS_EX_TOPMOST */, bounds, CaptureOs.PrimaryScreen(), CaptureOs.VirtualScreen());
+                    overlay = CaptureArming.IsOverlay(exe, (Win.ExStyle(fg) & 0x8) != 0 /* WS_EX_TOPMOST */, bounds, CaptureOs.PrimaryScreen(), CaptureOs.VirtualScreen(), CaptureOs.MonitorOf(fg));
             }
             _arming.Foreground(fg, overlay, exe == null ? null : Path.GetFileName(exe.Replace('\\', '/')), now);
         }
