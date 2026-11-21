@@ -1,0 +1,9 @@
+observation quality: rec-20261201-090000-7f3a  (#1..#53, 53 events, 9 inputs)  2 to check
+inputs on an element without an identifying handle (no automation id, name or path): 2
+  #8 09:00:09 keys e4 DataItem Ctrl+C (EXCEL.EXE)  >> add a mark here naming what you operated
+  #27 09:00:26 keys e4 DataItem Ctrl+S (EXCEL.EXE)  >> add a mark here naming what you operated
+by app:
+  SampleOrderApp.exe: 20 events, 5 inputs; no handle 0, no effect 0, time-only cause 0, partial 0
+  EXCEL.EXE: 12 events, 2 inputs; no handle 2, no effect 0, time-only cause 0, partial 0
+  StockLookup.exe: 7 events, 2 inputs; no handle 0, no effect 0, time-only cause 0, partial 0
+  msedge.exe: 4 events, 0 inputs; no handle 0, no effect 0, time-only cause 0, partial 1

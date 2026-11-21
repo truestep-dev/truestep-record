@@ -1,0 +1,9 @@
+観測品質: rec-20261201-090000-7f3a  (#1..#53, 53 イベント、入力 9)  要確認 2 件
+要素を特定する手がかりが無い入力(automationId・name・path なし): 2
+  #8 09:00:09 keys e4 DataItem Ctrl+C (EXCEL.EXE)  >> ここに mark を付けて、操作した対象を書き留める
+  #27 09:00:26 keys e4 DataItem Ctrl+S (EXCEL.EXE)  >> ここに mark を付けて、操作した対象を書き留める
+アプリ別:
+  SampleOrderApp.exe: 20 イベント、入力 5; 手がかりなし 0、効果なし 0、時間だけの原因 0、partial 0
+  EXCEL.EXE: 12 イベント、入力 2; 手がかりなし 2、効果なし 0、時間だけの原因 0、partial 0
+  StockLookup.exe: 7 イベント、入力 2; 手がかりなし 0、効果なし 0、時間だけの原因 0、partial 0
+  msedge.exe: 4 イベント、入力 0; 手がかりなし 0、効果なし 0、時間だけの原因 0、partial 1

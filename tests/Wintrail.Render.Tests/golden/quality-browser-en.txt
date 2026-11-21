@@ -1,0 +1,3 @@
+observation quality: rec-20261201-100000-b3c1  (#1..#13, 13 events, 3 inputs)  nothing to check
+by app:
+  msedge.exe: 12 events, 3 inputs; no handle 0, no effect 0, time-only cause 0, partial 0
