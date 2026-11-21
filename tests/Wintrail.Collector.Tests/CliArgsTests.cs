@@ -80,3 +80,16 @@ public class CliArgsTests
         }
     }
 }
+
+public class ViewAsciiTests
+{
+    [Fact]
+    public void AsciiReplacesOnlyTheRenderersSymbols()
+    {
+        var text = "#12 click Button 'Save' → invoke … 3× — 受注入力";
+        Assert.Equal("#12 click Button 'Save' -> invoke ... 3x - 受注入力", Wintrail.Cli.Program.AsciiSymbols(text));
+        Assert.True(Wintrail.Cli.Args.Parse(["view", "--ascii"]).Flag("--ascii"));
+        Assert.True(Wintrail.Cli.Args.Parse(["record", "--office-command-bars"]).Flag("--office-command-bars")); // old alias still a flag
+        Assert.True(Wintrail.Cli.Args.Parse(["record", "--keep-chrome-changes"]).Flag("--keep-chrome-changes"));
+    }
+}

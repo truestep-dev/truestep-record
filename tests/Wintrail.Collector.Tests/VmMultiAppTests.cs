@@ -130,17 +130,17 @@ public class VmMultiAppTests
     public void OfficeRibbonAndStatusBarChangesAreRecognized()
     {
         // NetUIHWND of the Ribbon: NetUIHWND → NUIPane → MsoWorkPane → MsoCommandBar ("Ribbon") → MsoCommandBarDock → XLMAIN
-        Assert.True(W.IsOfficeCommandBar(["NetUIHWND", "NUIPane", "MsoWorkPane", "MsoCommandBar", "MsoCommandBarDock", "XLMAIN"]));
-        Assert.False(W.IsOfficeCommandBar(["EXCEL6", "XLDESK", "XLMAIN"]));             // the formula bar / cells
-        Assert.False(W.IsOfficeCommandBar(["NetUIHWND", "NUIDialog"]));                 // dialog content is NetUI too
+        Assert.True(W.IsChrome(["NetUIHWND", "NUIPane", "MsoWorkPane", "MsoCommandBar", "MsoCommandBarDock", "XLMAIN"]));
+        Assert.False(W.IsChrome(["EXCEL6", "XLDESK", "XLMAIN"]));             // the formula bar / cells
+        Assert.False(W.IsChrome(["NetUIHWND", "NUIDialog"]));                 // dialog content is NetUI too
         // paths of seq 110–122 (Font, Font Size, Fill Color, Number Format, Zoom …)
-        Assert.True(W.IsOfficeCommandBarPath("/Pane/ToolBar/Pane[@Name='Ribbon']/Pane/Pane/Pane[@Name='Ribbon']/Edit[@Name='Font']"));
-        Assert.True(W.IsOfficeCommandBarPath("/Pane/ToolBar/Pane[@Name='Status Bar']/Pane/Pane[@Name='Status Bar']/Slider[@Name='Zoom']"));
-        Assert.True(W.IsOfficeCommandBarPath("/Pane/ToolBar/Pane[@Name='リボン']/Pane"));
-        Assert.False(W.IsOfficeCommandBarPath("/Pane/Pane[@AutomationId='1']/ScrollBar[@Name='Vertical']"));
-        Assert.False(W.IsOfficeCommandBarPath("/Pane[@Name='Save your changes to this file?']/Pane/Edit[@Name='File name']"));
-        Assert.False(W.IsOfficeCommandBarPath(null));
-        Assert.False(new DesktopOptions().OfficeCommandBars);                         // dropped by default
+        Assert.True(W.IsChromeElement(null, "/Pane/ToolBar/Pane[@Name='Ribbon']/Pane/Pane/Pane[@Name='Ribbon']/Edit[@Name='Font']"));
+        Assert.True(W.IsChromeElement(null, "/Pane/ToolBar/Pane[@Name='Status Bar']/Pane/Pane[@Name='Status Bar']/Slider[@Name='Zoom']"));
+        Assert.True(W.IsChromeElement(null, "/Pane/ToolBar/Pane[@Name='リボン']/Pane"));
+        Assert.False(W.IsChromeElement(null, "/Pane/Pane[@AutomationId='1']/ScrollBar[@Name='Vertical']"));
+        Assert.False(W.IsChromeElement(null, "/Pane[@Name='Save your changes to this file?']/Pane/Edit[@Name='File name']"));
+        Assert.False(W.IsChromeElement(null, null));
+        Assert.False(new DesktopOptions().KeepChromeChanges);                         // dropped by default
     }
 }
 
@@ -359,5 +359,37 @@ public class DialogDeepAndBuildTests
         Assert.True(DialogNoise.IsBuilding(o, o.AddMilliseconds(1400), lastInput: o.AddSeconds(-3)));   // input before the dialog
         Assert.False(DialogNoise.IsBuilding(o, o.AddMilliseconds(900), lastInput: o.AddMilliseconds(600))); // the user acted: real changes
         Assert.False(DialogNoise.IsBuilding(o, o.AddMilliseconds(1600)));
+    }
+}
+
+/// <summary>Notepad's status bar ("Ln 1, Col 2" → "Ln 1, Col 3" …) raised a name_change on every keystroke.</summary>
+public class ChromeNoiseTests
+{
+    [Fact]
+    public void StatusBarChangesAreChrome()
+    {
+        // classic Win32 Notepad: the status bar is an msctls_statusbar32 child window
+        Assert.True(W.IsChrome(["msctls_statusbar32", "Notepad"]));
+        Assert.False(W.IsChrome(["Edit", "Notepad"]));                                            // the text itself
+        // UIA: Windows 11 Notepad / WPF status bars have no window of their own
+        Assert.True(W.IsChromeElement("Text", "/StatusBar/Text[@Name='Ln 1, Col 3']"));
+        Assert.True(W.IsChromeElement("Text", "/Pane/StatusBar[@AutomationId='status']/Text"));
+        Assert.True(W.IsChromeElement("StatusBar", null));
+        Assert.False(W.IsChromeElement("Text", "/Pane/StatusBarHost/Text"));                     // a step merely starting with the word
+        Assert.False(W.IsChromeElement("Edit", "/Document[@AutomationId='15']"));
+    }
+
+    [Fact]
+    public void TheTypingSequenceKeepsTheValueChangesAndDropsTheCaretPosition()
+    {
+        // synthetic sequence from a Notepad run: key → value_change (Document) → name_change (status bar), 5 times
+        var events = Enumerable.Range(0, 5).SelectMany(i => new (string verb, string? ct, string? path, string[] classes)[]
+        {
+            ("value_change", "Document", "/Document[@AutomationId='15']", ["Edit", "Notepad"]),
+            ("name_change", "Text", null, ["msctls_statusbar32", "Notepad"]),
+        }).ToList();
+        var kept = events.Where(e => !(W.IsChrome(e.classes) || W.IsChromeElement(e.ct, e.path))).ToList();
+        Assert.Equal(5, kept.Count);
+        Assert.All(kept, e => Assert.Equal("value_change", e.verb));
     }
 }

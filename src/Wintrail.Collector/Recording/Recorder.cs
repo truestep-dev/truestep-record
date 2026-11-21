@@ -20,7 +20,8 @@ public sealed record RecorderConfig
     public IReadOnlyList<string> UiaStructureApps { get; init; } = [];
     public bool ClipboardText { get; init; } = true;
     public bool ElementPaths { get; init; } = true;
-    public bool OfficeCommandBars { get; init; }
+    /// <summary>Keep value/name changes of application chrome (status bars, ribbons) that are filtered as noise (<c>--keep-chrome-changes</c>).</summary>
+    public bool KeepChromeChanges { get; init; }
     public RetentionPolicy Retention { get; init; } = RetentionPolicy.Default;
     /// <summary>Clear the pause flag when the recording starts (the CLI does; the tray app keeps a pause across restarts).</summary>
     public bool ResumeOnStart { get; init; } = true;
@@ -79,7 +80,7 @@ public sealed class Recorder : IDisposable
                 UiaStructureApps = new(config.UiaStructureApps, StringComparer.OrdinalIgnoreCase),
                 ClipboardText = config.ClipboardText,
                 ElementPaths = config.ElementPaths,
-                OfficeCommandBars = config.OfficeCommandBars,
+                KeepChromeChanges = config.KeepChromeChanges,
                 Folders = privacy.AllowedFolders,
                 Hash = privacyFilter.Hash,
                 Log = log,

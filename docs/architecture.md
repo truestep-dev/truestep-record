@@ -169,10 +169,12 @@ interop FlaUI also builds on).
 * **Temporary files:** Office lock files (`~$…`), `.tmp`, partial downloads and Office's 8-hex-digit extensionless save
   files (`8FA87100`) are not reported, except a rename to a real name. Office's shadow windows
   (`MSO_BORDEREFFECT_WINDOW_CLASS`) and Excel's cell tooltips are not reported.
-* **Office command bars:** value and name changes inside the Ribbon, the status bar and the quick-access toolbar
-  (windows below an `MsoCommandBar`; checked before any UIA call, with the `Ribbon` / `Status Bar` path as a second
-  check) are not recorded by default: they follow the selection, the document and the zoom (Ctrl+N in Excel raised ten
-  of them), not the user's input. `--office-command-bars` records them.
+* **Application chrome:** value and name changes inside Office command bars (Ribbon, status bar, quick-access
+  toolbar: windows below an `MsoCommandBar`) and status bars (`msctls_statusbar32` windows, or a UIA `StatusBar` on the
+  element or in its path) are not recorded by default: they follow the selection, the caret, the document and the zoom
+  (Ctrl+N in Excel raised ten of them; Notepad's "Ln 1, Col 3" changes on every keystroke), not the user's input. The
+  window check runs before any UIA call; the `Ribbon` / `Status Bar` / `StatusBar` path is a second check.
+  `--keep-chrome-changes` records them (`--office-command-bars` is an alias).
 * **Keyboard:** see [privacy.md](privacy.md#keyboard). The hook callbacks only copy the message, key code / position
   and time into a lock-free queue; classification happens on the input thread and the key code goes no further. A key
   is attributed to the element that had the focus *when it was pressed* (a time-ordered focus history), not to the

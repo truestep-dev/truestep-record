@@ -62,7 +62,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
 
     private string Stats(UiaWorker w) =>
         $"raw={Interlocked.Read(ref _raw)} filtered={Interlocked.Read(ref _filtered)} dropped={Interlocked.Read(ref _dropped)} " +
-        $"leftToUiaEvents={Interlocked.Read(ref _leftToUia)} backlogShed={Interlocked.Read(ref _backlogShed)} officeCommandBar={Interlocked.Read(ref _commandBar)} " +
+        $"leftToUiaEvents={Interlocked.Read(ref _leftToUia)} backlogShed={Interlocked.Read(ref _backlogShed)} chrome={Interlocked.Read(ref _commandBar)} " +
         $"skippedSlow={context.Ping.Skipped} uia{{{w.Stats()}}}";
 
     // ------------------------------------------------------------------ hook callback (message-loop thread): enqueue only
@@ -285,7 +285,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
             return null;
         }
         if (f.Verb == "name_change" && tech == "Chromium" && !_opt.ChromiumNameChanges) { Interlocked.Increment(ref _filtered); return null; }
-        if (f.Verb is "value_change" or "name_change" && !_opt.OfficeCommandBars && WinEventMap.IsOfficeCommandBar(Win.AncestorClasses(f.Hwnd)))
+        if (f.Verb is "value_change" or "name_change" && !_opt.KeepChromeChanges && WinEventMap.IsChrome(Win.AncestorClasses(f.Hwnd)))
         {
             Interlocked.Increment(ref _commandBar); // Ribbon / status bar state, not a user change (checked before any UIA call)
             return null;
@@ -317,7 +317,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
             string topClass = top == root ? f.RootClass : Win.ClassName(top);
             if (top != 0) topRef = context.Refs.TopLevel(top, topClass);
             subject = DesktopEvents.ElementSubject(info, context.Refs, topRef, exe, topClass, top == root ? f.Title : Win.Text(top));
-            if (f.Verb is "value_change" or "name_change" && !_opt.OfficeCommandBars && WinEventMap.IsOfficeCommandBarPath(subject.Path))
+            if (f.Verb is "value_change" or "name_change" && !_opt.KeepChromeChanges && WinEventMap.IsChromeElement(subject.ControlType, subject.Path))
             {
                 Interlocked.Increment(ref _commandBar);
                 return null;

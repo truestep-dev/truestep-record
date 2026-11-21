@@ -40,6 +40,7 @@ Each event type declares exactly the attributes its events use, with their OCEL 
 
 | Object type | Id | Attributes | Related from an event as |
 |---|---|---|---|
+| `recording` | `recording:<recording id>` | — | `recording` (every event, so events with no other object — `mark`, `session_lock`, `power_suspend`, ... — are kept by tools that drop object-less events, e.g. pm4py) |
 | `application` | `application:<exe>` | `exe`, `tech` | `app` (the event's process) |
 | `window` | `<recording id>:w…` | `className`, `title` (timed: a new value at each title seen) | `subject`; `in` (the top level of an element) |
 | `dialog` | `<recording id>:d…` | `title`, `className`, `buttons`, `text` (newline-joined), `modal` | `subject`; `in` |

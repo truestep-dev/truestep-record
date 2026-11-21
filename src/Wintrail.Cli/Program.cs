@@ -13,14 +13,14 @@ public static class Program
 
         Usage:
           wintrail record [--allow <exe,...>] [--allow-values <exe,...>] [--folder <dir>]... [--read-values] [--duration <s>]
-                          [--value-deny <exe,...>] [--uia-structure <exe,...>] [--no-clipboard-text] [--no-paths] [--office-command-bars]
+                          [--value-deny <exe,...>] [--uia-structure <exe,...>] [--no-clipboard-text] [--no-paths] [--keep-chrome-changes]
                           [--retain-days <n>] [--max-size-mb <n>]
                                       start a recording (Windows). Nothing is recorded from an application unless allowed.
                                       Retention runs at start and daily: events older than --retain-days (default 30) and,
                                       beyond --max-size-mb (default 1024), the oldest events are deleted (0 = no limit).
           wintrail status             recordings, size, paused or not
           wintrail pause | resume     pause/resume the running recording (events are discarded while paused)
-          wintrail view [<id>] [--since <seq>] [--budget <tokens>]
+          wintrail view [<id>] [--since <seq>] [--budget <tokens>] [--ascii]
                                       print the timeline as text (what Claude sees through MCP)
           wintrail export [<id>] --out <file> [--format jsonl|ocel|xes] [--elements <file>] [--case window|day] [--include-recorder]
                                       export a recording: jsonl (default) writes its events as stored (--elements: also
@@ -95,7 +95,7 @@ public static class Program
             UiaStructureApps = a.List("--uia-structure"),
             ClipboardText = !a.Flag("--no-clipboard-text"),
             ElementPaths = !a.Flag("--no-paths"),
-            OfficeCommandBars = a.Flag("--office-command-bars"),
+            KeepChromeChanges = a.Flag("--keep-chrome-changes") || a.Flag("--office-command-bars"), // old name kept as an alias
             Retention = Retention(a),
         };
         void Log(string m) => Console.Error.WriteLine($"[wintrail] {m}");
@@ -163,10 +163,17 @@ public static class Program
         long since = long.Parse(a.Option("--since") ?? "0", CultureInfo.InvariantCulture);
         int budget = int.Parse(a.Option("--budget") ?? "0", CultureInfo.InvariantCulture);
         var events = store.Reader.ReadEvents(id, since);
-        Console.WriteLine(Wintrail.Render.TextFormat.TextFormatter.RenderJsonl(events.Lines, budget));
+        var text = Wintrail.Render.TextFormat.TextFormatter.RenderJsonl(events.Lines, budget);
+        Console.WriteLine(a.Flag("--ascii") ? AsciiSymbols(text) : text);
         WarnUnreadable(events);
         return 0;
     }
+
+    /// <summary>`view --ascii`: the renderer's own symbols as ASCII, for consoles that do not decode UTF-8 (Windows
+    /// PowerShell 5.1 reading a pipe). Recorded text (titles, names) is left as it is.</summary>
+    internal static string AsciiSymbols(string text) => text
+        .Replace("→", "->", StringComparison.Ordinal).Replace("…", "...", StringComparison.Ordinal)
+        .Replace("—", "-", StringComparison.Ordinal).Replace("×", "x", StringComparison.Ordinal);
 
     private static int Export(RecordingStore store, Args a)
     {
@@ -276,7 +283,7 @@ public static class Program
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--no-paths", "--office-command-bars", "--include-recorder"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }
