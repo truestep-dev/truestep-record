@@ -297,4 +297,38 @@ public class RecordingStoreTests : IDisposable
         using var again = RecorderLock.TryAcquire(_root);
         Assert.NotNull(again);
     }
+
+    [Fact]
+    public async Task ProbingNeverMakesAStartingRecorderBusy()
+    {
+        Directory.CreateDirectory(_root);
+        using var stop = new CancellationTokenSource();
+        long probes = 0, heldSeen = 0;
+        var prober = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                if (RecorderLock.IsHeld(_root)) heldSeen++;
+                probes++;
+            }
+        });
+        try
+        {
+            for (int i = 0; i < 300; i++)
+            {
+                using var l = RecorderLock.TryAcquire(_root);
+                Assert.NotNull(l);                                      // a probe is never mistaken for a recorder
+                Assert.True(RecorderLock.IsHeld(_root));
+                Assert.Null(RecorderLock.TryAcquire(_root));
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await prober;
+        }
+        Assert.True(probes > 300, $"{probes} probes");
+        Assert.True(heldSeen > 0);
+        Assert.False(RecorderLock.IsHeld(_root));
+    }
 }
