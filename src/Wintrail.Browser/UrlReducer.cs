@@ -20,6 +20,23 @@ public static partial class UrlReducer
 
     private static readonly HashSet<string> QueryCollections = ["search", "q", "query", "find", "tag", "tags"];
 
+    /// <summary>Common route words: kept after a plural collection (<c>/orders/new</c>), and never a collection themselves
+    /// (<c>/settings/profile</c>). Everything else after a plural collection is a record key (<c>/orders/sato</c> →
+    /// <c>/orders/:id</c>). Same list as browser-extension/src/url.ts.</summary>
+    public static readonly IReadOnlySet<string> RouteWords = new HashSet<string>
+    {
+        "new", "edit", "list", "view", "detail", "details", "settings", "search", "create", "add", "delete", "remove", "update",
+        "show", "index", "all", "summary", "overview", "history", "export", "import", "print", "preview", "copy", "approve",
+        "approval", "approvals", "cancel", "confirm", "status", "pending", "open", "closed", "active", "archived", "archive",
+        "draft", "drafts", "mine", "recent", "today", "home", "help", "about", "login", "logout", "dashboard", "report",
+        "reports", "items", "lines", "invoice", "invoices", "payment", "payments", "config", "admin", "api", "upload",
+        "download", "bulk", "compare", "calendar", "map", "tree", "grid", "table", "form", "wizard", "step", "done",
+        "complete", "completed", "inbox", "sent", "trash", "docs", "news", "assets", "static", "files", "images", "tools",
+    };
+
+    /// <summary>A plural collection noun (<c>orders</c>, <c>tickets</c>): lower-case letters ending in "s", not a route word.</summary>
+    private static bool IsPluralCollection(string s) => PluralNoun().IsMatch(s) && !RouteWords.Contains(s);
+
     /// <summary>The reduced URL, or null when <paramref name="url"/> is not an absolute http(s) URL.</summary>
     public static string? Reduce(string? url)
     {
@@ -42,6 +59,7 @@ public static partial class UrlReducer
             {
                 if (NameCollections.Contains(prev)) s = NameToken;
                 else if (QueryCollections.Contains(prev)) s = QueryToken;
+                else if (IsPluralCollection(prev) && Letters().IsMatch(s) && !RouteWords.Contains(s.ToLowerInvariant())) s = IdToken;
             }
             output[i] = s;
         }
@@ -52,7 +70,10 @@ public static partial class UrlReducer
     internal static string HashRoute(string fragment)
     {
         var m = HashRoutePattern().Match(fragment);
-        return m.Success ? "#" + m.Groups[1].Value + ReducePath(m.Groups[2].Value) : "";
+        if (!m.Success) return "";
+        var route = m.Groups[2].Value;
+        var cut = QueryStart().Match(route); // the route ends at the first query-like character or its escape
+        return "#" + m.Groups[1].Value + ReducePath(cut.Success ? route[..cut.Index] : route);
     }
 
     /// <summary>The lower-case host of an absolute http(s) URL, or null.</summary>
@@ -78,16 +99,30 @@ public static partial class UrlReducer
         if (semi >= 0) raw = raw[..semi];
         if (raw is "" or IdToken or EmailToken or NameToken or QueryToken) return raw;
         var decoded = Decode(raw);
+        if (decoded.IndexOfAny(['=', '&', '?']) >= 0) return QueryToken; // a parameter in the path (pw=hunter2)
         if (decoded.Contains('@')) return EmailToken;
         if (Digits().IsMatch(decoded) || Uuid().IsMatch(decoded) || Hex().IsMatch(decoded)) return IdToken;
         if (decoded.Length >= 16 && Token().IsMatch(decoded) && decoded.Any(char.IsAsciiLetter) && decoded.Any(char.IsAsciiDigit)) return IdToken;
         // free text: non-ASCII, spaces or long slugs are names, titles or search terms, not routes
-        if (decoded.Any(c => c > 0x7F || char.IsWhiteSpace(c)) || decoded.Length > 24) return NameToken;
+        // free text: non-ASCII, spaces, other special characters or long slugs are names, titles or search terms
+        if (!SafeSegment().IsMatch(decoded) || decoded.Length > 24) return NameToken;
         return raw;
     }
 
-    [GeneratedRegex(@"^#(!?)(/[^?]*)")]
+    [GeneratedRegex(@"^#(!?)(/.*)$", RegexOptions.Singleline)]
     private static partial Regex HashRoutePattern();
+
+    [GeneratedRegex(@"[?&;]|%3f|%26|%3d", RegexOptions.IgnoreCase)]
+    private static partial Regex QueryStart();
+
+    [GeneratedRegex(@"^[A-Za-z0-9._~-]+$")]
+    private static partial Regex SafeSegment();
+
+    [GeneratedRegex(@"^[a-z]{3,}s$")]
+    private static partial Regex PluralNoun();
+
+    [GeneratedRegex(@"^[A-Za-z]+$")]
+    private static partial Regex Letters();
 
     [GeneratedRegex(@"[0-9]{3,}|^[0-9]+$")]
     private static partial Regex Digits();

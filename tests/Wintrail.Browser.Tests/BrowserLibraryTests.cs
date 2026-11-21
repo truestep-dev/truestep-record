@@ -96,6 +96,16 @@ public class UrlReducerTests
     [MemberData(nameof(Vectors))]
     public void SharedVectors(string input, string? expected) => Assert.Equal(expected, UrlReducer.Reduce(input));
 
+    [Fact]
+    public void RouteWordsAreTheSameInTheExtension()
+    {
+        var ts = File.ReadAllText(Repo.At("browser-extension/src/url.ts"));
+        var block = ts[ts.IndexOf("export const ROUTE_WORDS", StringComparison.Ordinal)..];
+        block = block[..block.IndexOf("]);", StringComparison.Ordinal)];
+        var words = System.Text.RegularExpressions.Regex.Matches(block, "'([a-z]+)'").Select(m => m.Groups[1].Value).ToHashSet();
+        Assert.Equal(UrlReducer.RouteWords.Order(), words.Order());
+    }
+
     [Theory]
     [MemberData(nameof(Vectors))]
     public void ReducingIsIdempotent(string input, string? _)
