@@ -28,3 +28,20 @@ type TempHome() =
     interface IDisposable with
         member _.Dispose() =
             try Directory.Delete(root, true) with _ -> ()
+
+/// The same sample recording, in the SQLite store (wintrail.db) instead of events.jsonl.
+type StoreHome() =
+    let root = Path.Combine(Path.GetTempPath(), "wintrail-mcp-store-test-" + Guid.NewGuid().ToString "N")
+    let keys = Wintrail.Store.DataKeys.ForRoot root
+    let append (lines: string seq) =
+        use w = Wintrail.Store.StoreWriter.Open(root, keys, RecordingId)
+        for l in lines do
+            w.Add l
+    do append (sampleLines ())
+    member _.Root = root
+    member _.Store = Wintrail.Mcp.Store.Store root
+    /// Appends events the way a running recorder does (one committed batch).
+    member _.Append(lines: string seq) = append lines
+    interface IDisposable with
+        member _.Dispose() =
+            try Directory.Delete(root, true) with _ -> ()

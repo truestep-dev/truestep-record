@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using Wintrail.Collector.Pipeline;
 using Wintrail.Collector.Recording;
 using Wintrail.Collector.Sources.Desktop;
 using Wintrail.Collector.Sources.Excel;
+using Wintrail.Store;
 
 namespace Wintrail.Cli;
 
@@ -15,16 +17,23 @@ public static class Program
         Usage:
           wintrail record [--allow <exe,...>] [--allow-values <exe,...>] [--folder <dir>]... [--read-values] [--duration <s>]
                           [--value-deny <exe,...>] [--uia-structure <exe,...>] [--no-clipboard-text] [--no-paths] [--office-command-bars]
+                          [--retain-days <n>] [--max-size-mb <n>]
                                       start a recording (Windows). Nothing is recorded from an application unless allowed.
+                                      Retention runs at start and daily: events older than --retain-days (default 30) and,
+                                      beyond --max-size-mb (default 1024), the oldest events are deleted (0 = no limit).
           wintrail status             recordings, size, paused or not
           wintrail pause | resume     pause/resume the running recording (events are discarded while paused)
           wintrail view [<id>] [--since <seq>] [--budget <tokens>]
                                       print the timeline as text (what Claude sees through MCP)
-          wintrail export [<id>] --out <file> [--format jsonl|ocel|xes] [--case window|day] [--include-recorder]
-                                      export a recording: jsonl (default) copies its events; ocel = OCEL 2.0 JSON and
-                                      xes = IEEE 1849 XES for process mining (--case: XES trace per window stint or day;
-                                      --include-recorder: keep recording_state / source_health). See docs/export.md.
-          wintrail purge [<id>] --yes delete one recording, or everything incl. the hash key
+          wintrail export [<id>] --out <file> [--format jsonl|ocel|xes] [--elements <file>] [--case window|day] [--include-recorder]
+                                      export a recording: jsonl (default) writes its events as stored (--elements: also
+                                      its element table as JSON); ocel = OCEL 2.0 JSON and xes = IEEE 1849 XES for process
+                                      mining (--case: XES trace per window stint or day; --include-recorder: keep
+                                      recording_state / source_health). See docs/export.md.
+          wintrail purge [<id>] --yes delete one recording, or everything incl. the data key and the hash key
+          wintrail prune [--retain-days <n>] [--max-size-mb <n>]
+                                      apply retention now
+          wintrail migrate [--keep]   import recordings\<id>\events.jsonl (older versions) into the store, then delete them
           wintrail mcp [args]         run the MCP server (wintrail-mcp) on stdio
 
         Options:
@@ -47,6 +56,8 @@ public static class Program
                 "view" => View(store, a),
                 "export" => Export(store, a),
                 "purge" => Purge(store, a),
+                "prune" => Prune(store, a),
+                "migrate" => Migrate(store, a),
                 "mcp" => Mcp(a.Rest),
                 null or "help" or "-h" or "--help" => Help(),
                 _ => throw new ArgumentException($"unknown command: {a.Command}"),
@@ -57,6 +68,11 @@ public static class Program
             Console.Error.WriteLine(ex.Message);
             Console.Error.WriteLine(Usage);
             return 2;
+        }
+        catch (StoreKeyException ex)
+        {
+            Console.Error.WriteLine($"wintrail: {ex.Message}");
+            return 1;
         }
     }
 
@@ -72,6 +88,7 @@ public static class Program
         var allow = a.List("--allow");
         if (allow.Count == 0)
             Console.Error.WriteLine("note: no application allowed (--allow EXCEL.EXE,...): only recording/session/health events will be written.");
+        var retention = Retention(a);
         var privacy = new PrivacyOptions
         {
             AllowedApps = new(allow, StringComparer.OrdinalIgnoreCase),
@@ -103,36 +120,53 @@ public static class Program
         sources.AddRange(DesktopSources.Create(desktop));
 
         store.SetPaused(false);
-        using var writer = JsonlWriter.OpenFile(store.EventsFile(id));
+        if (store.Keys is InsecureTestKeyProvider)
+            Log($"WARNING: the data key is NOT protected ({store.Keys.Kind}, {store.Keys.KeyFile}); for tests only");
+        using var sink = new StoreEventSink(store.OpenWriter(id, new StoreWriterOptions { Retention = retention, Log = Log }));
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-        if (a.Option("--duration") is { } d) cts.CancelAfter(TimeSpan.FromSeconds(int.Parse(d, System.Globalization.CultureInfo.InvariantCulture)));
-        Log($"recording {id} -> {store.EventsFile(id)}  (Ctrl+C to stop; `wintrail pause` to pause)");
+        if (a.Option("--duration") is { } d) cts.CancelAfter(TimeSpan.FromSeconds(int.Parse(d, CultureInfo.InvariantCulture)));
+        Log($"recording {id} -> {store.DatabaseFile}  (Ctrl+C to stop; `wintrail pause` to pause)");
         var pipeline = new RecordingPipeline(sources, new PipelineOptions
         {
             RecordingId = id,
             Privacy = privacy,
             IsPaused = store.IsPaused,
             Elements = desktop.Refs,
-            ElementsFile = store.ElementsFile(id),
+            SaveElements = sink.SaveElements,
             Log = Log,
-        }, writer);
+        }, sink);
         pipeline.RunAsync(cts.Token).GetAwaiter().GetResult();
         return 0;
     }
+
+    /// <summary><c>--retain-days</c> / <c>--max-size-mb</c> (defaults: <see cref="RetentionPolicy.Default"/>; 0 = no limit).</summary>
+    internal static RetentionPolicy Retention(Args a) => new(
+        RetainDays: (int)NonNegative(a, "--retain-days", RetentionPolicy.Default.RetainDays),
+        MaxBytes: NonNegative(a, "--max-size-mb", RetentionPolicy.Default.MaxBytes / (1024 * 1024)) * 1024 * 1024);
+
+    private static long NonNegative(Args a, string name, long fallback) =>
+        a.Option(name) is not { } v ? fallback
+        : int.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n
+        : throw new ArgumentException($"{name} needs a whole number >= 0");
 
     private static int Status(RecordingStore store)
     {
         Console.WriteLine($"home: {store.Root}");
         Console.WriteLine($"paused: {(store.IsPaused() ? "yes" : "no")}");
-        var ids = store.List();
-        if (ids.Count == 0) { Console.WriteLine("recordings: none"); return 0; }
-        Console.WriteLine("recordings:");
-        foreach (var id in ids)
+        if (File.Exists(store.DatabaseFile))
         {
-            var f = new FileInfo(store.EventsFile(id));
-            long lines = f.Exists ? File.ReadLines(f.FullName).LongCount() : 0;
-            Console.WriteLine($"  {id}  {lines} events  {(f.Exists ? f.Length / 1024.0 : 0):0.0} KB");
+            long bytes = StoreLayout.DatabaseFiles(store.Root).Select(f => new FileInfo(f)).Where(f => f.Exists).Sum(f => f.Length);
+            Console.WriteLine($"store: {store.DatabaseFile}  {bytes / 1024.0:0.0} KB  (data key: {store.Keys.Kind})");
+        }
+        var recordings = store.Reader.List();
+        if (recordings.Count == 0) { Console.WriteLine("recordings: none"); return 0; }
+        Console.WriteLine("recordings:");
+        foreach (var r in recordings)
+        {
+            var span = r.First is { } f && r.Last is { } l ? $"  {f:yyyy-MM-dd HH:mm} .. {l:yyyy-MM-dd HH:mm}" : "";
+            var legacy = r.Origin == "jsonl" ? "  (events.jsonl; `wintrail migrate` imports it)" : "";
+            Console.WriteLine($"  {r.Id}  {r.Events} events  {r.Bytes / 1024.0:0.0} KB{span}{legacy}");
         }
         return 0;
     }
@@ -144,18 +178,20 @@ public static class Program
         return 0;
     }
 
-    private static string ResolveId(RecordingStore store, Args a) =>
-        a.Positional.FirstOrDefault() ?? store.Latest() ?? throw new ArgumentException($"no recording under {store.RecordingsDir}");
+    private static string ResolveId(RecordingStore store, Args a)
+    {
+        var id = a.Positional.FirstOrDefault() ?? store.Latest() ?? throw new ArgumentException($"no recording under {store.Root}");
+        return store.Reader.Exists(id) ? id : throw new ArgumentException($"no such recording: {id}");
+    }
 
     private static int View(RecordingStore store, Args a)
     {
         var id = ResolveId(store, a);
-        var file = store.EventsFile(id);
-        if (!File.Exists(file)) throw new ArgumentException($"no such recording: {id}");
-        long since = long.Parse(a.Option("--since") ?? "0", System.Globalization.CultureInfo.InvariantCulture);
-        int budget = int.Parse(a.Option("--budget") ?? "0", System.Globalization.CultureInfo.InvariantCulture);
-        var lines = ReadShared(file).Where(l => since == 0 || SeqOf(l) > since);
-        Console.WriteLine(Wintrail.Render.TextFormat.TextFormatter.RenderJsonl(lines, budget));
+        long since = long.Parse(a.Option("--since") ?? "0", CultureInfo.InvariantCulture);
+        int budget = int.Parse(a.Option("--budget") ?? "0", CultureInfo.InvariantCulture);
+        var events = store.Reader.ReadEvents(id, since);
+        Console.WriteLine(Wintrail.Render.TextFormat.TextFormatter.RenderJsonl(events.Lines, budget));
+        WarnUnreadable(events);
         return 0;
     }
 
@@ -164,22 +200,47 @@ public static class Program
         var id = ResolveId(store, a);
         var outPath = a.Option("--out") ?? throw new ArgumentException("export needs --out <file>");
         var format = a.Option("--format") ?? "jsonl";
-        var file = store.EventsFile(id);
-        if (!File.Exists(file)) throw new ArgumentException($"no such recording: {id}");
+        var events = store.Reader.ReadEvents(id);
         if (format == "jsonl")
         {
-            File.WriteAllLines(outPath, ReadShared(file));
+            WriteJsonl(outPath, events.Lines);
+            if (a.Option("--elements") is { } elementsPath)
+            {
+                if (store.Reader.ReadElementsJson(id) is { } json)
+                {
+                    File.WriteAllText(elementsPath, json);
+                    Console.WriteLine($"element table -> {elementsPath}");
+                }
+                else Console.Error.WriteLine($"{id} has no element table");
+            }
         }
         else
         {
-            var elementsFile = store.ElementsFile(id);
-            var elements = File.Exists(elementsFile) ? File.ReadAllText(elementsFile) : null;
+            if (a.Option("--elements") != null) throw new ArgumentException("--elements applies to --format jsonl only (OCEL includes the element table)");
             var text = Wintrail.Export.Exporter.Export(
-                ReadShared(file), elements, format, a.Option("--case") ?? "window", a.Flag("--include-recorder"));
+                events.Lines, store.Reader.ReadElementsJson(id), format, a.Option("--case") ?? "window", a.Flag("--include-recorder"));
             File.WriteAllText(outPath, text, new UTF8Encoding(false));
         }
-        Console.WriteLine($"exported {id} -> {outPath} ({format})");
+        Console.WriteLine($"exported {id} -> {outPath} ({format}, {events.Lines.Count} events)");
+        WarnUnreadable(events);
         return 0;
+    }
+
+    /// <summary>One event per line, UTF-8 without BOM, '\n' line ends on every platform.</summary>
+    internal static void WriteJsonl(string path, IEnumerable<string> lines)
+    {
+        using var w = new StreamWriter(path, append: false, new UTF8Encoding(false));
+        foreach (var l in lines)
+        {
+            w.Write(l);
+            w.Write('\n');
+        }
+    }
+
+    private static void WarnUnreadable(RecordingLines r)
+    {
+        if (r.Unreadable > 0)
+            Console.Error.WriteLine($"warning: {r.Unreadable} stored events could not be read (modified, or encrypted with another key) and were left out");
     }
 
     private static int Purge(RecordingStore store, Args a)
@@ -188,13 +249,37 @@ public static class Program
         if (!a.Flag("--yes"))
         {
             Console.Error.WriteLine(id == null
-                ? $"this deletes ALL recordings and the hash key under {store.Root}. Re-run with --yes."
+                ? $"this deletes ALL recordings, the data key and the hash key under {store.Root}. Re-run with --yes."
                 : $"this deletes recording {id}. Re-run with --yes.");
             return 1;
         }
-        int n = store.Purge(id);
+        int n;
+        try { n = store.Purge(id); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"cannot delete the store ({ex.Message}). Is `wintrail record` running? Stop it first.");
+            return 1;
+        }
         Console.WriteLine($"deleted {n} recording(s)");
         return 0;
+    }
+
+    private static int Prune(RecordingStore store, Args a)
+    {
+        var policy = Retention(a);
+        var r = StoreAdmin.Prune(store.Root, store.Keys, policy, DateTimeOffset.Now);
+        Console.WriteLine($"deleted {r.EventsDeleted} events and {r.RecordingsDeleted + r.LegacyRecordingsDeleted} recording(s) "
+            + $"(keep {policy.RetainDays} days, max {policy.MaxBytes / (1024 * 1024)} MB; 0 = no limit); store: {r.BytesAfter / 1024.0:0.0} KB in use");
+        return 0;
+    }
+
+    private static int Migrate(RecordingStore store, Args a)
+    {
+        var imported = StoreAdmin.Migrate(store.Root, store.Keys, keepFiles: a.Flag("--keep"), log: m => Console.Error.WriteLine(m));
+        if (imported.Count == 0) { Console.WriteLine("nothing to migrate"); return 0; }
+        foreach (var i in imported)
+            Console.WriteLine($"  {i.Id}: {i.Events} events imported{(i.Skipped > 0 ? $", {i.Skipped} lines skipped" : "")}, JSONL {(i.DirectoryDeleted ? "deleted" : "kept")}");
+        return imported.Any(i => i.Skipped > 0) ? 1 : 0;
     }
 
     private static int Mcp(string[] args)
@@ -212,28 +297,13 @@ public static class Program
         p.WaitForExit();
         return p.ExitCode;
     }
-
-    private static IEnumerable<string> ReadShared(string path)
-    {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var r = new StreamReader(fs);
-        var text = r.ReadToEnd();
-        int end = text.LastIndexOf('\n'); // ignore a half-written last line
-        return end < 0 ? [] : text[..end].Split('\n', StringSplitOptions.RemoveEmptyEntries);
-    }
-
-    private static long SeqOf(string line)
-    {
-        using var doc = System.Text.Json.JsonDocument.Parse(line);
-        return doc.RootElement.GetProperty("seq").GetInt64();
-    }
 }
 
 /// <summary>Minimal argument parser: a command, positionals, --flags and --options with values (repeatable, any order).
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--no-clipboard-text", "--no-paths", "--office-command-bars", "--include-recorder"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--no-paths", "--office-command-bars", "--include-recorder"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }

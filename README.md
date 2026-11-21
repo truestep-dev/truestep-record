@@ -40,7 +40,7 @@ Details: [docs/privacy.md](docs/privacy.md).
 +17.010 #19  file~   "orders.db" ~\AppData\Local\SampleOrderApp\orders.db (1.2MB) (SampleOrderApp.exe)  causedBy=#17
 ```
 
-The same events are stored as JSON Lines ([docs/event-schema.md](docs/event-schema.md),
+The same events are stored in a local, encrypted SQLite store and exported as JSON Lines (or OCEL 2.0 / XES) ([docs/event-schema.md](docs/event-schema.md),
 [schema/wintrail-event.schema.json](schema/wintrail-event.schema.json)); the text view is described in
 [docs/text-format.md](docs/text-format.md). A synthetic sample recording is in [samples/](samples/).
 
@@ -61,9 +61,11 @@ wintrail record --allow EXCEL.EXE,SampleOrderApp.exe [--folder %USERPROFILE%\Doc
 wintrail status                       # recordings, size, paused or not
 wintrail pause | resume
 wintrail view [<recording>] [--since <seq>] [--budget <tokens>]
-wintrail export [<recording>] --out events.jsonl
+wintrail export [<recording>] --out events.jsonl [--elements elements.json]
 wintrail export [<recording>] --format ocel --out log.json   # OCEL 2.0 / --format xes: process mining (docs/export.md)
 wintrail purge [<recording>] --yes
+wintrail prune [--retain-days 30] [--max-size-mb 1024]   # record applies these at start and daily
+wintrail migrate                      # import recordings of older versions (events.jsonl) into the store
 wintrail mcp [--channels]             # MCP server on stdio
 ```
 
@@ -104,8 +106,10 @@ handshake, and Claude Code does not register channel servers that negotiate it.
 ```text
 src/Wintrail.Schema      F#  event / element table / snapshot types, JSON encoding (the public contract)
 src/Wintrail.Render      F#  text timeline, snapshot and digest views
+src/Wintrail.Export      F#  OCEL 2.0 / XES export for process mining
 src/Wintrail.Mcp         F#  wintrail-mcp (MCP server, channels push)
-src/Wintrail.Collector   C#  sources -> Channel -> fusion -> privacy filter -> JSONL; Excel COM source
+src/Wintrail.Store       C#  local store (SQLite, encrypted rows, retention) and the reader used by the CLI and MCP
+src/Wintrail.Collector   C#  sources -> Channel -> fusion -> privacy filter -> store; Excel COM source
 src/Wintrail.Com         C#  COM reference ownership used by the Windows sources (internal building block)
 src/Wintrail.Cli         C#  the `wintrail` command
 schema/                      JSON Schema (draft 2020-12)

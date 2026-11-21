@@ -4,13 +4,15 @@
 
 ```text
 wintrail export [<id>] --out events.jsonl                       # default: the recording's events, unchanged (JSONL)
+                       [--elements elements.json]                # jsonl only: also the element table
 wintrail export [<id>] --format ocel --out log.json             # OCEL 2.0 JSON (object-centric)
 wintrail export [<id>] --format xes  --out log.xes [--case window|day]   # IEEE 1849 XES (one case notion)
                        [--include-recorder]                      # keep recording_state / source_health
 ```
 
 The code is `src/Wintrail.Export` (F#, depends on `Wintrail.Schema` only; `Export.ocel` / `Export.xes` for F#,
-`Exporter.Export` for C#). The output is fixed by golden files in `tests/Wintrail.Export.Tests/golden`.
+`Exporter.Export` for C#). The CLI reads the events and the element table through the store's reader
+(`IRecordingReader`, also legacy `events.jsonl` recordings), so all three formats see the same, decrypted events. The output is fixed by golden files in `tests/Wintrail.Export.Tests/golden`.
 What an export may contain is in [privacy.md](privacy.md#exports).
 
 ## Which events
@@ -41,7 +43,7 @@ Each event type declares exactly the attributes its events use, with their OCEL 
 | `application` | `application:<exe>` | `exe`, `tech` | `app` (the event's process) |
 | `window` | `<recording id>:w…` | `className`, `title` (timed: a new value at each title seen) | `subject`; `in` (the top level of an element) |
 | `dialog` | `<recording id>:d…` | `title`, `className`, `buttons`, `text` (newline-joined), `modal` | `subject`; `in` |
-| `element` | `<recording id>:e…` = its `durableRef` | `durableRef`, `automationId`, `name`, `controlType`, `className`, `frameworkId`, `path`, `topLevelExe`, `topLevelClassName`, `topLevelTitle` — from `elements.json`, completed from the events | `subject` |
+| `element` | `<recording id>:e…` = its `durableRef` | `durableRef`, `automationId`, `name`, `controlType`, `className`, `frameworkId`, `path`, `topLevelExe`, `topLevelClassName`, `topLevelTitle` — from the element table, completed from the events | `subject` |
 | `file` | `file:<path>` (`~` for the profile) | `path`, `name` | `subject`; `renamed from` (`oldPath`) |
 | `workbook` | `workbook:<book name>` | `name`, `path` | `subject`; `workbook` (Excel events in it) |
 | `sheet` | `sheet:<book>!<sheet>` | `name`, `workbook` | `subject`; `sheet` |

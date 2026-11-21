@@ -1,7 +1,8 @@
 # Event schema
 
-A recording is a directory with `events.jsonl` (one event per line, UTF-8) and, later, `elements.json` (the element
-table). The F# types in `src/Wintrail.Schema` are the reference definition; `schema/wintrail-event.schema.json`
+A recording is exchanged as `events.jsonl` (one event per line, UTF-8; `wintrail export`) and `elements.json` (the
+element table; `wintrail export --elements`). The local store keeps each event's JSON line unchanged (see
+[architecture.md](architecture.md#storage)), so an export is byte for byte what the collector encoded. The F# types in `src/Wintrail.Schema` are the reference definition; `schema/wintrail-event.schema.json`
 (JSON Schema draft 2020-12) describes the same shapes and is kept in sync by tests (enum and payload-case sets are
 compared by reflection; every sample and every payload case is validated and round-tripped byte for byte).
 
@@ -357,8 +358,8 @@ again later, or to generate something that acts on it — use the element table,
 * Within one recording, the collector keeps a ref stable per element (UIA runtime id first, then
   `(controlType, automationId, name, parent, sibling index)`).
 
-The collector writes `elements.json` every minute and at the end of a recording. It lists only refs that appear in
-`events.jsonl` (events of applications you did not allow never reach it); names and titles are redacted and capped
+The collector saves the element table every minute and at the end of a recording. It lists only refs that appear in
+the recording's events (events of applications you did not allow never reach it); names and titles are redacted and capped
 like event labels. The collector computes paths without sibling enumeration, so its steps never carry `index`.
 
 ## Observation snapshot

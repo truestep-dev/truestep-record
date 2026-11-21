@@ -147,8 +147,8 @@ public class RecordingStoreTests : IDisposable
 
         var id = RecordingStore.NewRecordingId(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero));
         Assert.Matches("^rec-20261201-090000-[0-9a-f]{4}$", id);
-        Directory.CreateDirectory(store.RecordingDir(id));
-        File.WriteAllText(store.EventsFile(id), "{}\n");
+        Directory.CreateDirectory(Wintrail.Store.StoreLayout.LegacyRecordingDir(_root, id));
+        File.WriteAllText(Wintrail.Store.StoreLayout.LegacyEventsFile(_root, id), "{}\n");
         var key = store.GetOrCreateHashKey();
         Assert.Equal(key, store.GetOrCreateHashKey());
         Assert.Equal([id], store.List());

@@ -5,8 +5,21 @@ using System.Text.Json.Nodes;
 
 namespace Wintrail.Collector.Pipeline;
 
-/// <summary>Appends one JSON object per line (UTF-8, no BOM). Flushed after every line so readers can tail the file.</summary>
-public sealed class JsonlWriter : IDisposable
+/// <summary>Where the pipeline's consumer task puts encoded events. Called from that one task only.</summary>
+public interface IEventSink
+{
+    /// <summary>Events accepted so far.</summary>
+    long Written { get; }
+
+    void Write(JsonObject encoded);
+
+    /// <summary>Called on every pipeline tick (about 4 times a second) and at stop: make what was written durable.</summary>
+    void Commit();
+}
+
+/// <summary>Appends one JSON object per line (UTF-8, no BOM). Flushed after every line so readers can tail the file.
+/// The recorder writes to the store; JSONL is the export format and what the tests read.</summary>
+public sealed class JsonlWriter : IEventSink, IDisposable
 {
     private static readonly JsonSerializerOptions Options = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private readonly TextWriter _w;
@@ -22,11 +35,17 @@ public sealed class JsonlWriter : IDisposable
         return new JsonlWriter(new StreamWriter(fs, new UTF8Encoding(false)) { AutoFlush = true }, ownsWriter: true);
     }
 
+    /// <summary>The JSON line of an encoded event (no trailing newline): the same text in JSONL and in the store.</summary>
+    public static string Serialize(JsonObject o) => o.ToJsonString(Options);
+
     public void Write(JsonObject o)
     {
-        _w.WriteLine(o.ToJsonString(Options));
+        _w.Write(Serialize(o));
+        _w.Write('\n');
         Written++;
     }
+
+    public void Commit() => _w.Flush();
 
     public void Dispose()
     {

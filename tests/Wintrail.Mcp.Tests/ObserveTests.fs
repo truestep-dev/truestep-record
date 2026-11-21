@@ -71,6 +71,31 @@ let ``wait_for times out with NOTHING OBSERVED`` () =
     }
 
 [<Fact>]
+let ``the store and events.jsonl give the same answers`` () =
+    use legacy = new TempHome()
+    use stored = new StoreHome()
+    Assert.True(File.Exists(Path.Combine(stored.Root, "wintrail.db")))
+    Assert.False(Directory.Exists(Path.Combine(stored.Root, "recordings")))
+    Assert.Equal(Observe.recordings legacy.Store, Observe.recordings stored.Store)
+    Assert.Equal(Observe.events legacy.Store "" 10L "dialog+,file~" 0, Observe.events stored.Store "" 10L "dialog+,file~" 0)
+    Assert.Equal(Observe.events legacy.Store "" 0L "" 500, Observe.events stored.Store "" 0L "" 500)
+    Assert.Equal(Observe.snapshot legacy.Store "", Observe.snapshot stored.Store "")
+    Assert.Equal(Observe.digest legacy.Store "" 0L, Observe.digest stored.Store "" 0L)
+    Assert.Equal(53L, stored.Store.LastSeq RecordingId)
+
+[<Fact>]
+let ``wait_for sees events committed to the store`` () =
+    task {
+        use home = new StoreHome()
+        let waiting = Observe.waitFor home.Store "" "dialog_open" -1L 10 CancellationToken.None
+        do! Task.Delay 400
+        home.Append [ (sampleLines ()).[15].Replace("\"seq\":16", "\"seq\":54") ]
+        let! text = waiting
+        Assert.Contains("#54", text)
+        Assert.Contains("dialog+", text)
+    }
+
+[<Fact>]
 let ``channel push selects dialogs, hangs and recording state`` () =
     let evs = sampleLines () |> Json.parseJsonl
     let pushed = evs |> List.filter Channels.shouldPush |> List.map (fun e -> e.verb)

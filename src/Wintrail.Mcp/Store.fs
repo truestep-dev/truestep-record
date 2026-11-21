@@ -1,65 +1,54 @@
-/// Read-only access to the local recordings (layout: see docs/architecture.md, "Storage").
+/// Read-only access to the local recordings, through the same reader as the CLI (Wintrail.Store.RecordingReader:
+/// the SQLite store and legacy events.jsonl directories; layout: docs/architecture.md, "Storage").
 module Wintrail.Mcp.Store
 
 open System
-open System.IO
 open Wintrail.Schema
+open Wintrail.Store
 
-let defaultRoot () =
-    match Environment.GetEnvironmentVariable "WINTRAIL_HOME" with
-    | null
-    | "" -> Path.Combine(Environment.GetFolderPath Environment.SpecialFolder.LocalApplicationData, "wintrail")
-    | v -> v
+let defaultRoot () = StoreLayout.DefaultRoot()
 
-type Store(root: string) =
+type Store(root: string, reader: IRecordingReader) =
+    new(root: string) = Store(root, RecordingReader root)
+
     member _.Root = root
-    member _.RecordingsDir = Path.Combine(root, "recordings")
+    member _.Reader = reader
+
+    /// Recordings (id, number of events, first / last time), oldest first.
+    member _.Recordings() = reader.List() |> List.ofSeq
 
     /// Recording ids, oldest first.
-    member this.List() =
-        if Directory.Exists this.RecordingsDir then
-            Directory.GetDirectories this.RecordingsDir
-            |> Array.map Path.GetFileName
-            |> Array.sort
-            |> Array.toList
-        else
-            []
+    member _.List() = reader.Ids() |> List.ofSeq
 
     member this.Resolve(recording: string) =
         match recording with
         | null
-        | "" -> this.List() |> List.tryLast
-        | id when this.List() |> List.contains id -> Some id
+        | "" -> reader.Latest() |> Option.ofObj
+        | id when reader.Exists id -> Some id
         | _ -> None
 
-    member this.EventsFile(id: string) =
-        Path.Combine(this.RecordingsDir, id, "events.jsonl")
+    member _.LastSeq(id: string) = reader.LastSeq id
 
-    /// All complete events of a recording. A partially written last line (the recorder is appending) is ignored;
-    /// lines of an unreadable major version are skipped and counted.
-    member this.ReadEvents(id: string) : Event list * int =
-        let path = this.EventsFile id
-        if not (File.Exists path) then
-            [], 0
-        else
-            use fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite ||| FileShare.Delete)
-            use r = new StreamReader(fs)
-            let text = r.ReadToEnd()
-            let complete =
-                let i = text.LastIndexOf '\n'
-                if i < 0 then "" else text.Substring(0, i)
-            let mutable skipped = 0
-            let events =
-                complete.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                |> Array.choose (fun line ->
-                    try
-                        let e = Json.deserialize<Event> line
-                        if SchemaVersion.isReadable e.schemaVersion then Some e
-                        else
-                            skipped <- skipped + 1
-                            None
-                    with _ ->
+    /// Events with seq > `after`. A partially written last line (a legacy recorder appending) is ignored; events of an
+    /// unreadable major version, unparseable lines and stored rows that fail to decrypt are skipped and counted.
+    member _.ReadEventsAfter(id: string, after: int64) : Event list * int =
+        let lines = reader.ReadEvents(id, after)
+        let mutable skipped = lines.Unreadable
+        let events =
+            lines.Lines
+            |> Seq.choose (fun line ->
+                try
+                    let e = Json.deserialize<Event> line
+                    if SchemaVersion.isReadable e.schemaVersion then
+                        Some e
+                    else
                         skipped <- skipped + 1
-                        None)
-                |> Array.toList
-            events, skipped
+                        None
+                with _ ->
+                    skipped <- skipped + 1
+                    None)
+            |> Seq.toList
+        events, skipped
+
+    /// All complete events of a recording (see ReadEventsAfter).
+    member this.ReadEvents(id: string) : Event list * int = this.ReadEventsAfter(id, 0L)

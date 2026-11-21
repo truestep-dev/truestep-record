@@ -59,6 +59,20 @@ public class CliArgsTests
 
             Assert.Equal(2, Program.Main(["--home", home.FullName, "export", "--format", "csv", "--out", Out("a.csv")]));
             Assert.False(File.Exists(Out("a.csv")));
+            Assert.Equal(2, Program.Main(["--home", home.FullName, "export", "--format", "ocel", "--elements", Out("e.json"), "--out", Out("x.json")]));
+
+            // the same recording from the store (events and element table imported) exports identically in every format
+            Assert.Equal(0, Program.Main(["--home", home.FullName, "migrate"]));
+            Assert.False(Directory.Exists(dir));
+            Assert.Equal(0, Program.Main(["--home", home.FullName, "export", "--out", Out("b.jsonl"), "--elements", Out("b-elements.json")]));
+            Assert.Equal(File.ReadAllText(Out("a.jsonl")), File.ReadAllText(Out("b.jsonl")));
+            Assert.Equal(
+                Wintrail.Schema.Json.deserialize<Wintrail.Schema.ElementTable>(File.ReadAllText(Path.Combine(Repo.Root, "samples", "elements-sample.json"))),
+                Wintrail.Schema.Json.deserialize<Wintrail.Schema.ElementTable>(File.ReadAllText(Out("b-elements.json"))));
+            Assert.Equal(0, Program.Main(["--home", home.FullName, "export", id, "--format", "ocel", "--out", Out("b.json")]));
+            Assert.Equal(ocel, File.ReadAllText(Out("b.json")));
+            Assert.Equal(0, Program.Main(["--home", home.FullName, "export", "--format", "xes", "--case", "day", "--include-recorder", "--out", Out("b.xes")]));
+            Assert.Equal(File.ReadAllText(Out("a.xes")), File.ReadAllText(Out("b.xes")));
         }
         finally
         {

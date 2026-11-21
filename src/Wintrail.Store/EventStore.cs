@@ -1,0 +1,453 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
+
+namespace Wintrail.Store;
+
+/// <summary>What <see cref="EventStore.Prune"/> keeps: events younger than <see cref="RetainDays"/> days, and at most
+/// <see cref="MaxBytes"/> of database pages (oldest events go first). 0 = no limit.</summary>
+public sealed record RetentionPolicy(int RetainDays = 30, long MaxBytes = 1L << 30)
+{
+    public static RetentionPolicy Default { get; } = new();
+}
+
+public sealed record PruneResult(long EventsDeleted, int RecordingsDeleted, int LegacyRecordingsDeleted, long BytesBefore, long BytesAfter);
+
+/// <summary>A recording as listed by the reader. <see cref="Origin"/>: <c>store</c> (database) or <c>jsonl</c> (legacy directory).</summary>
+public sealed record RecordingInfo(string Id, string Origin, long Events, long Bytes, DateTimeOffset? First, DateTimeOffset? Last, DateTimeOffset? StoppedAt);
+
+/// <summary>Complete event lines of a recording (JSON, one event each) and how many rows / lines could not be read
+/// (decryption failed — tampered, moved, or another key — or unparseable).</summary>
+public sealed record RecordingLines(IReadOnlyList<string> Lines, int Unreadable);
+
+/// <summary>
+/// The SQLite store (<c>wintrail.db</c>, WAL). One instance = one connection; use it from one thread at a time (the
+/// recorder's writer thread, or a reader call). Readers in other processes see committed batches immediately.
+/// <code>
+/// meta       (key TEXT PK, value TEXT)                       key_provider, key_check (data key verifier)
+/// recordings (id TEXT PK, started_at INT, stopped_at INT?, origin TEXT)            times: Unix ms UTC
+/// events     (recording_id TEXT → recordings, seq INT, t INT, t_offset INT, verb TEXT, actor TEXT?, app_exe TEXT?,
+///             subject_ref TEXT?, caused_by INT?, body BLOB)  PK (recording_id, seq); index on t
+/// elements   (recording_id TEXT → recordings, ref TEXT, first_seq INT, last_seq INT, body BLOB)  PK (recording_id, ref)
+/// </code>
+/// <c>body</c> is the full event JSON line / element entry JSON, AES-GCM encrypted (<see cref="RowCipher"/>). The other
+/// columns are in clear text: they hold no screen text (times, verbs, executable names, refs, seq numbers).
+/// </summary>
+public sealed class EventStore : IDisposable
+{
+    private const int SchemaVersion = 1;
+    private const string KeyCheckText = "wintrail data key check";
+    private const string KeyCheckContext = "meta/key_check";
+    private readonly SqliteConnection _db;
+    private readonly IDataKeyProvider _keys;
+    private RowCipher? _cipher;
+
+    public string Root { get; }
+
+    private EventStore(string root, SqliteConnection db, IDataKeyProvider keys)
+    {
+        Root = root;
+        _db = db;
+        _keys = keys;
+    }
+
+    /// <summary>Opens the store for writing, creating the database (not yet the key) if needed.</summary>
+    public static EventStore OpenOrCreate(string root, IDataKeyProvider keys)
+    {
+        Directory.CreateDirectory(root);
+        return Open(root, keys, create: true)!;
+    }
+
+    /// <summary>Opens an existing store; null when there is none yet. Never creates files other than SQLite's WAL side files.</summary>
+    public static EventStore? OpenExisting(string root, IDataKeyProvider keys) =>
+        File.Exists(StoreLayout.Database(root)) ? Open(root, keys, create: false) : null;
+
+    private static EventStore? Open(string root, IDataKeyProvider keys, bool create)
+    {
+        var cs = new SqliteConnectionStringBuilder
+        {
+            DataSource = StoreLayout.Database(root),
+            Mode = create ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadWrite,
+            Pooling = false,        // no handle kept open after Dispose: purge can delete the files
+            DefaultTimeout = 30,    // seconds to wait while another process holds the write lock
+        }.ToString();
+        SqliteConnection? conn = null;
+        try
+        {
+            conn = new SqliteConnection(cs);
+            conn.Open();
+            Exec(conn, "PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL;");
+            long version = Scalar(conn, "PRAGMA user_version") ?? 0;
+            if (version > SchemaVersion)
+                throw new InvalidOperationException($"{StoreLayout.Database(root)} was written by a newer wintrail (store version {version})");
+            if (version == 0)
+            {
+                if (!create) return null; // being created by another process right now: nothing to read yet
+                CreateSchema(conn);
+            }
+            var store = new EventStore(root, conn, keys);
+            conn = null;
+            return store;
+        }
+        finally
+        {
+            conn?.Dispose();
+        }
+    }
+
+    private static void CreateSchema(SqliteConnection conn)
+    {
+        // auto_vacuum must be chosen before the first table; journal_mode=WAL is persistent.
+        Exec(conn, "PRAGMA auto_vacuum = INCREMENTAL;");
+        Exec(conn, "PRAGMA journal_mode = WAL;");
+        using var tx = conn.BeginTransaction();
+        Exec(conn, """
+            CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS recordings (
+                id TEXT PRIMARY KEY,
+                started_at INTEGER NOT NULL,
+                stopped_at INTEGER,
+                origin TEXT NOT NULL
+            ) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS events (
+                recording_id TEXT NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
+                seq INTEGER NOT NULL,
+                t INTEGER NOT NULL,
+                t_offset INTEGER NOT NULL,
+                verb TEXT NOT NULL,
+                actor TEXT,
+                app_exe TEXT,
+                subject_ref TEXT,
+                caused_by INTEGER,
+                body BLOB NOT NULL,
+                PRIMARY KEY (recording_id, seq)
+            );
+            CREATE INDEX IF NOT EXISTS events_t ON events(t);
+            CREATE TABLE IF NOT EXISTS elements (
+                recording_id TEXT NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
+                ref TEXT NOT NULL,
+                first_seq INTEGER NOT NULL,
+                last_seq INTEGER NOT NULL,
+                body BLOB NOT NULL,
+                PRIMARY KEY (recording_id, ref)
+            );
+            """, tx);
+        Exec(conn, $"PRAGMA user_version = {SchemaVersion};", tx);
+        tx.Commit();
+    }
+
+    // ---- writing -------------------------------------------------------------------------------------------------
+
+    /// <summary>Registers a recording (no-op if it exists).</summary>
+    public void BeginRecording(string id, DateTimeOffset startedAt, string origin = "recorder")
+    {
+        using var tx = _db.BeginTransaction();
+        EnsureRecording(id, startedAt, origin, tx);
+        tx.Commit();
+    }
+
+    public void EndRecording(string id, DateTimeOffset stoppedAt) =>
+        Exec(_db, "UPDATE recordings SET stopped_at = $at WHERE id = $id", null, ("$at", stoppedAt.ToUnixTimeMilliseconds()), ("$id", id));
+
+    /// <summary>Appends events in one transaction. A seq that is already stored is skipped (imports are idempotent).
+    /// Returns the number of rows inserted.</summary>
+    public int Append(string recordingId, IReadOnlyList<EventRow> rows, string origin = "recorder")
+    {
+        if (rows.Count == 0) return 0;
+        var cipher = Cipher(create: true);
+        using var tx = _db.BeginTransaction();
+        EnsureRecording(recordingId, rows[0].T, origin, tx);
+        using var cmd = _db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            INSERT INTO events (recording_id, seq, t, t_offset, verb, actor, app_exe, subject_ref, caused_by, body)
+            VALUES ($r, $seq, $t, $off, $verb, $actor, $exe, $ref, $cause, $body)
+            ON CONFLICT DO NOTHING
+            """;
+        var p = new Dictionary<string, SqliteParameter>();
+        foreach (var name in new[] { "$r", "$seq", "$t", "$off", "$verb", "$actor", "$exe", "$ref", "$cause", "$body" })
+            p[name] = cmd.Parameters.Add(new SqliteParameter { ParameterName = name });
+        p["$r"].Value = recordingId;
+        int inserted = 0;
+        foreach (var row in rows)
+        {
+            p["$seq"].Value = row.Seq;
+            p["$t"].Value = row.T.ToUnixTimeMilliseconds();
+            p["$off"].Value = (long)row.T.Offset.TotalMinutes;
+            p["$verb"].Value = row.Verb;
+            p["$actor"].Value = (object?)row.Actor ?? DBNull.Value;
+            p["$exe"].Value = (object?)row.AppExe ?? DBNull.Value;
+            p["$ref"].Value = (object?)row.SubjectRef ?? DBNull.Value;
+            p["$cause"].Value = (object?)row.CausedBy ?? DBNull.Value;
+            p["$body"].Value = cipher.Encrypt(row.Json, RowCipher.EventContext(recordingId, row.Seq));
+            inserted += cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+        return inserted;
+    }
+
+    /// <summary>Inserts or replaces element-table entries of a recording in one transaction.</summary>
+    public void SaveElements(string recordingId, IReadOnlyList<ElementRow> rows, DateTimeOffset startedAt)
+    {
+        if (rows.Count == 0) return;
+        var cipher = Cipher(create: true);
+        using var tx = _db.BeginTransaction();
+        EnsureRecording(recordingId, startedAt, "recorder", tx);
+        using var cmd = _db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            INSERT INTO elements (recording_id, ref, first_seq, last_seq, body) VALUES ($r, $ref, $first, $last, $body)
+            ON CONFLICT (recording_id, ref) DO UPDATE SET first_seq = excluded.first_seq, last_seq = excluded.last_seq, body = excluded.body
+            """;
+        cmd.Parameters.AddWithValue("$r", recordingId);
+        var pRef = cmd.Parameters.Add(new SqliteParameter { ParameterName = "$ref" });
+        var pFirst = cmd.Parameters.Add(new SqliteParameter { ParameterName = "$first" });
+        var pLast = cmd.Parameters.Add(new SqliteParameter { ParameterName = "$last" });
+        var pBody = cmd.Parameters.Add(new SqliteParameter { ParameterName = "$body" });
+        foreach (var row in rows)
+        {
+            pRef.Value = row.Ref;
+            pFirst.Value = row.FirstSeq;
+            pLast.Value = row.LastSeq;
+            pBody.Value = cipher.Encrypt(row.Json, RowCipher.ElementContext(recordingId, row.Ref));
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
+    /// <summary>Deletes one recording with its events and elements. Returns false if it was not in the store.</summary>
+    public bool Delete(string recordingId)
+    {
+        bool deleted = Exec(_db, "DELETE FROM recordings WHERE id = $id", null, ("$id", recordingId)) > 0;
+        if (deleted) Exec(_db, "PRAGMA incremental_vacuum;");
+        return deleted;
+    }
+
+    /// <summary>
+    /// Applies the retention policy: deletes events older than <see cref="RetentionPolicy.RetainDays"/>, then the oldest
+    /// events until the used size is under <see cref="RetentionPolicy.MaxBytes"/> (to 90 % of it, so the next prune is
+    /// not immediate), then elements whose events are all gone and recordings without events (except
+    /// <paramref name="keepRecordingId"/>, the recording being written). Freed pages are returned to the file system.
+    /// </summary>
+    public PruneResult Prune(RetentionPolicy policy, DateTimeOffset now, string? keepRecordingId = null)
+    {
+        long before = UsedBytes();
+        long cutoff = policy.RetainDays > 0 ? now.AddDays(-policy.RetainDays).ToUnixTimeMilliseconds() : long.MinValue;
+        long deleted = policy.RetainDays > 0 ? Exec(_db, "DELETE FROM events WHERE t < $c", null, ("$c", cutoff)) : 0;
+        for (int i = 0; policy.MaxBytes > 0 && i < 64; i++)
+        {
+            long used = UsedBytes();
+            if (used <= policy.MaxBytes) break;
+            long count = Scalar(_db, "SELECT count(*) FROM events") ?? 0;
+            if (count == 0) break;
+            long n = Math.Max(256, (long)Math.Ceiling(count * (double)(used - (policy.MaxBytes * 9 / 10)) / used));
+            deleted += Exec(_db, "DELETE FROM events WHERE rowid IN (SELECT rowid FROM events ORDER BY t LIMIT $n)", null, ("$n", n));
+            Exec(_db, "PRAGMA incremental_vacuum;");
+        }
+        Exec(_db, """
+            DELETE FROM elements WHERE last_seq < coalesce(
+                (SELECT min(seq) FROM events e WHERE e.recording_id = elements.recording_id), 9223372036854775807)
+            """);
+        int recordings = Exec(_db, """
+            DELETE FROM recordings WHERE id <> $keep
+              AND NOT EXISTS (SELECT 1 FROM events e WHERE e.recording_id = recordings.id)
+              AND (stopped_at IS NOT NULL OR started_at < $c)
+            """, null, ("$keep", keepRecordingId ?? ""), ("$c", cutoff));
+        Exec(_db, "PRAGMA incremental_vacuum;");
+        return new PruneResult(deleted, recordings, 0, before, UsedBytes());
+    }
+
+    /// <summary>Bytes of database pages in use (the file may be larger until freed pages are returned).</summary>
+    public long UsedBytes() =>
+        ((Scalar(_db, "PRAGMA page_count") ?? 0) - (Scalar(_db, "PRAGMA freelist_count") ?? 0)) * (Scalar(_db, "PRAGMA page_size") ?? 0);
+
+    // ---- reading -------------------------------------------------------------------------------------------------
+
+    public IReadOnlyList<RecordingInfo> Recordings()
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = """
+            SELECT r.id, r.stopped_at,
+              (SELECT count(*) FROM events e WHERE e.recording_id = r.id),
+              (SELECT coalesce(sum(length(body)), 0) FROM events e WHERE e.recording_id = r.id),
+              (SELECT t FROM events e WHERE e.recording_id = r.id ORDER BY seq LIMIT 1),
+              (SELECT t_offset FROM events e WHERE e.recording_id = r.id ORDER BY seq LIMIT 1),
+              (SELECT t FROM events e WHERE e.recording_id = r.id ORDER BY seq DESC LIMIT 1),
+              (SELECT t_offset FROM events e WHERE e.recording_id = r.id ORDER BY seq DESC LIMIT 1)
+            FROM recordings r ORDER BY r.id
+            """;
+        using var rd = cmd.ExecuteReader();
+        var list = new List<RecordingInfo>();
+        while (rd.Read())
+        {
+            DateTimeOffset? At(int t, int off) => rd.IsDBNull(t) ? null
+                : DateTimeOffset.FromUnixTimeMilliseconds(rd.GetInt64(t)).ToOffset(TimeSpan.FromMinutes(rd.GetInt64(off)));
+            DateTimeOffset? stopped = rd.IsDBNull(1) ? null : DateTimeOffset.FromUnixTimeMilliseconds(rd.GetInt64(1));
+            list.Add(new RecordingInfo(rd.GetString(0), "store", rd.GetInt64(2), rd.GetInt64(3), At(4, 5), At(6, 7), stopped));
+        }
+        return list;
+    }
+
+    public IReadOnlyList<string> RecordingIds()
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT id FROM recordings ORDER BY id";
+        using var rd = cmd.ExecuteReader();
+        var ids = new List<string>();
+        while (rd.Read()) ids.Add(rd.GetString(0));
+        return ids;
+    }
+
+    public bool Contains(string recordingId) =>
+        Scalar(_db, "SELECT count(*) FROM recordings WHERE id = $id", ("$id", recordingId)) > 0;
+
+    public long LastSeq(string recordingId) =>
+        Scalar(_db, "SELECT max(seq) FROM events WHERE recording_id = $id", ("$id", recordingId)) ?? 0;
+
+    /// <summary>Event JSON lines with <c>seq &gt; afterSeq</c>, in seq order. Rows that fail to decrypt are counted, not returned.</summary>
+    public RecordingLines ReadEvents(string recordingId, long afterSeq = 0)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT seq, body FROM events WHERE recording_id = $id AND seq > $after ORDER BY seq";
+        cmd.Parameters.AddWithValue("$id", recordingId);
+        cmd.Parameters.AddWithValue("$after", afterSeq);
+        using var rd = cmd.ExecuteReader();
+        var lines = new List<string>();
+        int bad = 0;
+        while (rd.Read())
+        {
+            var cipher = Cipher(create: false);
+            try { lines.Add(cipher.Decrypt((byte[])rd.GetValue(1), RowCipher.EventContext(recordingId, rd.GetInt64(0)))); }
+            catch (CryptographicException) { bad++; }
+        }
+        return new RecordingLines(lines, bad);
+    }
+
+    /// <summary>Element entry JSON (schema <c>ElementEntry</c>), in the order they were first saved (an update keeps the place).</summary>
+    public RecordingLines ReadElements(string recordingId)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT ref, body FROM elements WHERE recording_id = $id ORDER BY rowid";
+        cmd.Parameters.AddWithValue("$id", recordingId);
+        using var rd = cmd.ExecuteReader();
+        var entries = new List<string>();
+        int bad = 0;
+        while (rd.Read())
+        {
+            var cipher = Cipher(create: false);
+            try { entries.Add(cipher.Decrypt((byte[])rd.GetValue(1), RowCipher.ElementContext(recordingId, rd.GetString(0)))); }
+            catch (CryptographicException) { bad++; }
+        }
+        return new RecordingLines(entries, bad);
+    }
+
+    // ---- key -----------------------------------------------------------------------------------------------------
+
+    /// <summary>The cipher for this store's data key. The first write creates the key and stores a verifier
+    /// (<c>meta.key_check</c>); later opens check the key against it, so a wrong or missing key fails loudly instead of
+    /// producing unreadable rows.</summary>
+    /// <summary>Loads (or, on a new store, creates) the data key and verifies it, so a writer fails at start rather than at its first commit.</summary>
+    public void EnsureKey() => Cipher(create: true);
+
+    private RowCipher Cipher(bool create)
+    {
+        if (_cipher != null) return _cipher;
+        var check = Meta("key_check");
+        var key = _keys.Load();
+        if (check == null)
+        {
+            if (!create) throw new StoreKeyException($"{StoreLayout.Database(Root)} has encrypted rows but no key verifier");
+            key ??= CreateKey();
+            using (var fresh = new RowCipher(key))
+            {
+                Exec(_db, "INSERT INTO meta (key, value) VALUES ('key_provider', $p) ON CONFLICT DO NOTHING", null, ("$p", _keys.Kind));
+                Exec(_db, "INSERT INTO meta (key, value) VALUES ('key_check', $c) ON CONFLICT DO NOTHING", null,
+                    ("$c", Convert.ToBase64String(fresh.Encrypt(KeyCheckText, KeyCheckContext))));
+            }
+            check = Meta("key_check")!; // another writer may have won the race: verify against what is stored
+        }
+        if (key == null)
+        {
+            var provider = Meta("key_provider");
+            throw new StoreKeyException(
+                $"the data key ({_keys.KeyFile}) is missing, so the stored events cannot be decrypted"
+                + (provider != null && provider != _keys.Kind ? $" (the store was encrypted with a '{provider}' key; this platform uses '{_keys.Kind}')" : "")
+                + ". `wintrail purge --yes` deletes everything and starts over.");
+        }
+        RowCipher? cipher = new RowCipher(key);
+        try
+        {
+            string text;
+            try { text = cipher.Decrypt(Convert.FromBase64String(check), KeyCheckContext); }
+            catch (Exception ex) when (ex is CryptographicException or FormatException)
+            {
+                throw new StoreKeyException($"the data key ({_keys.KeyFile}) does not belong to this store (another user's or another installation's key?)", ex);
+            }
+            if (text != KeyCheckText) throw new StoreKeyException("unexpected data key verifier");
+            _cipher = cipher;
+            cipher = null;
+            return _cipher;
+        }
+        finally
+        {
+            cipher?.Dispose();
+        }
+    }
+
+    private byte[] CreateKey()
+    {
+        try { return _keys.Create(); }
+        catch (IOException) when (File.Exists(_keys.KeyFile))
+        {
+            return _keys.Load() ?? throw new StoreKeyException($"could not create the data key {_keys.KeyFile}");
+        }
+    }
+
+    private string? Meta(string key)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT value FROM meta WHERE key = $k";
+        cmd.Parameters.AddWithValue("$k", key);
+        return cmd.ExecuteScalar() as string;
+    }
+
+    public string? KeyProviderKind => Meta("key_provider");
+
+    // ---- helpers -------------------------------------------------------------------------------------------------
+
+    private void EnsureRecording(string id, DateTimeOffset startedAt, string origin, SqliteTransaction tx) =>
+        Exec(_db, "INSERT INTO recordings (id, started_at, origin) VALUES ($id, $at, $o) ON CONFLICT DO NOTHING", tx,
+            ("$id", id), ("$at", startedAt.ToUnixTimeMilliseconds()), ("$o", origin));
+
+    private static int Exec(SqliteConnection db, string sql, SqliteTransaction? tx = null, params (string name, object value)[] ps)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.Transaction = tx;
+        foreach (var (name, value) in ps) cmd.Parameters.AddWithValue(name, value);
+        return cmd.ExecuteNonQuery();
+    }
+
+    private static long? Scalar(SqliteConnection db, string sql, params (string name, object value)[] ps)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = sql;
+        foreach (var (name, value) in ps) cmd.Parameters.AddWithValue(name, value);
+        var v = cmd.ExecuteScalar();
+        return v is null or DBNull ? null : Convert.ToInt64(v, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Deletes the database files. Throws <see cref="IOException"/> / <see cref="UnauthorizedAccessException"/>
+    /// before deleting anything if the database is open elsewhere on Windows (a running recorder).</summary>
+    public static void DeleteFiles(string root)
+    {
+        foreach (var f in StoreLayout.DatabaseFiles(root))
+            if (File.Exists(f)) File.Delete(f);
+    }
+
+    public void Dispose()
+    {
+        _cipher?.Dispose();
+        _db.Dispose();
+    }
+}
