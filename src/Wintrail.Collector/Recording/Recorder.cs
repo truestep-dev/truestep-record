@@ -119,6 +119,7 @@ public sealed class Recorder : IDisposable
                 Values = permission,
                 ValueDenyApps = denyValues,
                 Dialogs = config.BrowserDialogs,
+                AiHashKey = privacy.HashKey is { } installKey ? AiHash.DeriveKey(installKey) : null,
                 IsPaused = store.IsPaused,
                 Refs = desktop.Refs,
                 Listener = new PipeBrowserListener(BrowserPipe.NameForCurrentUser()),

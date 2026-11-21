@@ -1,0 +1,69 @@
+{
+  "description": "Keyed AI-chat hashes (docs/browser.md#ai-chats); run by the extension (test/ai.test.ts) and the recorder (BrowserLibraryTests). 'key' = AiHash.DeriveKey(installationKey).",
+  "installationKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "key": "74kQk/PUOwdPsSZNIFbR+uPe8amTo1dCx/lbZ4yQu6g=",
+  "cases": [
+    {
+      "fn": "prompt",
+      "text": "この画像の文字を読み取って",
+      "hash": "a66f5c8fc92279a4838243b4beba9793"
+    },
+    {
+      "fn": "prompt",
+      "text": "  この画像の文字を\n\n読み取って  ",
+      "hash": "cec225b83f96a55bd07f75c56c674912"
+    },
+    {
+      "fn": "prompt",
+      "text": "この画像の文字を　読み取って",
+      "hash": "cec225b83f96a55bd07f75c56c674912"
+    },
+    {
+      "fn": "prompt",
+      "text": "Summarize\tthis\r\n",
+      "hash": "c6e65cb2a2b500092639fc3a5313482b"
+    },
+    {
+      "fn": "prompt",
+      "text": "é",
+      "hash": "9017b3a2dd9bf00ff2d1fd23a6571851"
+    },
+    {
+      "fn": "prompt",
+      "text": "é",
+      "hash": "9017b3a2dd9bf00ff2d1fd23a6571851"
+    },
+    {
+      "fn": "prompt",
+      "text": "﻿hi",
+      "hash": "b650e58466a50682eeedd3188ec587a5"
+    },
+    {
+      "fn": "conversation",
+      "site": "https://chatgpt.com",
+      "id": "6743a1b2-0c4d-8000-9e5f-123456789abc",
+      "hash": "676bcc93861bf2baae2e5fea291e2007"
+    },
+    {
+      "fn": "conversation",
+      "site": "https://claude.ai",
+      "id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
+      "hash": "754b27b73a763233a440a82de4ab5a6b"
+    },
+    {
+      "fn": "name",
+      "name": "請求書.png",
+      "hash": "e09acccd8bd1855e7f9100264d54c5d6"
+    },
+    {
+      "fn": "name",
+      "name": "é.pdf",
+      "hash": "78d62375718a4a460c04b8a90ac40f2f"
+    },
+    {
+      "fn": "name",
+      "name": "scan 2026-12-01.jpg",
+      "hash": "ec1ae5a795122359ba9351a3811dc37b"
+    }
+  ]
+}

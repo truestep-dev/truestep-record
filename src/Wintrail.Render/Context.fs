@@ -442,11 +442,11 @@ let describe (lang: Lang) (elements: ElementTable option) (windows: ValueSpan li
     | "click", _ -> withSubj "クリック" "clicked"
     | "double_click", _ -> withSubj "ダブルクリック" "double-clicked"
     | "right_click", _ -> withSubj "右クリック" "right-clicked"
-    | "key", Some(Payload.Input(Some k)) -> (tr lang $"キー {k}" $"key {k}" + (if subj = "" then "" else " " + subj))
+    | "key", Some(Payload.Input(Some k, _)) -> (tr lang $"キー {k}" $"key {k}" + (if subj = "" then "" else " " + subj))
     | "key", _ ->
         let n = defaultArg e.count 1
         (tr lang $"文字入力（{n}回、内容は記録なし）" $"typing ({n}x, contents not recorded)" + (if subj = "" then "" else " " + subj))
-    | "shortcut", Some(Payload.Input(Some k)) -> (tr lang $"ショートカット {k}" $"shortcut {k}" + (if subj = "" then "" else " " + subj))
+    | "shortcut", Some(Payload.Input(Some k, _)) -> (tr lang $"ショートカット {k}" $"shortcut {k}" + (if subj = "" then "" else " " + subj))
     | "paste", _ -> withSubj "貼り付け" "pasted into"
     | "copy", _ -> withSubj "コピー" "copied from"
     | "cut", _ -> withSubj "切り取り" "cut from"
@@ -804,7 +804,7 @@ let private groupKey (e: Event) =
         | "sheet_change", Some(Payload.Excel(book, sheet, _, _, _, _, _, _, _)) -> Some($"{book}|{sheet}")
         | ("key" | "value_change" | "text_change" | "name_change" | "title_change"), _ ->
             match e.verb, e.payload with
-            | "key", Some(Payload.Input(Some _)) -> None // named keys (Enter, Tab) stay separate
+            | "key", Some(Payload.Input(Some _, _)) -> None // named keys (Enter, Tab) stay separate
             | _ -> e.subject.ref |> Option.orElse e.subject.name
         | _ -> None
     target |> Option.map (fun t -> $"{defaultArg (appOf e) String.Empty}|{e.verb}|{t}")

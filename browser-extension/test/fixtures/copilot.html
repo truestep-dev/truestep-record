@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- Minimal snapshot written to mimic copilot.microsoft.com's structure (not copied from the site; it drifts from the
+     real one). A textarea composer; messages marked with data-content. -->
+<html><head><title>Microsoft Copilot</title></head><body>
+<main>
+  <div id="thread" role="log">
+    <div data-content="user-message"><div>前の質問</div></div>
+    <div data-content="ai-message"><div><p id="a1text">前の答え 請求書番号 INV-2026-001</p></div>
+      <div><button data-testid="copy-message-button" aria-label="Copy">⧉</button></div></div>
+  </div>
+  <div class="composer">
+    <textarea id="userInput" data-testid="composer-input" aria-label="Message Copilot"></textarea>
+    <input type="file" hidden>
+    <button data-testid="submit-button" aria-label="Submit message">↑</button>
+  </div>
+</main>
+</body></html>

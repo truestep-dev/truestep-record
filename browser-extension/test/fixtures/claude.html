@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- Minimal snapshot written to mimic claude.ai's structure (not copied from the site; it drifts from the real one).
+     The response container carries data-is-streaming; the copy button sits in its action bar. -->
+<html><head><title>Claude</title></head><body>
+<main>
+  <div id="thread">
+    <div data-test-render-count="1"><div data-testid="user-message"><p class="whitespace-pre-wrap">前の質問</p></div></div>
+    <div data-test-render-count="1">
+      <div data-is-streaming="false">
+        <div class="font-claude-response"><p id="a1text">前の答え 請求書番号 INV-2026-001</p></div>
+        <div role="group" aria-label="Message actions"><button data-testid="action-bar-copy" aria-label="Copy">⧉</button></div>
+      </div>
+    </div>
+  </div>
+  <fieldset>
+    <div data-testid="chat-input"><div contenteditable="true" class="ProseMirror" role="textbox" aria-label="Write your prompt to Claude"></div></div>
+    <input type="file" multiple hidden data-testid="file-upload">
+    <button aria-label="Send message" type="button">↑</button>
+  </fieldset>
+</main>
+</body></html>

@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- Minimal snapshot written to mimic gemini.google.com's structure (not copied from the site; it drifts from the real
+     one). Custom elements user-query / model-response; the send button turns into a stop button while streaming. -->
+<html><head><title>Gemini</title></head><body>
+<main>
+  <div id="chat-history">
+    <div class="conversation-container">
+      <user-query><div class="query-text"><p>前の質問</p></div></user-query>
+      <model-response>
+        <message-content><div class="markdown"><p id="a1text">前の答え 請求書番号 INV-2026-001</p></div></message-content>
+        <div class="response-footer"><copy-button><button aria-label="Copy" data-test-id="copy-button">⧉</button></copy-button></div>
+      </model-response>
+    </div>
+  </div>
+  <input-area-v2>
+    <rich-textarea><div class="ql-editor" contenteditable="true" role="textbox" aria-label="Enter a prompt here"></div></rich-textarea>
+    <input type="file" multiple hidden>
+    <button class="send-button" aria-label="Send message">➤</button>
+  </input-area-v2>
+</main>
+</body></html>

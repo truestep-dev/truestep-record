@@ -9,9 +9,20 @@ export interface Policy {
   /** End of the value window, Unix ms. */
   valuesUntil: number | null;
   dialogs: boolean;
+  /** The recorder's key for AI-chat hashes (base64, 16–64 bytes), or null: no hashes at all. */
+  hashKey: string | null;
 }
 
-export const OFF: Policy = { recorder: false, paused: false, domains: [], values: false, valuesUntil: null, dialogs: false };
+export const OFF: Policy = { recorder: false, paused: false, domains: [], values: false, valuesUntil: null, dialogs: false, hashKey: null };
+
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/** A base64 key of 16–64 bytes, else null. */
+export function sanitizeKey(v: unknown): string | null {
+  if (typeof v !== 'string' || v.length > 128 || v.length % 4 !== 0 || !BASE64.test(v)) return null;
+  const bytes = (v.length / 4) * 3 - (v.endsWith('==') ? 2 : v.endsWith('=') ? 1 : 0);
+  return bytes >= 16 && bytes <= 64 ? v : null;
+}
 
 const HOST = /^(\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
@@ -31,8 +42,10 @@ export function sanitizePolicy(m: unknown): Policy {
     values: o.values === true && until !== null,
     valuesUntil: until,
     dialogs: o.dialogs === true,
+    hashKey: sanitizeKey(o.hashKey),
   };
 }
+
 
 /** True when `host` is allowed by the policy's domain list (same rules as DomainList.cs). */
 export function allowsHost(p: Policy, host: string | null | undefined): boolean {

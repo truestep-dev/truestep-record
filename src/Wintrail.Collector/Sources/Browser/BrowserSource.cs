@@ -54,6 +54,9 @@ public sealed class BrowserSourceOptions
     public IReadOnlySet<string>? ValueDenyApps { get; init; }
     /// <summary>Observe JS dialogs through the main-world wrapper (<c>--browser-dialogs</c>).</summary>
     public bool Dialogs { get; init; }
+    /// <summary>The key for the AI-chat hashes (<see cref="AiHash.DeriveKey"/> of the installation key), sent to the
+    /// extension in the policy. Null: no hashes (prompt, conversation and attachment-name hashes are left out).</summary>
+    public byte[]? AiHashKey { get; init; }
     public Func<bool> IsPaused { get; init; } = static () => false;
     public required RefRegistry Refs { get; init; }
     public required IBrowserListener Listener { get; init; }
@@ -80,7 +83,9 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
     public string Name => SourceNames.Browser;
     public SourceHealth Health { get; } = new();
 
-    private readonly BrowserEventMap _map = new(options.Refs, options.Domains, options.Clock, options.Values, options.ValueDenyApps);
+    private readonly BrowserEventMap _map = new(options.Refs, options.Domains, options.Clock, options.Values, options.ValueDenyApps, hashKeyed: options.AiHashKey != null);
+    /// <summary>AI-chat adapter health per site, as the extensions last reported it ("ok", "unrecognised", "partial").</summary>
+    private readonly ConcurrentDictionary<string, string> _ai = new();
     private readonly ConcurrentDictionary<Connection, byte> _connections = new();
     private volatile BrowserPolicy _policy = BrowserPolicy.Off;
     private long _events, _browserDropped, _hostDropped, _channelFull, _refusedHosts;
@@ -105,6 +110,7 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
             Values = values,
             ValuesUntil = values ? options.Values!.ExpiresAt : null,
             Dialogs = options.Dialogs,
+            HashKey = options.AiHashKey,
         };
     }
 
@@ -219,6 +225,11 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
                     case "status":
                         Interlocked.Exchange(ref _browserDropped, Long(m["dropped"]));
                         Interlocked.Exchange(ref _hostDropped, Long(m["hostDropped"]));
+                        if (HostRelay.AiHealth(m["ai"]) is { } ai)
+                        {
+                            foreach (var (site, state) in ai) _ai[site] = state!.GetValue<string>();
+                            UpdateHealth();
+                        }
                         break;
                 }
             }
@@ -272,8 +283,18 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
             ? "no web site allowed (--allow-domain)"
             : $"{_connections.Count} browser connection(s){(browsers.Length > 0 ? " (" + browsers + ")" : "")}; {Interlocked.Read(ref _events)} events, "
               + $"{_map.Rejected} rejected, {Interlocked.Read(ref _refusedHosts)} hosts refused, dropped: {Interlocked.Read(ref _browserDropped)} in the browser, {Interlocked.Read(ref _hostDropped)} in the host, "
-              + $"{Interlocked.Read(ref _channelFull)} channel full";
+              + $"{Interlocked.Read(ref _channelFull)} channel full"
+              + AiDetail();
     }
 
-    private static long Long(JsonNode? n) => n is JsonValue v && v.TryGetValue<long>(out var l) && l >= 0 ? l : 0;
+    /// <summary>"; ai adapter: chatgpt.com unrecognised" for the sites whose page the extension's adapter could not
+    /// understand (it then records no AI facts there; the ordinary page events continue).</summary>
+    private string AiDetail()
+    {
+        var bad = _ai.Where(kv => kv.Value != "ok").OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key} {kv.Value}").ToList();
+        return bad.Count == 0 ? "" : "; ai adapter: " + string.Join(", ", bad);
+    }
+
+    private static long Long(JsonNode? n)
+ => n is JsonValue v && v.TryGetValue<long>(out var l) && l >= 0 ? l : 0;
 }

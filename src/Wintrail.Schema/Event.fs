@@ -78,6 +78,8 @@ type SubjectKind =
     | Ime
     | Recording
     | Source
+    /// One turn (prompt + answer) of an AI chat (browser probe; `a…` refs).
+    | AiTurn
 
 /// What the event is about. `ref` is a short, recording-local reference (`w12` window, `e12` element, `d3` dialog);
 /// the element table maps it to a durable descriptor.
@@ -95,7 +97,20 @@ type Subject =
       automationId: string option
       className: string option
       path: string option
-      url: string option }
+      url: string option
+      /// AiTurn subjects: keyed hash (HMAC-SHA256, 32 hex) of the conversation id; absent without a hash key.
+      conversationHash: string option
+      /// AiTurn subjects: 1-based index of the turn (the n-th prompt) in its conversation.
+      turnIndex: int option }
+
+/// One file or image attached to an AI prompt: never its name or contents, only a keyed hash of the name, the size
+/// and the modification time; `clipSeq` links a pasted image to the clipboard it came from (set by the recorder).
+type AiAttachment =
+    { kind: string
+      nameHash: string option
+      size: int64 option
+      mtime: DateTimeOffset option
+      clipSeq: int64 option }
 
 /// A value as recorded. Values are NOT read by default; when a value is read it is masked unless the user allowlisted it.
 [<RequireQualifiedAccess>]
@@ -178,7 +193,8 @@ type Payload =
     | Element of property: string option * frameworkId: string option
     /// click, double_click, right_click, key, shortcut, paste, copy, cut: the FACT of an input, never key contents.
     /// The verb carries the kind; `keys` is only set for shortcuts (e.g. "Ctrl+S").
-    | Input of keys: string option
+    /// `aiTurn`: on a `copy` from an AI chat answer, the `a…` ref of that turn.
+    | Input of keys: string option * aiTurn: string option
     /// clipboard_update: formats, size and keyed hash only.
     | Clipboard of formats: string list * textLen: int option * textHash: string option * ownerExe: string option
     /// file_created, file_changed, file_deleted, file_renamed (only inside allowlisted folders)
@@ -204,6 +220,12 @@ type Payload =
     | Responsiveness of state: Responsiveness * pingMs: int
     /// process_start, process_exit
     | Process of exitCode: int option
+    /// ai_prompt: a prompt sent in an AI chat. `promptKind` is a keyword classification ("ocr", "transcribe",
+    /// "translate", "summarize", "table", "extract", "code", "other"); `promptHash` a keyed hash of the prompt text;
+    /// `promptText` the text only inside the value window (else NotRead).
+    | AiPrompt of site: string * promptKind: string * promptHash: string option * promptText: ValueRepr * attachments: AiAttachment list
+    /// ai_answer: the answer of a turn appeared (finished streaming).
+    | AiAnswer of turnIndex: int
     /// mark: a user-placed bookmark in the recording
     | Mark of label: string
     /// recording_state: start / pause / resume / stop of the recording itself; values_on / values_off: the edges of the
@@ -258,7 +280,9 @@ module Subject =
           automationId = None
           className = None
           path = None
-          url = None }
+          url = None
+          conversationHash = None
+          turnIndex = None }
 
 module Event =
     /// A minimal event with the current schema version; set the other fields with `{ ev with ... }`.

@@ -21,6 +21,8 @@ let retryMs = 2000;
 let sent = 0;
 let noPort = 0;
 let granted: string[] = [];
+/** AI-chat adapter health per host, as the content scripts report it (decided by the sender's URL, not the page). */
+const aiHealth = new Map<string, 'ok' | 'unrecognised' | 'partial'>();
 const limiter = new RateLimiter(Date.now());
 const batcher = new Batcher<PageEvent>((events) => {
   if (port) {
@@ -60,6 +62,7 @@ function onHostMessage(m: unknown): void {
     retryMs = 2000;
     lastError = null;
     void setPolicy(sanitizePolicy(o));
+    if (aiHealth.size > 0) postStatus(); // a (re)connected recorder learns the adapter health
   } else if (o.type === 'status') {
     hostStatus = { recorder: o.recorder === true, dropped: typeof o.dropped === 'number' ? o.dropped : 0, host: typeof o.host === 'string' ? o.host : undefined };
   }
@@ -125,7 +128,22 @@ async function applyNow(): Promise<void> {
 
 function contentPolicyFor(url: string | undefined): ContentPolicy {
   const observe = observing(policy, localPause) && allowsHost(policy, url ? hostOf(url) : null);
-  return { type: 'content-policy', observe, values: observe && valuesActive(policy, Date.now()), valuesUntil: observe ? policy.valuesUntil : null, dialogs: observe && policy.dialogs };
+  return {
+    type: 'content-policy', observe, values: observe && valuesActive(policy, Date.now()), valuesUntil: observe ? policy.valuesUntil : null,
+    dialogs: observe && policy.dialogs, hashKey: observe ? policy.hashKey : null,
+  };
+}
+
+/** Tells the host (and through it the recorder's source health) the drop count and the AI adapter health. */
+function postStatus(): void {
+  if (!port) return;
+  const ai: Record<string, string> = {};
+  for (const [host, state] of aiHealth) ai[host] = state;
+  try {
+    port.postMessage({ type: 'status', dropped: limiter.dropped, ai });
+  } catch {
+    // the port closed: onDisconnect reconnects
+  }
 }
 
 function status() {
@@ -139,6 +157,7 @@ function status() {
     localPause,
     sent,
     dropped: { rateLimit: limiter.dropped, noHost: noPort, host: hostStatus.dropped },
+    ai: Object.fromEntries(aiHealth),
     lastError,
   };
 }
@@ -152,7 +171,18 @@ chrome.runtime.onMessage.addListener((m: unknown, sender, sendResponse) => {
       sendResponse(contentPolicyFor(sender.url));
       return false;
     }
+    if (o.type === 'ai-health') {
+      const host = sender.url ? hostOf(sender.url) : null;
+      const state = o.state === 'ok' || o.state === 'unrecognised' || o.state === 'partial' ? o.state : null;
+      if (host && state && sender.frameId === 0 && allowsHost(policy, host) && aiHealth.get(host) !== state) {
+        if (aiHealth.size >= 8 && !aiHealth.has(host)) aiHealth.clear();
+        aiHealth.set(host, state);
+        postStatus();
+      }
+      return false;
+    }
     if (o.type === 'event') {
+
       const tabId = sender.tab.id ?? -1;
       const e = prepareEvent(o.event, { tabId, frameId: sender.frameId, url: sender.url, tabTitle: tabTitleFor(policy, sender.tab) }, policy, localPause, Date.now());
       if (e && limiter.allow(tabId, Date.now())) batcher.push(e);

@@ -161,7 +161,10 @@ let private payloadAttributes (p: Payload) : Attribute list =
     let b n v = Some { name = n; value = Value.Boolean v }
     let opt f n v = v |> Option.bind (f n)
     match p with
-    | Payload.Input keys -> [ opt s "keys" keys ]
+    | Payload.Input(keys, aiTurn) -> [ opt s "keys" keys; opt s "aiTurn" aiTurn ]
+    | Payload.AiPrompt(site, kind, hash, _, attachments) ->
+        [ s "site" site; s "promptKind" kind; opt s "promptHash" hash; i "attachments" (int64 attachments.Length) ]
+    | Payload.AiAnswer turn -> [ i "turnIndex" (int64 turn) ]
     | Payload.Element(property, _) -> [ opt s "property" property ]
     | Payload.Window(_, _, modal) -> [ opt b "modal" modal ]
     | Payload.Dialog _ -> []

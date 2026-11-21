@@ -98,7 +98,7 @@ let private eventAttributes (e: Event) : (string * XValue) list =
       | Some a -> yield "app", XValue.String a.exe
       | None -> ()
       match e.payload with
-      | Some(Payload.Input(Some keys)) -> yield "keys", XValue.String keys
+      | Some(Payload.Input(Some keys, _)) -> yield "keys", XValue.String keys
       | _ -> ()
       match e.causedBy with
       | Some c -> yield "causedBy", XValue.Int c
