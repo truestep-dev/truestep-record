@@ -23,7 +23,7 @@ events so it can help you understand where your time goes.
 | **No keystroke contents** | Input is recorded as a *fact* ("key", "click", "paste", or a shortcut such as Ctrl+S), never as typed text. |
 | **Values are not read by default** | Field and cell values are `NotRead` unless you enable value reading; read values are masked (type, length, keyed hash) unless you allowlist the application. Password fields are always masked. |
 | **Allowlist** | Nothing is recorded from an application until you allow it (`--allow EXCEL.EXE,...`). File events only for folders you list. Password managers are always excluded. |
-| **Pause** | `wintrail pause` stops recording immediately (events are discarded, not buffered) until `wintrail resume`. |
+| **Pause** | `wintrail pause` (or the tray menu) stops recording immediately (events are discarded, not buffered) until `wintrail resume`. |
 | **Purge** | `wintrail purge --yes` deletes every recording *and* the hash key, so old hashes cannot be linked to new data. |
 | **Local only** | Recordings stay in `%LOCALAPPDATA%\wintrail`. wintrail never sends data anywhere. Claude sees only what you ask for through MCP. |
 
@@ -71,6 +71,28 @@ wintrail mcp [--channels]             # MCP server on stdio
 
 `--home <dir>` (or `WINTRAIL_HOME`) changes the data directory.
 
+## Tray app
+
+For running wintrail for days without a terminal — for example a one-day to one-week look at how you use your own PC —
+start `wintrail-tray.exe` (`src/Wintrail.Tray`). It records in the background and lives in the notification area.
+
+* **First run:** a short dialog says what is and is not recorded (no screenshots, no keystroke contents, values off,
+  which applications). Nothing is recorded until you agree; the answer is kept in `tray-settings.json`.
+* **Icon:** red dot = recording, grey with bars = paused, amber warning = a source cannot see (for example UI
+  Automation unavailable) or the recorder failed, grey ring = not recording. The tooltip shows the state and today's
+  event count and data size.
+* **Menu:** status (click it to retry after an error), *Pause*, *Pause for 15 min*, *Resume*, *Mark…* (a labelled
+  `mark` event, e.g. "invoice 1 done"), *Open today's timeline* (the `wintrail view` text in a text editor), *Export*
+  (a recording as JSONL, OCEL 2.0 or XES), *Settings…* (applications, value reading and its allow list, retention,
+  folders; applied when recording restarts), *Start at sign-in* (`HKCU\...\Run`, no administrator rights), *Delete all
+  data…* (with confirmation), *Exit*.
+* Menus and dialogs are in Japanese or English, following the Windows display language.
+* One tray app per data directory; it refuses to start while `wintrail record` records into the same directory (and
+  `wintrail record` refuses while the tray app records). `wintrail pause` / `resume` / `status` / `view` work alongside
+  it. `wintrail-tray --home <dir>` uses another data directory.
+* By default the tray app records these applications (shown in the consent dialog, editable in Settings): Excel, Word,
+  PowerPoint, Outlook, Edge, Chrome, Explorer, Notepad. Value reading is off.
+
 ## Using it from Claude (MCP)
 
 `wintrail-mcp` is a read-only stdio MCP server. It never controls applications.
@@ -112,6 +134,8 @@ src/Wintrail.Store       C#  local store (SQLite, encrypted rows, retention) and
 src/Wintrail.Collector   C#  sources -> Channel -> fusion -> privacy filter -> store; Excel COM source
 src/Wintrail.Com         C#  COM reference ownership used by the Windows sources (internal building block)
 src/Wintrail.Cli         C#  the `wintrail` command
+src/Wintrail.Tray        C#  wintrail-tray: the notification-area app (WinForms; records in-process)
+src/Wintrail.Tray.Core   C#  the tray app's logic without a desktop: settings, consent, menu state, icons, Run key
 schema/                      JSON Schema (draft 2020-12)
 samples/                     synthetic recording
 docs/                        architecture, event schema, text format, privacy
