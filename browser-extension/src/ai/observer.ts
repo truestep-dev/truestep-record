@@ -53,6 +53,8 @@ interface PendingPrompt {
   text: string;
   attachments: Staged[];
   usersBefore: number;
+  /** The value window was on when the prompt was sent. */
+  values: boolean;
   confirmed: number | null;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -206,7 +208,7 @@ export class AiObserver {
       this.prompt = null;
     }
     const usersBefore = this.page.userMessages().length;
-    this.prompt = { t, text, attachments: this.staged, usersBefore, confirmed: null, timer: setTimeout(() => this.promptTimeout(), this.timings.promptWait) };
+    this.prompt = { t, text, attachments: this.staged, usersBefore, values: this.deps.values(), confirmed: null, timer: setTimeout(() => this.promptTimeout(), this.timings.promptWait) };
     this.staged = [];
     this.watch();
   }
@@ -252,7 +254,7 @@ export class AiObserver {
     const conv = await this.conv();
     if (conv) ai.conv = conv;
     if (key && p.text.trim() !== '') ai.hash = await promptHash(key, p.text);
-    if (this.deps.values() && p.text.trim() !== '') ai.text = p.text.slice(0, 1000);
+    if (p.values && this.deps.values() && p.text.trim() !== '') ai.text = p.text.slice(0, 1000);
     ai.attachments = await Promise.all(p.attachments.map(async (s) => {
       const a: AiAttachment = { kind: s.kind };
       if (key && s.name) a.nameHash = await nameHash(key, s.name);
