@@ -2,7 +2,7 @@ events  (#1..#53, 53 events, 6 coalesced)  t0=2026-12-01T09:00:00.000+09:00
 +0.000 #1     rec     Started "user started a 5-day diagnosis period"
 +0.005 #2     health  Uia Healthy
 +1.200 #3     fg      w3 "invoice-2026-12.xlsx - Excel" (EXCEL.EXE)
-+1.350 #4     book    ~\Documents\invoices\invoice-2026-12.xlsx (EXCEL.EXE)
++1.350 #4     book    "~\\Documents\\invoices\\invoice-2026-12.xlsx" (EXCEL.EXE)
 +4.210 #5     cell~   "Invoice"!$B$3 → <string len=12 h:5f1c> (EXCEL.EXE)
 +6.020 #6     cell~   "Invoice"!$C$3 → <number len=5 h:0b9e> (EXCEL.EXE)
 +7.400 #7     cell~   "Invoice"!$D$3 =formula → <number len=6> (EXCEL.EXE)
@@ -14,10 +14,10 @@ events  (#1..#53, 53 events, 6 coalesced)  t0=2026-12-01T09:00:00.000+09:00
 +12.090 #13   ~       e12 Edit #txtCustomer <empty> → <string len=12 h:5f1c> (SampleOrderApp.exe)  causedBy=#12
 +13.500 #14   ~       e13 Edit #txtAmount <not read> → <not read> (SampleOrderApp.exe) x5
 +15.480 #15   click   e6 Button "Save" #btnSave (SampleOrderApp.exe)
-+15.620 #16   dialog+ d1 "Confirm" [Yes, No] "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#15
++15.620 #16   dialog+ d1 "Confirm" ["Yes", "No"] "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#15
 +16.900 #17   click   e89 Button "Yes" #6 (SampleOrderApp.exe)
 +16.950 #18   dialog- d1 "Confirm" (SampleOrderApp.exe)  causedBy=#17
-+17.010 #19   file~   "orders.db" ~\AppData\Local\SampleOrderApp\orders.db (1.2MB) (SampleOrderApp.exe)  causedBy=#17
++17.010 #19   file~   "orders.db" "~\\AppData\\Local\\SampleOrderApp\\orders.db" (1.2MB) (SampleOrderApp.exe)  causedBy=#17
 +17.050 #20   ~       e14 Text "Status" #lblStatus "Status: not saved" → "Status: saved" (SampleOrderApp.exe)  causedBy=#17
 +19.200 #21   fg      w9 "Customer portal - Microsoft Edge" (msedge.exe)
 +19.800 #22   ping    w9 "Customer portal - Microsoft Edge" Slow 860ms (msedge.exe)
@@ -27,8 +27,8 @@ events  (#1..#53, 53 events, 6 coalesced)  t0=2026-12-01T09:00:00.000+09:00
 +26.000 #26   fg      w3 "invoice-2026-12.xlsx - Excel" (EXCEL.EXE)
 +26.400 #27   keys    e4 DataItem Ctrl+S (EXCEL.EXE)
 +26.450 #28   save    "invoice-2026-12.xlsx" (EXCEL.EXE)  causedBy=#27
-+26.900 #29   saved   ~\Documents\invoices\invoice-2026-12.xlsx (EXCEL.EXE)  causedBy=#27
-+26.950 #30   file~   "invoice-2026-12.xlsx" ~\Documents\invoices\invoice-2026-12.xlsx (18.0KB) (EXCEL.EXE)  causedBy=#27
++26.900 #29   saved   "~\\Documents\\invoices\\invoice-2026-12.xlsx" (EXCEL.EXE)  causedBy=#27
++26.950 #30   file~   "invoice-2026-12.xlsx" "~\\Documents\\invoices\\invoice-2026-12.xlsx" (18.0KB) (EXCEL.EXE)  causedBy=#27
 +60.000 #31   session "console" Lock
 +960.000 #32  session "console" Unlock
 +961.000 #33  rec     Paused "user pause"
@@ -46,7 +46,7 @@ events  (#1..#53, 53 events, 6 coalesced)  t0=2026-12-01T09:00:00.000+09:00
 +1233.000 #45 ~       e30 Edit #txtItemCode "A-1041" → "A-1042" (StockLookup.exe)
 +1236.000 #46 click   e31 Button "Delete" (StockLookup.exe)
 +1236.030 #47 invoke  e31 Button "Delete" (StockLookup.exe)  causedBy=#46
-+1236.200 #48 dialog+ d2 "Delete item" [OK, Cancel] "Delete item A-1042?" [modal] (StockLookup.exe)  causedBy=#46
++1236.200 #48 dialog+ d2 "Delete item" ["OK", "Cancel"] "Delete item A-1042?" [modal] (StockLookup.exe)  causedBy=#46
 +1238.000 #49 click   e32 Button "OK" #1 (StockLookup.exe)
 +1238.050 #50 dialog- d2 "Delete item" (StockLookup.exe)  causedBy=#49
 +1800.000 #51 session "console" Suspend

@@ -2,7 +2,7 @@ events  (#1..#53, 53 events, 6 coalesced)  t0=2026-12-01T09:00:00.000+09:00
 +0.000 #1     rec     Started "user started a 5-day diagnosis period"
 +0.005 #2     health  Uia Healthy
 +1.200 #3     fg      w3 "invoice-2026-12.xlsx - Excel" (EXCEL.EXE)
-+1.350 #4     book    ~\Documents\invoices\invoice-2026-12.xlsx (EXCEL.EXE)
++1.350 #4     book    "~\\Documents\\invoices\\invoice-2026-12.xlsx" (EXCEL.EXE)
 +4.210 #5     cell~   "Invoice"!$B$3 → <string len=12 h:5f1c> (EXCEL.EXE)
 +6.020 #6     cell~   "Invoice"!$C$3 → <number len=5 h:0b9e> (EXCEL.EXE)
 +7.400 #7     cell~   "Invoice"!$D$3 =formula → <number len=6> (EXCEL.EXE)

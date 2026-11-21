@@ -2,6 +2,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Microsoft.FSharp.Collections;
+using Microsoft.FSharp.Core;
+using Wintrail.Schema;
 
 namespace Wintrail.Collector.Pipeline;
 
@@ -70,7 +73,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         var filtered = e with
         {
             App = app,
-            Subject = s with { Name = Text(s.Name), Path = PathOf(s.Path), Url = UrlOf(s.Url) },
+            Subject = s with { Name = Text(s.Name), Path = SubjectPath(s.Kind, s.Path), Url = UrlOf(s.Url) },
             Before = Value(e.Before, values),
             After = Value(e.After, values),
             Payload = Payload(e.Payload),
@@ -82,17 +85,46 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     {
         if (e.Subject.Kind != "File") return false;
         var p = e.Subject.Path;
-        return p != null && Options.AllowedFolders.Any(f => p.StartsWith(f, StringComparison.OrdinalIgnoreCase));
+        return p != null && Options.AllowedFolders.Any(f => IsUnder(p, f));
     }
 
+    /// <summary>True when <paramref name="path"/> is <paramref name="folder"/> or inside it: the prefix must end at a
+    /// separator, so C:\Users\bob does not contain C:\Users\bobby\x.</summary>
+    internal static bool IsUnder(string path, string folder)
+    {
+        folder = folder.TrimEnd('\\', '/');
+        return folder.Length > 0 && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)
+            && (path.Length == folder.Length || path[folder.Length] is '\\' or '/');
+    }
+
+    /// <summary><c>subject.path</c>: an element path (built from raw UI Automation names) or a file-system path.</summary>
+    internal string? SubjectPath(string kind, string? p) => kind == "Element" ? ElementPathOf(p) : PathOf(p);
+
+    /// <summary>A file-system path: the profile directory becomes "~", and every file / folder name segment is
+    /// redacted like a label (a folder named after a customer's phone number or e-mail address is personal data).</summary>
     internal string? PathOf(string? p)
     {
         if (p == null) return null;
-        var profile = Options.UserProfile;
-        if (!string.IsNullOrEmpty(profile) && p.StartsWith(profile, StringComparison.OrdinalIgnoreCase))
-            p = "~" + p[profile.Length..];
-        return Cap(p);
+        return Cap(PathSegment().Replace(Tilde(p), m => Redact(m.Value)));
     }
+
+    /// <summary>An element path ("/Pane[@AutomationId='form']/Edit[@Name='…']"): each step's Name goes through
+    /// <see cref="Text"/>, exactly as in the element table (<see cref="RedactStep(PathStepInfo)"/>). A path that does not
+    /// parse is redacted as a whole.</summary>
+    internal string? ElementPathOf(string? p)
+    {
+        if (p == null) return null;
+        var steps = ElementPath.tryParse(p);
+        if (steps == null) return Text(p);
+        return Cap(ElementPath.render(ListModule.OfSeq(steps.Value.Select(RedactSchemaStep))));
+    }
+
+    /// <summary>A path step as recorded: its Name redacted and capped like any label.</summary>
+    internal PathStepInfo RedactStep(PathStepInfo s) => s with { Name = Text(s.Name) };
+
+    private PathStep RedactSchemaStep(PathStep s) =>
+        new(s.controlType, s.automationId, Text(s.name?.Value) is { Length: > 0 } n ? FSharpOption<string>.Some(n) : FSharpOption<string>.None,
+            s.className, s.index);
 
     /// <summary>Scheme + host + path only: query strings and fragments often carry personal data.</summary>
     private string? UrlOf(string? url)
@@ -101,7 +133,23 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         return Uri.TryCreate(url, UriKind.Absolute, out var u) ? Cap(u.GetLeftPart(UriPartial.Path)) : null;
     }
 
-    internal string? Text(string? s) => s == null ? null : Cap(Redact(s));
+    /// <summary>A label (title, name, dialog text, …) as recorded: the profile directory written as "~", patterns
+    /// redacted, length capped.</summary>
+    internal string? Text(string? s) => s == null ? null : Cap(Redact(Tilde(s)));
+
+    private readonly Regex? _profile = ProfilePattern(options.UserProfile);
+
+    /// <summary>Every occurrence of the profile directory (either separator, any case) becomes "~". A match must end
+    /// at a boundary: C:\Users\bob does not match inside C:\Users\bobby or C:\Users\bob.smith.</summary>
+    internal string Tilde(string s) => _profile == null ? s : _profile.Replace(s, "~");
+
+    private static Regex? ProfilePattern(string? profile)
+    {
+        var dir = profile?.TrimEnd('\\', '/');
+        if (string.IsNullOrEmpty(dir)) return null;
+        var pattern = string.Join(@"[\\/]", dir.Split('\\', '/').Select(Regex.Escape));
+        return new Regex(pattern + @"(?![\w-]|\.[\w-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
 
     private string Cap(string s) => s.Length <= Options.MaxTextLength ? s : s[..Options.MaxTextLength] + "…";
 
@@ -130,25 +178,62 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         return "hmac:" + Convert.ToHexStringLower(mac.AsSpan(0, 8));
     }
 
+    /// <summary>Every string of the payload, nested objects and arrays included, goes through <see cref="PayloadString"/>:
+    /// sources put screen text, workbook / sheet names, paths and exception messages there.</summary>
     private JsonObject? Payload(JsonObject? payload)
     {
         if (payload == null) return null;
         var copy = (JsonObject)payload.DeepClone();
-        // dialog labels (title, buttons, text) follow the same rules as other UI labels
-        foreach (var key in new[] { "text", "buttons" })
-            if (copy[key] is JsonArray arr)
-                for (int i = 0; i < arr.Count; i++)
-                    if (arr[i] is JsonValue jv && jv.TryGetValue<string>(out var t)) arr[i] = Text(t);
-        if (copy["title"] is JsonValue tv && tv.TryGetValue<string>(out var title)) copy["title"] = Text(title);
-        if (copy["owner"] is JsonObject owner)
-        {
-            if (owner["exe"] is JsonValue ev && ev.TryGetValue<string>(out var exe)) owner["exe"] = Path.GetFileName(exe.Replace('\\', '/'));
-            if (owner["title"] is JsonValue otv && otv.TryGetValue<string>(out var ot)) owner["title"] = Text(ot);
-        }
-        foreach (var key in new[] { "oldPath" })
-            if (copy[key] is JsonValue jv && jv.TryGetValue<string>(out var p)) copy[key] = PathOf(p);
+        Scrub(copy);
         return copy;
     }
+
+    private void Scrub(JsonObject o)
+    {
+        foreach (var key in o.Select(kv => kv.Key).ToList())
+            switch (o[key])
+            {
+                case JsonObject child: Scrub(child); break;
+                case JsonArray arr: Scrub(arr, key); break;
+                case JsonValue v when v.TryGetValue<string>(out var s): o[key] = PayloadString(key, s); break;
+            }
+    }
+
+    private void Scrub(JsonArray a, string key)
+    {
+        for (int i = 0; i < a.Count; i++)
+            switch (a[i])
+            {
+                case JsonObject child: Scrub(child); break;
+                case JsonArray arr: Scrub(arr, key); break;
+                case JsonValue v when v.TryGetValue<string>(out var s): a[i] = PayloadString(key, s); break;
+            }
+    }
+
+    /// <summary>One payload string, by its key. Identifiers that wintrail itself produces (window handles, refs, keyed
+    /// hashes, keyboard layout ids, cell addresses, the payload kind) are kept as they are — the digit rule would
+    /// otherwise turn "0x00A2F3C4" or "$A$1:$A$1048576" into "[number]". Executables become file names, paths go
+    /// through <see cref="PathOf"/>, recorder diagnostics (<c>detail</c>, <c>error</c>: exception messages, COM
+    /// moniker names) lose anything path-like, and every other string is treated as a label.</summary>
+    internal string? PayloadString(string key, string s) => key switch
+    {
+        "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" => s,
+        "exe" or "ownerExe" => Path.GetFileName(s.Replace('\\', '/')),
+        "oldPath" => PathOf(s),
+        "detail" or "error" => Text(ScrubPaths(s)),
+        _ => Text(s),
+    };
+
+    /// <summary>Replaces anything path-like — drive paths (<c>C:\…</c>), UNC paths (<c>\\server\…</c>), <c>~\…</c>
+    /// and <c>file:</c> URIs — by "[path]", up to the next quote, colon or line break. For free text that is not a
+    /// path itself but may contain one (exception messages, source diagnostics, <c>tray.log</c>).</summary>
+    public static string ScrubPaths(string s) => PathLike().Replace(s, "[path]");
+
+    [GeneratedRegex(@"(?:\b[A-Za-z]:[\\/]|\\\\[^\\/\s]|(?<![\w~])~[\\/]|\bfile:/+(?:[A-Za-z]:)?)[^""'<>|:*?\r\n\t]*", RegexOptions.IgnoreCase)]
+    private static partial Regex PathLike();
+
+    [GeneratedRegex(@"[^\\/]+")]
+    private static partial Regex PathSegment();
 
     [GeneratedRegex(@"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")]
     private static partial Regex Email();

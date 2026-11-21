@@ -36,8 +36,8 @@ Details: [docs/privacy.md](docs/privacy.md).
 +12.010 #12  paste   e12 Edit #txtCustomer Ctrl+V (SampleOrderApp.exe)
 +12.090 #13  ~       e12 Edit #txtCustomer <empty> → <string len=12 h:5f1c> (SampleOrderApp.exe)  causedBy=#12
 +15.480 #15  click   e6 Button "Save" #btnSave (SampleOrderApp.exe)
-+15.620 #16  dialog+ d1 "Confirm" [Yes, No] "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#15
-+17.010 #19  file~   "orders.db" ~\AppData\Local\SampleOrderApp\orders.db (1.2MB) (SampleOrderApp.exe)  causedBy=#17
++15.620 #16  dialog+ d1 "Confirm" ["Yes", "No"] "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#15
++17.010 #19  file~   "orders.db" "~\\AppData\\Local\\SampleOrderApp\\orders.db" (1.2MB) (SampleOrderApp.exe)  causedBy=#17
 ```
 
 The same events are stored in a local, encrypted SQLite store and exported as JSON Lines (or OCEL 2.0 / XES) ([docs/event-schema.md](docs/event-schema.md),
@@ -106,8 +106,18 @@ start `wintrail-tray.exe` (`src/Wintrail.Tray`). It records in the background an
 `wintrail-mcp` is a read-only stdio MCP server. It never controls applications.
 
 ```sh
-claude mcp add wintrail -- wintrail-mcp
+# after `dotnet build` (Windows; the server is not on PATH unless you put it there)
+claude mcp add wintrail -- C:\path\to\wintrail\src\Wintrail.Mcp\bin\Debug\net10.0\wintrail-mcp.exe
+
+# or publish the CLI and the server into one folder and use the `wintrail mcp` subcommand,
+# which starts wintrail-mcp from the folder of wintrail.exe
+dotnet publish src/Wintrail.Cli -o C:\tools\wintrail
+dotnet publish src/Wintrail.Mcp -o C:\tools\wintrail
+claude mcp add wintrail -- C:\tools\wintrail\wintrail.exe mcp
 ```
+
+`claude mcp add wintrail -- wintrail-mcp` works only when the folder of `wintrail-mcp.exe` is on `PATH`. Arguments
+after the command (`--channels`, `--home <dir>`) are passed to the server.
 
 | Tool | What it returns |
 |---|---|
@@ -159,4 +169,4 @@ tests/                       xUnit tests (schema round-trip + JSON Schema valida
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Licenses of the packages wintrail uses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

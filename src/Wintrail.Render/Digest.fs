@@ -25,7 +25,12 @@ let render (events: Event list) =
         if not files.IsEmpty then
             add $"file changes: {files.Length}"
             for f in files |> List.distinctBy (fun f -> f.subject.path) do
-                add $"  {TextFormat.marker f} {defaultArg f.subject.path (defaultArg f.subject.name String.Empty)}"
+                let shown =
+                    match f.subject.path, f.subject.name with
+                    | Some p, _ -> Text.quotePath p
+                    | None, Some n -> Text.quote n
+                    | None, None -> String.Empty
+                add $"  {TextFormat.marker f} {shown}"
         let saves = pick "workbook_after_save"
         if not saves.IsEmpty then
             add $"workbook saves: {saves.Length}"
