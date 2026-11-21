@@ -5,7 +5,7 @@ import { reduceUrl } from '../src/url.ts';
 import { allowsHost, matchPatterns, observing, OFF, sanitizePolicy, valuesActive } from '../src/policy.ts';
 import { redact } from '../src/redact.ts';
 import { Batcher, RateLimiter, TokenBucket } from '../src/flow.ts';
-import { prepareEvent } from '../src/relay.ts';
+import { prepareEvent, revokedPatterns, senderKind, tabTitleFor } from '../src/relay.ts';
 import { clickVerb, cooldownDelay } from '../src/protocol.ts';
 
 const vectors = JSON.parse(readFileSync(new URL('./vectors/url.json', import.meta.url), 'utf8')) as { in: string; out: string | null }[];
@@ -122,4 +122,23 @@ test('relay: page text only inside the value window, never for sensitive fields'
   const dlg = { verb: 'dialog_open', t: 1, dialog: { type: 'confirm', message: 'Delete order?' } };
   assert.equal(prepareEvent(dlg, sender, allowed, false, 0)!.dialog!.message, undefined);
   assert.equal(prepareEvent(dlg, sender, withValues, false, 0)!.dialog!.message, 'Delete order?');
+});
+
+test('the options page open in a tab is the extension, not a content script', () => {
+  const base = 'chrome-extension://abc/';
+  assert.equal(senderKind({ id: 'abc', url: base + 'options.html', tab: { id: 3 } }, 'abc', base), 'extension');
+  assert.equal(senderKind({ id: 'abc', url: base + 'options.html' }, 'abc', base), 'extension');
+  assert.equal(senderKind({ id: 'abc', url: 'https://orders.example.com/', tab: { id: 3 } }, 'abc', base), 'content');
+  assert.equal(senderKind({ id: 'other', url: base, tab: { id: 3 } }, 'abc', base), 'other');
+});
+
+test('a frame never gets the title of a tab whose own origin is not allowed', () => {
+  assert.equal(tabTitleFor(allowed, { url: 'https://orders.example.com/x', title: 'T' }), 'T');
+  assert.equal(tabTitleFor(allowed, { url: 'https://mail.example.net/', title: 'Inbox (3) - bob' }), undefined);
+  assert.equal(tabTitleFor(allowed, { title: 'no url: no access' }), undefined);
+});
+
+test('host permissions are given back only for domains a recorder dropped', () => {
+  assert.deepEqual(revokedPatterns(['*://a.example/*', '*://b.example/*'], ['*://a.example/*'], ['*://a.example/*', '*://b.example/*']), ['*://b.example/*']);
+  assert.deepEqual(revokedPatterns(['*://b.example/*'], [], []), []); // not granted: nothing to give back
 });

@@ -4,7 +4,7 @@
 import { Batcher, RateLimiter } from './flow.ts';
 import { allowsHost, matchPatterns, observing, OFF, sanitizePolicy, valuesActive, type Policy } from './policy.ts';
 import type { ContentPolicy, PageEvent } from './protocol.ts';
-import { prepareEvent } from './relay.ts';
+import { prepareEvent, revokedPatterns, senderKind, tabTitleFor } from './relay.ts';
 import { redact } from './redact.ts';
 import { hostOf, reduceUrl } from './url.ts';
 
@@ -66,14 +66,34 @@ function onHostMessage(m: unknown): void {
   // anything else is ignored: the host cannot command the extension
 }
 
+/** Patterns of the last policy that came from a running recorder. */
+let recorderPatterns: string[] = [];
+
 async function setPolicy(p: Policy): Promise<void> {
   policy = p;
+  if (p.recorder) {
+    // a domain the recorder no longer allows: give its host permission back
+    const current = matchPatterns(p.domains);
+    const all = (await chrome.permissions.getAll().catch(() => ({ origins: [] as string[] }))).origins ?? [];
+    const revoke = revokedPatterns(recorderPatterns, current, all);
+    recorderPatterns = current;
+    if (revoke.length > 0) await chrome.permissions.remove({ origins: revoke }).catch(() => false);
+  }
   await apply();
 }
 
+let applying: Promise<void> = Promise.resolve();
+
+/** apply() calls run one after the other (policy, permission and storage events can come in bursts): never two
+ * registerContentScripts with the same id at once. */
+function apply(): Promise<void> {
+  applying = applying.then(applyNow, applyNow);
+  return applying;
+}
+
 /** Registers the content script for the allowed origins the user granted, injects it into open tabs, and tells every
- * running copy what it may do. */
-async function apply(): Promise<void> {
+ * running copy to ask for its policy again (each frame is decided by its own URL). */
+async function applyNow(): Promise<void> {
   const patterns = matchPatterns(policy.domains);
   granted = [];
   for (const pattern of patterns) {
@@ -94,7 +114,7 @@ async function apply(): Promise<void> {
     }
   }
   const all = await chrome.tabs.query({}).catch(() => [] as chrome.tabs.Tab[]);
-  for (const tab of all) if (tab.id !== undefined) chrome.tabs.sendMessage(tab.id, contentPolicyFor(tab.url)).catch(() => {});
+  for (const tab of all) if (tab.id !== undefined) chrome.tabs.sendMessage(tab.id, { type: 'policy-changed' }).catch(() => {});
   await chrome.storage.session.set({ status: status() }).catch(() => {});
 }
 
@@ -120,21 +140,22 @@ function status() {
 
 chrome.runtime.onMessage.addListener((m: unknown, sender, sendResponse) => {
   const o = (typeof m === 'object' && m !== null ? m : {}) as Record<string, unknown>;
-  // messages from pages' content scripts
-  if (sender.tab) {
+  const kind = senderKind(sender, chrome.runtime.id, chrome.runtime.getURL(''));
+  // messages from pages' content scripts (decided by the frame's own URL)
+  if (kind === 'content' && sender.tab) {
     if (o.type === 'content-hello') {
       sendResponse(contentPolicyFor(sender.url));
       return false;
     }
     if (o.type === 'event') {
       const tabId = sender.tab.id ?? -1;
-      const e = prepareEvent(o.event, { tabId, frameId: sender.frameId, url: sender.url, tabTitle: sender.tab.title }, policy, localPause, Date.now());
+      const e = prepareEvent(o.event, { tabId, frameId: sender.frameId, url: sender.url, tabTitle: tabTitleFor(policy, sender.tab) }, policy, localPause, Date.now());
       if (e && limiter.allow(tabId, Date.now())) batcher.push(e);
     }
     return false;
   }
-  // messages from the extension's own options page
-  if (sender.id === chrome.runtime.id && sender.url?.startsWith(chrome.runtime.getURL(''))) {
+  // messages from the extension's own options page (also when it is open in a tab)
+  if (kind === 'extension') {
     if (o.type === 'status') {
       sendResponse(status());
     } else if (o.type === 'apply') {

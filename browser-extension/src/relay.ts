@@ -57,6 +57,25 @@ function element(v: unknown): ElementDesc | undefined {
   return d;
 }
 
+/** Who sent a runtime message: the extension's own pages (the options page, also when it is open in a tab: it then
+ * has a `tab` too), a content script in a page, or something else. Checked in this order. */
+export function senderKind(sender: { id?: string; url?: string; tab?: unknown }, extensionId: string, extensionBase: string): 'extension' | 'content' | 'other' {
+  if (sender.id === extensionId && typeof sender.url === 'string' && sender.url.startsWith(extensionBase)) return 'extension';
+  if (sender.id === extensionId && sender.tab) return 'content';
+  return 'other';
+}
+
+/** The tab's title may describe a frame's event only when the tab's own (top-level) origin is allowed. */
+export function tabTitleFor(p: Policy, tab: { url?: string; title?: string } | undefined): string | undefined {
+  return tab?.url && allowsHost(p, hostOf(tab.url)) ? tab.title : undefined;
+}
+
+/** Host-permission patterns to give back: granted for a domain an earlier recorder policy allowed and the current
+ * recorder policy no longer does. (A missing recorder revokes nothing: the next start would need new grants.) */
+export function revokedPatterns(previous: string[], current: string[], granted: string[]): string[] {
+  return previous.filter((p) => !current.includes(p) && granted.includes(p));
+}
+
 /** The event as it is sent to the host, or null when it must not leave the browser. */
 export function prepareEvent(raw: unknown, sender: SenderInfo, p: Policy, localPause: boolean, now: number): PageEvent | null {
   if (!observing(p, localPause)) return null;

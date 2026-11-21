@@ -20,9 +20,12 @@ function text(id: string, value: string): void {
   $(id).textContent = value;
 }
 
+let last: Status | undefined;
+
 async function refresh(): Promise<void> {
   const s = (await chrome.runtime.sendMessage({ type: 'status' })) as Status | undefined;
   if (!s) return;
+  last = s;
   text('host', s.connected ? `connected${s.host ? ` (host ${s.host})` : ''}` : `not connected${s.lastError ? ` — ${s.lastError}` : ''}`);
   text('recorder', s.recorder ? (s.policy.paused ? 'running, paused' : 'running') : 'not running — nothing is observed');
   const list = $('domains');
@@ -43,11 +46,16 @@ async function refresh(): Promise<void> {
   text('counts', `${s.sent} sent; dropped: ${s.dropped.rateLimit} (rate limit), ${s.dropped.noHost} (no host), ${s.dropped.host} (no recorder)`);
 }
 
-$('grant').addEventListener('click', async () => {
-  const s = (await chrome.runtime.sendMessage({ type: 'status' })) as Status;
-  if (s.missing.length > 0) await chrome.permissions.request({ origins: s.missing }).catch(() => false);
-  await chrome.runtime.sendMessage({ type: 'apply' });
-  await refresh();
+// permissions.request needs the user gesture: it is called synchronously in the click handler, from the status last
+// shown (a message round-trip first would lose the gesture).
+$('grant').addEventListener('click', () => {
+  const missing = last?.missing ?? [];
+  if (missing.length === 0) return;
+  chrome.permissions
+    .request({ origins: missing })
+    .catch(() => false)
+    .then(() => chrome.runtime.sendMessage({ type: 'apply' }))
+    .then(refresh, refresh);
 });
 
 $('pause').addEventListener('change', async (e) => {
