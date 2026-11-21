@@ -144,8 +144,17 @@ interop FlaUI also builds on).
   recorded (noise).
 * **Dialogs:** buttons and texts are read from the dialog's direct children only, once per dialog; `owner` is the
   owning application and `modal` whether the owner window is disabled.
-* **Keyboard:** see [privacy.md](privacy.md#keyboard). The key code goes no further than the classification in the
-  hook callback.
+* **Keyboard:** see [privacy.md](privacy.md#keyboard). The hook callbacks only copy the message, key code / position
+  and time into a lock-free queue; classification happens on the input thread and the key code goes no further. A key
+  is attributed to the element that had the focus *when it was pressed* (a time-ordered focus history), not to the
+  focus when the event is written (the key may have opened a dialog that took the focus).
+* **Clicks** are reported on the nearest ancestor (at most 5 parents) that supports Invoke / Toggle / SelectionItem /
+  ExpandCollapse — the Button, not the Text inside it — so the click and the button's `invoke` share a ref. The other
+  elements fetched on the way count as the same element for `causeConfidence`.
+* **Top levels:** a `#32770` window is a dialog (`d…`) from its first event on, including its foreground event and
+  `topLevelRef` of the elements in it. UIA focus events carry no window; their element's window is the one it was last
+  reliably seen in (its own handle, a per-window subscription, the WinEvent's or the click's window), before falling
+  back to the foreground window. Destroyed windows are forgotten (handles are reused).
 * Each source reports counters in `source_health.detail` (UIA calls / timeouts / worker restarts, callbacks and their
   duration, hook duration, pings, skips because the target was slow).
 

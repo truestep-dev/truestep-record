@@ -163,7 +163,8 @@ What the collector writes for key presses (`Input` payload `keys`):
 * It is a **heuristic**: the latest input within 2 s, in the same process or where either process is unknown (see
   [architecture.md](architecture.md)). Unrelated events that happen to fall in the window are attributed too.
 * **`causeConfidence`**, strongest first: `sameElement` (the effect is about the element the input was on, e.g. the
-  `invoke` of the clicked button), `sameProcess` (same process), `timeWindowOnly` (only the time matched; the process
+  `invoke` of the clicked button — also when the effect is on an ancestor of the clicked element that the collector
+  looked at, e.g. the Button around a clicked Text), `sameProcess` (same process), `timeWindowOnly` (only the time matched; the process
   of the input or of the effect is unknown).
 * **`actor`** is derived by `Wintrail.Schema.Actor.derive` (one pure function, used by the collector), in this order:
   1. input-family events, and `mark` (a bookmark the user placed) → `user`;

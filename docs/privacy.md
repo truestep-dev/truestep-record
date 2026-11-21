@@ -29,7 +29,8 @@ possible, and that you stay in control of it.
 
 ## Keyboard
 
-The keyboard hook sees every key code; the code goes no further than a classification inside the hook callback:
+The keyboard hook sees every key code. The callback only queues it (in memory); the collector's input thread classifies
+it and the code goes no further than that classification:
 
 * **Typing** (characters, Shift+letter, AltGr combinations, Space, Backspace, arrows, Home / End / PageUp / PageDown)
   becomes an anonymous `key` event per burst with a `count` — never which keys.
