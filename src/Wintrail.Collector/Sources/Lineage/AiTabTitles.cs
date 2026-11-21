@@ -26,8 +26,9 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         lock (_lock)
         {
             if (!_byBrowser.TryGetValue(exe, out var list)) _byBrowser[exe] = list = [];
-            list.RemoveAll(x => x.title == title);
-            list.Add((title.Trim(), siteName, _clock()));
+            var canonical = Canonical(title);
+            list.RemoveAll(x => x.title == canonical);
+            list.Add((canonical, siteName, _clock()));
             if (list.Count > MaxPerBrowser) list.RemoveAt(0);
         }
     }
@@ -42,7 +43,7 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     {
         if (browserExe == null || string.IsNullOrWhiteSpace(windowTitle)) return null;
         var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
-        var candidates = Stripped(windowTitle);
+        var candidates = Stripped(windowTitle).Select(Canonical).ToList();
         lock (_lock)
         {
             if (!_byBrowser.TryGetValue(exe, out var list)) return null;
@@ -53,6 +54,24 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         }
         return null;
     }
+
+    /// <summary>Maximum length compared (the label cap of the extension and the recorder).</summary>
+    public const int MaxCompared = 200;
+
+    /// <summary>The form both sides are compared in: whitespace collapsed, then the label redaction the extension and
+    /// the recorder apply (e-mail addresses → [email], runs of 7+ digits → [number]), cut to <see cref="MaxCompared"/>
+    /// characters (a "…" the cap added is dropped). So a title the extension already redacted matches the desktop
+    /// window's raw title.</summary>
+    public static string Canonical(string title)
+    {
+        var t = Whitespace().Replace(title, " ").Trim();
+        if (t.EndsWith('…')) t = t[..^1];
+        t = Pipeline.PrivacyFilter.Redact(t);
+        return t.Length <= MaxCompared ? t : t[..MaxCompared];
+    }
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
 
     /// <summary>A browser window title without the browser's suffix: " - Google Chrome", " - Microsoft Edge" (also with a
     /// zero-width space), a profile name before it (" - Personal - Microsoft Edge": both with and without the last

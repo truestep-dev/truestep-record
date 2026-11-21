@@ -562,6 +562,24 @@ public class LineageRecorderTests
         Assert.Equal(expected.Split('|'), AiTabTitles.Stripped(title));
 
     [Fact]
+    public void TitlesTheExtensionRedactedMatchTheRawWindowTitle()
+    {
+        var t = new AiTabTitles();
+        // the extension redacted the tab title (digit run, e-mail) before reporting it
+        t.Add("msedge.exe", "注文 [number] の確認 [email]  への返信", "ChatGPT");
+        Assert.Equal("ChatGPT", t.SiteOf("msedge.exe", "注文 0312345678 の確認 sato@example.com への返信 - Microsoft Edge"));
+        // a raw report matches too, and a different number is the same redacted title
+        var u = new AiTabTitles();
+        u.Add("chrome.exe", "請求 20261201004 sato@example.com", "Claude");
+        Assert.Equal("Claude", u.SiteOf("chrome.exe", "請求 [number] [email] - Google Chrome"));
+        Assert.Null(u.SiteOf("chrome.exe", "請求 12 - Google Chrome"));
+        // a title the cap cut ("…") still matches by its start
+        var longTitle = new string('a', 250);
+        u.Add("chrome.exe", longTitle[..200] + "…", "Claude");
+        Assert.Equal("Claude", u.SiteOf("chrome.exe", longTitle + " - Google Chrome"));
+    }
+
+    [Fact]
     public void AiTabTitlesExpireAndAreBounded()
     {
         var now = T0;
