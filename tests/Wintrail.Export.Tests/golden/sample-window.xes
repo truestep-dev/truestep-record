@@ -1,0 +1,622 @@
+<?xml version="1.0" encoding="utf-8"?>
+<log xes.version="1849-2016" xmlns="http://www.xes-standard.org/">
+  <extension name="Concept" prefix="concept" uri="http://www.xes-standard.org/concept.xesext" />
+  <extension name="Time" prefix="time" uri="http://www.xes-standard.org/time.xesext" />
+  <extension name="Organizational" prefix="org" uri="http://www.xes-standard.org/org.xesext" />
+  <extension name="Lifecycle" prefix="lifecycle" uri="http://www.xes-standard.org/lifecycle.xesext" />
+  <global scope="trace">
+    <string key="concept:name" value="__INVALID__" />
+  </global>
+  <global scope="event">
+    <string key="concept:name" value="__INVALID__" />
+    <string key="lifecycle:transition" value="complete" />
+    <date key="time:timestamp" value="1970-01-01T00:00:00+00:00" />
+  </global>
+  <classifier name="Activity" keys="concept:name" />
+  <classifier name="Verb" keys="verb" />
+  <string key="concept:name" value="rec-20261201-090000-7f3a" />
+  <string key="caseNotion" value="window" />
+  <trace>
+    <string key="concept:name" value="rec-20261201-090000-7f3a:w3@3" />
+    <string key="windowRef" value="w3" />
+    <string key="window" value="invoice-2026-12.xlsx - Excel" />
+    <string key="app" value="EXCEL.EXE" />
+    <event>
+      <string key="concept:name" value="foreground invoice-2026-12.xlsx - Excel" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:01.2+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="foreground" />
+      <int key="seq" value="3" />
+      <string key="subjectKind" value="Window" />
+      <string key="subjectRef" value="w3" />
+      <string key="app" value="EXCEL.EXE" />
+    </event>
+    <event>
+      <string key="concept:name" value="workbook_activate invoice-2026-12.xlsx" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:01.35+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="workbook_activate" />
+      <int key="seq" value="4" />
+      <string key="subjectKind" value="Workbook" />
+      <string key="app" value="EXCEL.EXE" />
+    </event>
+    <event>
+      <string key="concept:name" value="sheet_change $B$3" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:04.21+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="sheet_change" />
+      <int key="seq" value="5" />
+      <string key="subjectKind" value="Range" />
+      <string key="app" value="EXCEL.EXE" />
+    </event>
+    <event>
+      <string key="concept:name" value="sheet_change $C$3" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:06.02+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="sheet_change" />
+      <int key="seq" value="6" />
+      <string key="subjectKind" value="Range" />
+      <string key="app" value="EXCEL.EXE" />
+    </event>
+    <event>
+      <string key="concept:name" value="sheet_change $D$3" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:07.4+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="sheet_change" />
+      <int key="seq" value="7" />
+      <string key="subjectKind" value="Range" />
+      <string key="app" value="EXCEL.EXE" />
+    </event>
+    <event>
+      <string key="concept:name" value="shortcut" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:09.1+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="shortcut" />
+      <int key="seq" value="8" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e4" />
+      <string key="topLevelRef" value="w3" />
+      <string key="app" value="EXCEL.EXE" />
+      <string key="keys" value="Ctrl+C" />
+    </event>
+    <event>
+      <string key="concept:name" value="clipboard_update" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:09.13+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="clipboard_update" />
+      <int key="seq" value="9" />
+      <string key="subjectKind" value="Clipboard" />
+      <string key="app" value="EXCEL.EXE" />
+      <int key="causedBy" value="8" />
+      <string key="causeConfidence" value="sameProcess" />
+    </event>
+  </trace>
+  <trace>
+    <string key="concept:name" value="rec-20261201-090000-7f3a:w7@10" />
+    <string key="windowRef" value="w7" />
+    <string key="window" value="Order entry - SampleOrderApp" />
+    <string key="app" value="SampleOrderApp.exe" />
+    <event>
+      <string key="concept:name" value="foreground Order entry - SampleOrderApp" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:11.05+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="foreground" />
+      <int key="seq" value="10" />
+      <string key="subjectKind" value="Window" />
+      <string key="subjectRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="focus txtCustomer" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:11.3+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="focus" />
+      <int key="seq" value="11" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e12" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="paste txtCustomer" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:12.01+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="paste" />
+      <int key="seq" value="12" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e12" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+      <string key="keys" value="Ctrl+V" />
+    </event>
+    <event>
+      <string key="concept:name" value="value_change txtCustomer" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:12.09+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="value_change" />
+      <int key="seq" value="13" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e12" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+      <int key="causedBy" value="12" />
+      <string key="causeConfidence" value="sameElement" />
+    </event>
+    <event>
+      <string key="concept:name" value="value_change txtAmount" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:13.5+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="value_change" />
+      <int key="seq" value="14" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e13" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+      <int key="count" value="5" />
+    </event>
+    <event>
+      <string key="concept:name" value="click Save" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:15.48+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="click" />
+      <int key="seq" value="15" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e6" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="dialog_open Confirm" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:15.62+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="dialog_open" />
+      <int key="seq" value="16" />
+      <string key="subjectKind" value="Dialog" />
+      <string key="subjectRef" value="d1" />
+      <string key="app" value="SampleOrderApp.exe" />
+      <int key="causedBy" value="15" />
+      <string key="causeConfidence" value="sameProcess" />
+    </event>
+    <event>
+      <string key="concept:name" value="click Yes" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:16.9+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="click" />
+      <int key="seq" value="17" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e89" />
+      <string key="topLevelRef" value="d1" />
+      <string key="app" value="SampleOrderApp.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="dialog_close Confirm" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:16.95+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="dialog_close" />
+      <int key="seq" value="18" />
+      <string key="subjectKind" value="Dialog" />
+      <string key="subjectRef" value="d1" />
+      <string key="app" value="SampleOrderApp.exe" />
+      <int key="causedBy" value="17" />
+      <string key="causeConfidence" value="sameProcess" />
+    </event>
+    <event>
+      <string key="concept:name" value="file_changed orders.db" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:17.01+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="file_changed" />
+      <int key="seq" value="19" />
+      <string key="subjectKind" value="File" />
+      <string key="app" value="SampleOrderApp.exe" />
+      <int key="causedBy" value="17" />
+      <string key="causeConfidence" value="sameProcess" />
+    </event>
+    <event>
+      <string key="concept:name" value="name_change Status" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:17.05+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="name_change" />
+      <int key="seq" value="20" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e14" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+      <int key="causedBy" value="17" />
+      <string key="causeConfidence" value="sameProcess" />
+    </event>
+  </trace>
+  <trace>
+    <string key="concept:name" value="rec-20261201-090000-7f3a:w9@21" />
+    <string key="windowRef" value="w9" />
+    <string key="window" value="Customer portal - Microsoft Edge" />
+    <string key="app" value="msedge.exe" />
+    <event>
+      <string key="concept:name" value="foreground Customer portal - Microsoft Edge" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:19.2+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="foreground" />
+      <int key="seq" value="21" />
+      <string key="subjectKind" value="Window" />
+      <string key="subjectRef" value="w9" />
+      <string key="app" value="msedge.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="app_responsiveness Customer portal - Microsoft Edge" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:19.8+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="app_responsiveness" />
+      <int key="seq" value="22" />
+      <string key="subjectKind" value="Window" />
+      <string key="subjectRef" value="w9" />
+      <string key="app" value="msedge.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="focus Customer portal" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:20.5+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="focus" />
+      <int key="seq" value="23" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e20" />
+      <string key="topLevelRef" value="w9" />
+      <string key="app" value="msedge.exe" />
+      <boolean key="partial" value="true" />
+    </event>
+    <event>
+      <string key="concept:name" value="ime_change" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:22+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="ime_change" />
+      <int key="seq" value="24" />
+      <string key="subjectKind" value="Ime" />
+      <string key="subjectRef" value="w11" />
+      <string key="app" value="msedge.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="mark" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:24+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="mark" />
+      <int key="seq" value="25" />
+      <string key="subjectKind" value="Recording" />
+    </event>
+  </trace>
+  <trace>
+    <string key="concept:name" value="rec-20261201-090000-7f3a:w3@26" />
+    <string key="windowRef" value="w3" />
+    <string key="window" value="invoice-2026-12.xlsx - Excel" />
+    <string key="app" value="EXCEL.EXE" />
+    <event>
+      <string key="concept:name" value="foreground invoice-2026-12.xlsx - Excel" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:26+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="foreground" />
+      <int key="seq" value="26" />
+      <string key="subjectKind" value="Window" />
+      <string key="subjectRef" value="w3" />
+      <string key="app" value="EXCEL.EXE" />
+    </event>
+    <event>
+      <string key="concept:name" value="shortcut" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:26.4+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="shortcut" />
+      <int key="seq" value="27" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e4" />
+      <string key="topLevelRef" value="w3" />
+      <string key="app" value="EXCEL.EXE" />
+      <string key="keys" value="Ctrl+S" />
+    </event>
+    <event>
+      <string key="concept:name" value="workbook_before_save invoice-2026-12.xlsx" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:26.45+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="workbook_before_save" />
+      <int key="seq" value="28" />
+      <string key="subjectKind" value="Workbook" />
+      <string key="app" value="EXCEL.EXE" />
+      <int key="causedBy" value="27" />
+      <string key="causeConfidence" value="sameProcess" />
+    </event>
+    <event>
+      <string key="concept:name" value="workbook_after_save invoice-2026-12.xlsx" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:26.9+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="workbook_after_save" />
+      <int key="seq" value="29" />
+      <string key="subjectKind" value="Workbook" />
+      <string key="app" value="EXCEL.EXE" />
+      <int key="causedBy" value="27" />
+      <string key="causeConfidence" value="sameProcess" />
+    </event>
+    <event>
+      <string key="concept:name" value="file_changed invoice-2026-12.xlsx" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:00:26.95+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="file_changed" />
+      <int key="seq" value="30" />
+      <string key="subjectKind" value="File" />
+      <string key="app" value="EXCEL.EXE" />
+      <int key="causedBy" value="27" />
+      <string key="causeConfidence" value="sameProcess" />
+    </event>
+    <event>
+      <string key="concept:name" value="session_lock console" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:01:00+09:00" />
+      <string key="org:resource" value="system" />
+      <string key="verb" value="session_lock" />
+      <int key="seq" value="31" />
+      <string key="subjectKind" value="Session" />
+    </event>
+    <event>
+      <string key="concept:name" value="session_unlock console" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:16:00+09:00" />
+      <string key="org:resource" value="system" />
+      <string key="verb" value="session_unlock" />
+      <int key="seq" value="32" />
+      <string key="subjectKind" value="Session" />
+    </event>
+  </trace>
+  <trace>
+    <string key="concept:name" value="rec-20261201-090000-7f3a:w7@35" />
+    <string key="windowRef" value="w7" />
+    <string key="window" value="Order entry - SampleOrderApp" />
+    <string key="app" value="SampleOrderApp.exe" />
+    <event>
+      <string key="concept:name" value="foreground Order entry - SampleOrderApp" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:01+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="foreground" />
+      <int key="seq" value="35" />
+      <string key="subjectKind" value="Window" />
+      <string key="subjectRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="focus txtAmount" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:02.1+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="focus" />
+      <int key="seq" value="36" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e13" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="key txtAmount" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:03+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="key" />
+      <int key="seq" value="37" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e13" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="value_change txtAmount" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:03.08+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="value_change" />
+      <int key="seq" value="38" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e13" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+      <int key="causedBy" value="37" />
+      <string key="causeConfidence" value="sameElement" />
+    </event>
+    <event>
+      <string key="concept:name" value="value_change Approval PIN" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:08+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="value_change" />
+      <int key="seq" value="39" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e15" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="value_change Customer's note" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:11+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="value_change" />
+      <int key="seq" value="40" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e16" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+      <int key="count" value="3" />
+    </event>
+    <event>
+      <string key="concept:name" value="click Submit" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:15+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="click" />
+      <int key="seq" value="41" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e17" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="invoke Submit" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:15.02+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="invoke" />
+      <int key="seq" value="42" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e17" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+      <int key="causedBy" value="41" />
+      <string key="causeConfidence" value="sameElement" />
+    </event>
+    <event>
+      <string key="concept:name" value="itemstatus_change txtAmount" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:15.1+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="itemstatus_change" />
+      <int key="seq" value="43" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e13" />
+      <string key="topLevelRef" value="w7" />
+      <string key="app" value="SampleOrderApp.exe" />
+      <int key="causedBy" value="41" />
+      <string key="causeConfidence" value="sameProcess" />
+    </event>
+  </trace>
+  <trace>
+    <string key="concept:name" value="rec-20261201-090000-7f3a:w20@44" />
+    <string key="windowRef" value="w20" />
+    <string key="window" value="Stock lookup" />
+    <string key="app" value="StockLookup.exe" />
+    <event>
+      <string key="concept:name" value="foreground Stock lookup" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:30+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="foreground" />
+      <int key="seq" value="44" />
+      <string key="subjectKind" value="Window" />
+      <string key="subjectRef" value="w20" />
+      <string key="app" value="StockLookup.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="value_change txtItemCode" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:33+09:00" />
+      <string key="org:resource" value="app" />
+      <string key="verb" value="value_change" />
+      <int key="seq" value="45" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e30" />
+      <string key="topLevelRef" value="w20" />
+      <string key="app" value="StockLookup.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="click Delete" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:36+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="click" />
+      <int key="seq" value="46" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e31" />
+      <string key="topLevelRef" value="w20" />
+      <string key="app" value="StockLookup.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="invoke Delete" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:36.03+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="invoke" />
+      <int key="seq" value="47" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e31" />
+      <string key="topLevelRef" value="w20" />
+      <string key="app" value="StockLookup.exe" />
+      <int key="causedBy" value="46" />
+      <string key="causeConfidence" value="sameElement" />
+    </event>
+    <event>
+      <string key="concept:name" value="dialog_open Delete item" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:36.2+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="dialog_open" />
+      <int key="seq" value="48" />
+      <string key="subjectKind" value="Dialog" />
+      <string key="subjectRef" value="d2" />
+      <string key="app" value="StockLookup.exe" />
+      <int key="causedBy" value="46" />
+      <string key="causeConfidence" value="sameProcess" />
+    </event>
+    <event>
+      <string key="concept:name" value="click OK" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:38+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="click" />
+      <int key="seq" value="49" />
+      <string key="subjectKind" value="Element" />
+      <string key="subjectRef" value="e32" />
+      <string key="topLevelRef" value="d2" />
+      <string key="app" value="StockLookup.exe" />
+    </event>
+    <event>
+      <string key="concept:name" value="dialog_close Delete item" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:20:38.05+09:00" />
+      <string key="org:resource" value="user" />
+      <string key="verb" value="dialog_close" />
+      <int key="seq" value="50" />
+      <string key="subjectKind" value="Dialog" />
+      <string key="subjectRef" value="d2" />
+      <string key="app" value="StockLookup.exe" />
+      <int key="causedBy" value="49" />
+      <string key="causeConfidence" value="sameProcess" />
+    </event>
+    <event>
+      <string key="concept:name" value="power_suspend console" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T09:30:00+09:00" />
+      <string key="org:resource" value="system" />
+      <string key="verb" value="power_suspend" />
+      <int key="seq" value="51" />
+      <string key="subjectKind" value="Session" />
+    </event>
+    <event>
+      <string key="concept:name" value="power_resume console" />
+      <string key="lifecycle:transition" value="complete" />
+      <date key="time:timestamp" value="2026-12-01T10:05:00+09:00" />
+      <string key="org:resource" value="system" />
+      <string key="verb" value="power_resume" />
+      <int key="seq" value="52" />
+      <string key="subjectKind" value="Session" />
+    </event>
+  </trace>
+</log>

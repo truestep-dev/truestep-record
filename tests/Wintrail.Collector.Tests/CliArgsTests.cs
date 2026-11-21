@@ -30,4 +30,39 @@ public class CliArgsTests
         Assert.Equal(["rec-1"], Args.Parse(["purge", "rec-1", "--yes"]).Positional);
         Assert.Throws<ArgumentException>(() => Args.Parse(["view", "--since"]));
     }
+
+    [Fact]
+    public void ExportWritesJsonlByDefaultAndOcelOrXesOnRequest()
+    {
+        var home = Directory.CreateTempSubdirectory("wintrail-export-");
+        try
+        {
+            const string id = "rec-20261201-090000-7f3a";
+            var dir = Directory.CreateDirectory(Path.Combine(home.FullName, "recordings", id)).FullName;
+            File.Copy(Path.Combine(Repo.Root, "samples", "events-sample.jsonl"), Path.Combine(dir, "events.jsonl"));
+            File.Copy(Path.Combine(Repo.Root, "samples", "elements-sample.json"), Path.Combine(dir, "elements.json"));
+            string Out(string name) => Path.Combine(home.FullName, name);
+
+            Assert.Equal(0, Program.Main(["--home", home.FullName, "export", "--out", Out("a.jsonl")]));
+            Assert.Equal(File.ReadAllText(Path.Combine(dir, "events.jsonl")), File.ReadAllText(Out("a.jsonl")));
+
+            Assert.Equal(0, Program.Main(["--home", home.FullName, "export", id, "--format", "ocel", "--out", Out("a.json")]));
+            var ocel = File.ReadAllText(Out("a.json"));
+            Assert.Contains("\"objectTypes\"", ocel, StringComparison.Ordinal);
+            Assert.Contains("\"objectId\": \"rec-20261201-090000-7f3a:e31\"", ocel, StringComparison.Ordinal);
+            Assert.DoesNotContain("recording_state", ocel, StringComparison.Ordinal);
+
+            Assert.Equal(0, Program.Main(["--home", home.FullName, "export", "--format", "xes", "--case", "day", "--include-recorder", "--out", Out("a.xes")]));
+            var xes = System.Xml.Linq.XDocument.Load(Out("a.xes"));
+            Assert.Equal("log", xes.Root!.Name.LocalName);
+            Assert.Contains("recording_state", File.ReadAllText(Out("a.xes")), StringComparison.Ordinal);
+
+            Assert.Equal(2, Program.Main(["--home", home.FullName, "export", "--format", "csv", "--out", Out("a.csv")]));
+            Assert.False(File.Exists(Out("a.csv")));
+        }
+        finally
+        {
+            home.Delete(recursive: true);
+        }
+    }
 }

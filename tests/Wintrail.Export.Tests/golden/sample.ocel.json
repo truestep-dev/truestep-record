@@ -1,0 +1,4189 @@
+{
+  "objectTypes": [
+    {
+      "name": "application",
+      "attributes": [
+        {
+          "name": "exe",
+          "type": "string"
+        },
+        {
+          "name": "tech",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "window",
+      "attributes": [
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "className",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "dialog",
+      "attributes": [
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "className",
+          "type": "string"
+        },
+        {
+          "name": "buttons",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "type": "string"
+        },
+        {
+          "name": "modal",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "name": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "type": "string"
+        },
+        {
+          "name": "automationId",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "controlType",
+          "type": "string"
+        },
+        {
+          "name": "className",
+          "type": "string"
+        },
+        {
+          "name": "frameworkId",
+          "type": "string"
+        },
+        {
+          "name": "path",
+          "type": "string"
+        },
+        {
+          "name": "topLevelExe",
+          "type": "string"
+        },
+        {
+          "name": "topLevelClassName",
+          "type": "string"
+        },
+        {
+          "name": "topLevelTitle",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "file",
+      "attributes": [
+        {
+          "name": "path",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "workbook",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "path",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "sheet",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "workbook",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "clipboard_item",
+      "attributes": [
+        {
+          "name": "textHash",
+          "type": "string"
+        },
+        {
+          "name": "textLen",
+          "type": "integer"
+        },
+        {
+          "name": "formats",
+          "type": "string"
+        },
+        {
+          "name": "ownerExe",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "eventTypes": [
+    {
+      "name": "foreground",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "workbook_activate",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "sheet_change",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "afterKind",
+          "type": "string"
+        },
+        {
+          "name": "afterValueType",
+          "type": "string"
+        },
+        {
+          "name": "afterLen",
+          "type": "integer"
+        },
+        {
+          "name": "afterHash",
+          "type": "string"
+        },
+        {
+          "name": "address",
+          "type": "string"
+        },
+        {
+          "name": "cells",
+          "type": "integer"
+        },
+        {
+          "name": "areas",
+          "type": "integer"
+        },
+        {
+          "name": "hasFormula",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "name": "shortcut",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "keys",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "clipboard_update",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "focus",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "partial",
+          "type": "boolean"
+        },
+        {
+          "name": "partialReason",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "paste",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "keys",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "value_change",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        },
+        {
+          "name": "beforeKind",
+          "type": "string"
+        },
+        {
+          "name": "afterKind",
+          "type": "string"
+        },
+        {
+          "name": "afterValueType",
+          "type": "string"
+        },
+        {
+          "name": "afterLen",
+          "type": "integer"
+        },
+        {
+          "name": "afterHash",
+          "type": "string"
+        },
+        {
+          "name": "property",
+          "type": "string"
+        },
+        {
+          "name": "count",
+          "type": "integer"
+        },
+        {
+          "name": "beforeValueType",
+          "type": "string"
+        },
+        {
+          "name": "beforeLen",
+          "type": "integer"
+        },
+        {
+          "name": "beforeHash",
+          "type": "string"
+        },
+        {
+          "name": "beforeText",
+          "type": "string"
+        },
+        {
+          "name": "afterText",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "click",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "dialog_open",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "dialog_close",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "file_changed",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "name": "name_change",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        },
+        {
+          "name": "beforeKind",
+          "type": "string"
+        },
+        {
+          "name": "beforeText",
+          "type": "string"
+        },
+        {
+          "name": "afterKind",
+          "type": "string"
+        },
+        {
+          "name": "afterText",
+          "type": "string"
+        },
+        {
+          "name": "property",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "app_responsiveness",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "type": "string"
+        },
+        {
+          "name": "pingMs",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "name": "ime_change",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "keyboardLayout",
+          "type": "string"
+        },
+        {
+          "name": "imeOpen",
+          "type": "boolean"
+        },
+        {
+          "name": "conversionMode",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "mark",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "label",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "workbook_before_save",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        },
+        {
+          "name": "saveAsUI",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "name": "workbook_after_save",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        },
+        {
+          "name": "success",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "name": "session_lock",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "sessionId",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "name": "session_unlock",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "sessionId",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "name": "key",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "invoke",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "itemstatus_change",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        },
+        {
+          "name": "beforeKind",
+          "type": "string"
+        },
+        {
+          "name": "afterKind",
+          "type": "string"
+        },
+        {
+          "name": "afterText",
+          "type": "string"
+        },
+        {
+          "name": "property",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "power_suspend",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "sessionId",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "name": "power_resume",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "sessionId",
+          "type": "integer"
+        }
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "id": "application:EXCEL.EXE",
+      "type": "application",
+      "attributes": [
+        {
+          "name": "exe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "EXCEL.EXE"
+        },
+        {
+          "name": "tech",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Office"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:w3",
+      "type": "window",
+      "attributes": [
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "XLMAIN"
+        },
+        {
+          "name": "title",
+          "time": "2026-12-01T09:00:01.2+09:00",
+          "value": "invoice-2026-12.xlsx - Excel"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "workbook:invoice-2026-12.xlsx",
+      "type": "workbook",
+      "attributes": [
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "invoice-2026-12.xlsx"
+        },
+        {
+          "name": "path",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "~\\Documents\\invoices\\invoice-2026-12.xlsx"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "file:~\\Documents\\invoices\\invoice-2026-12.xlsx",
+          "qualifier": "file"
+        }
+      ]
+    },
+    {
+      "id": "sheet:invoice-2026-12.xlsx!Invoice",
+      "type": "sheet",
+      "attributes": [
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Invoice"
+        },
+        {
+          "name": "workbook",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "invoice-2026-12.xlsx"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "workbook:invoice-2026-12.xlsx",
+          "qualifier": "workbook"
+        }
+      ]
+    },
+    {
+      "id": "clipboard:hmac:5f1c09a2b7e4d3c1",
+      "type": "clipboard_item",
+      "attributes": [
+        {
+          "name": "textHash",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "hmac:5f1c09a2b7e4d3c1"
+        },
+        {
+          "name": "textLen",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": 12
+        },
+        {
+          "name": "formats",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "CF_UNICODETEXT,CF_TEXT,XML Spreadsheet"
+        },
+        {
+          "name": "ownerExe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "EXCEL.EXE"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "owner"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:e4",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-090000-7f3a:e4"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "DataItem"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "EXCEL7"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w3",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-090000-7f3a#8",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "shortcut"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "application:SampleOrderApp.exe",
+      "type": "application",
+      "attributes": [
+        {
+          "name": "exe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "SampleOrderApp.exe"
+        },
+        {
+          "name": "tech",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Wpf"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:w7",
+      "type": "window",
+      "attributes": [
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "HwndWrapper[SampleOrderApp]"
+        },
+        {
+          "name": "title",
+          "time": "2026-12-01T09:00:11.05+09:00",
+          "value": "Order entry - SampleOrderApp"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:e12",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-090000-7f3a:e12"
+        },
+        {
+          "name": "automationId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "txtCustomer"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Edit"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "TextBox"
+        },
+        {
+          "name": "frameworkId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WPF"
+        },
+        {
+          "name": "path",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "/Edit[@AutomationId='txtCustomer']"
+        },
+        {
+          "name": "topLevelExe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "SampleOrderApp.exe"
+        },
+        {
+          "name": "topLevelClassName",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "HwndWrapper[SampleOrderApp]"
+        },
+        {
+          "name": "topLevelTitle",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Order entry - SampleOrderApp"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-090000-7f3a#12",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "paste"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:e13",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-090000-7f3a:e13"
+        },
+        {
+          "name": "automationId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "txtAmount"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Edit"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "TextBox"
+        },
+        {
+          "name": "frameworkId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WPF"
+        },
+        {
+          "name": "path",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "/Pane[@AutomationId='orderForm']/Edit[@AutomationId='txtAmount']"
+        },
+        {
+          "name": "topLevelExe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "SampleOrderApp.exe"
+        },
+        {
+          "name": "topLevelClassName",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "HwndWrapper[SampleOrderApp]"
+        },
+        {
+          "name": "topLevelTitle",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Order entry - SampleOrderApp"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:e6",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-090000-7f3a:e6"
+        },
+        {
+          "name": "automationId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "btnSave"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Save"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Button"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Button"
+        },
+        {
+          "name": "frameworkId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WPF"
+        },
+        {
+          "name": "path",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "/Button[@AutomationId='btnSave']"
+        },
+        {
+          "name": "topLevelExe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "SampleOrderApp.exe"
+        },
+        {
+          "name": "topLevelClassName",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "HwndWrapper[SampleOrderApp]"
+        },
+        {
+          "name": "topLevelTitle",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Order entry - SampleOrderApp"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-090000-7f3a#15",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "click"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:d1",
+      "type": "dialog",
+      "attributes": [
+        {
+          "name": "title",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Confirm"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "#32770"
+        },
+        {
+          "name": "buttons",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Yes\nNo"
+        },
+        {
+          "name": "text",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Save this order?"
+        },
+        {
+          "name": "modal",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": true
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:e89",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-090000-7f3a:e89"
+        },
+        {
+          "name": "automationId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "6"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Yes"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Button"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Button"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:d1",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-090000-7f3a#17",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "click"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "file:~\\AppData\\Local\\SampleOrderApp\\orders.db",
+      "type": "file",
+      "attributes": [
+        {
+          "name": "path",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "~\\AppData\\Local\\SampleOrderApp\\orders.db"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "orders.db"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:e14",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-090000-7f3a:e14"
+        },
+        {
+          "name": "automationId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "lblStatus"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Status"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Text"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "TextBlock"
+        },
+        {
+          "name": "frameworkId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WPF"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "application:msedge.exe",
+      "type": "application",
+      "attributes": [
+        {
+          "name": "exe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "msedge.exe"
+        },
+        {
+          "name": "tech",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Chromium"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:w9",
+      "type": "window",
+      "attributes": [
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Chrome_WidgetWin_1"
+        },
+        {
+          "name": "title",
+          "time": "2026-12-01T09:00:19.2+09:00",
+          "value": "Customer portal - Microsoft Edge"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:e20",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-090000-7f3a:e20"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Customer portal"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Document"
+        },
+        {
+          "name": "frameworkId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Chrome"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w9",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-090000-7f3a#27",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "shortcut"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "file:~\\Documents\\invoices\\invoice-2026-12.xlsx",
+      "type": "file",
+      "attributes": [
+        {
+          "name": "path",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "~\\Documents\\invoices\\invoice-2026-12.xlsx"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "invoice-2026-12.xlsx"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "interaction:rec-20261201-090000-7f3a#37",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "key"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:e15",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-090000-7f3a:e15"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Approval PIN"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Edit"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "PasswordBox"
+        },
+        {
+          "name": "frameworkId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WPF"
+        },
+        {
+          "name": "path",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "/Pane[@AutomationId='orderForm']/Edit[@Name='Approval PIN']"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:e16",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-090000-7f3a:e16"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Customer's note"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Edit"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "TextBox"
+        },
+        {
+          "name": "frameworkId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WPF"
+        },
+        {
+          "name": "path",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "/Pane[@AutomationId='orderForm']/Group[@Name='Notes']/Edit[@Name='Customer''s note']"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:e17",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-090000-7f3a:e17"
+        },
+        {
+          "name": "automationId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "btnSubmit"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Submit"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Button"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Button"
+        },
+        {
+          "name": "path",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "/Pane[@AutomationId='orderForm']/Button[@AutomationId='btnSubmit']"
+        },
+        {
+          "name": "frameworkId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WPF"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-090000-7f3a#41",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "click"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "application:StockLookup.exe",
+      "type": "application",
+      "attributes": [
+        {
+          "name": "exe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "StockLookup.exe"
+        },
+        {
+          "name": "tech",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WinForms"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:w20",
+      "type": "window",
+      "attributes": [
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WindowsForms10.Window.8.app.0.1a2b3c_r6_ad1"
+        },
+        {
+          "name": "title",
+          "time": "2026-12-01T09:20:30+09:00",
+          "value": "Stock lookup"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:StockLookup.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:e30",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-090000-7f3a:e30"
+        },
+        {
+          "name": "automationId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "txtItemCode"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Edit"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WindowsForms10.EDIT.app.0.1a2b3c_r6_ad1"
+        },
+        {
+          "name": "frameworkId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WinForm"
+        },
+        {
+          "name": "path",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "/Edit[@AutomationId='txtItemCode']"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w20",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:e31",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-090000-7f3a:e31"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Delete"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Button"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WindowsForms10.BUTTON.app.0.1a2b3c_r6_ad1"
+        },
+        {
+          "name": "frameworkId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WinForm"
+        },
+        {
+          "name": "path",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "/Pane[2]/Button[@Name='Delete']"
+        },
+        {
+          "name": "topLevelExe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "StockLookup.exe"
+        },
+        {
+          "name": "topLevelClassName",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WindowsForms10.Window.8.app.0.1a2b3c_r6_ad1"
+        },
+        {
+          "name": "topLevelTitle",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Stock lookup"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w20",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-090000-7f3a#46",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "click"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:d2",
+      "type": "dialog",
+      "attributes": [
+        {
+          "name": "title",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Delete item"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "#32770"
+        },
+        {
+          "name": "buttons",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "OK\nCancel"
+        },
+        {
+          "name": "text",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Delete item A-1042?"
+        },
+        {
+          "name": "modal",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": true
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:StockLookup.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a:e32",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-090000-7f3a:e32"
+        },
+        {
+          "name": "automationId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "1"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "OK"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Button"
+        },
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Button"
+        },
+        {
+          "name": "path",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "/Button[@AutomationId='1']"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:d2",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-090000-7f3a#49",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "click"
+        }
+      ],
+      "relationships": []
+    }
+  ],
+  "events": [
+    {
+      "id": "rec-20261201-090000-7f3a#3",
+      "type": "foreground",
+      "time": "2026-12-01T09:00:01.2+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 3
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent,Win32"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Window"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w3",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#4",
+      "type": "workbook_activate",
+      "time": "2026-12-01T09:00:01.35+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 4
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Com"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Workbook"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "workbook:invoice-2026-12.xlsx",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#5",
+      "type": "sheet_change",
+      "time": "2026-12-01T09:00:04.21+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 5
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Com"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Range"
+        },
+        {
+          "name": "afterKind",
+          "value": "Masked"
+        },
+        {
+          "name": "afterValueType",
+          "value": "string"
+        },
+        {
+          "name": "afterLen",
+          "value": 12
+        },
+        {
+          "name": "afterHash",
+          "value": "hmac:5f1c09a2b7e4d3c1"
+        },
+        {
+          "name": "address",
+          "value": "$B$3"
+        },
+        {
+          "name": "cells",
+          "value": 1
+        },
+        {
+          "name": "areas",
+          "value": 1
+        },
+        {
+          "name": "hasFormula",
+          "value": false
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "workbook:invoice-2026-12.xlsx",
+          "qualifier": "workbook"
+        },
+        {
+          "objectId": "sheet:invoice-2026-12.xlsx!Invoice",
+          "qualifier": "sheet"
+        },
+        {
+          "objectId": "clipboard:hmac:5f1c09a2b7e4d3c1",
+          "qualifier": "value after"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#6",
+      "type": "sheet_change",
+      "time": "2026-12-01T09:00:06.02+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 6
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Com"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Range"
+        },
+        {
+          "name": "afterKind",
+          "value": "Masked"
+        },
+        {
+          "name": "afterValueType",
+          "value": "number"
+        },
+        {
+          "name": "afterLen",
+          "value": 5
+        },
+        {
+          "name": "afterHash",
+          "value": "hmac:0b9e44d17a3c2f80"
+        },
+        {
+          "name": "address",
+          "value": "$C$3"
+        },
+        {
+          "name": "cells",
+          "value": 1
+        },
+        {
+          "name": "areas",
+          "value": 1
+        },
+        {
+          "name": "hasFormula",
+          "value": false
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "workbook:invoice-2026-12.xlsx",
+          "qualifier": "workbook"
+        },
+        {
+          "objectId": "sheet:invoice-2026-12.xlsx!Invoice",
+          "qualifier": "sheet"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#7",
+      "type": "sheet_change",
+      "time": "2026-12-01T09:00:07.4+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 7
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Com"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Range"
+        },
+        {
+          "name": "afterKind",
+          "value": "Masked"
+        },
+        {
+          "name": "afterValueType",
+          "value": "number"
+        },
+        {
+          "name": "afterLen",
+          "value": 6
+        },
+        {
+          "name": "address",
+          "value": "$D$3"
+        },
+        {
+          "name": "cells",
+          "value": 1
+        },
+        {
+          "name": "areas",
+          "value": 1
+        },
+        {
+          "name": "hasFormula",
+          "value": true
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "workbook:invoice-2026-12.xlsx",
+          "qualifier": "workbook"
+        },
+        {
+          "objectId": "sheet:invoice-2026-12.xlsx!Invoice",
+          "qualifier": "sheet"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#8",
+      "type": "shortcut",
+      "time": "2026-12-01T09:00:09.1+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 8
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "keys",
+          "value": "Ctrl+C"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e4",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w3",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#8",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#9",
+      "type": "clipboard_update",
+      "time": "2026-12-01T09:00:09.13+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 9
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Clipboard"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Clipboard"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#8"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "clipboard:hmac:5f1c09a2b7e4d3c1",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#8",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#10",
+      "type": "foreground",
+      "time": "2026-12-01T09:00:11.05+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 10
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent,Win32"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Window"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#11",
+      "type": "focus",
+      "time": "2026-12-01T09:00:11.3+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 11
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e12",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#12",
+      "type": "paste",
+      "time": "2026-12-01T09:00:12.01+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 12
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "keys",
+          "value": "Ctrl+V"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e12",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#12",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#13",
+      "type": "value_change",
+      "time": "2026-12-01T09:00:12.09+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 13
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#12"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameElement"
+        },
+        {
+          "name": "beforeKind",
+          "value": "Empty"
+        },
+        {
+          "name": "afterKind",
+          "value": "Masked"
+        },
+        {
+          "name": "afterValueType",
+          "value": "string"
+        },
+        {
+          "name": "afterLen",
+          "value": 12
+        },
+        {
+          "name": "afterHash",
+          "value": "hmac:5f1c09a2b7e4d3c1"
+        },
+        {
+          "name": "property",
+          "value": "Value"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e12",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "clipboard:hmac:5f1c09a2b7e4d3c1",
+          "qualifier": "value after"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#12",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#14",
+      "type": "value_change",
+      "time": "2026-12-01T09:00:13.5+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 14
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "count",
+          "value": 5
+        },
+        {
+          "name": "beforeKind",
+          "value": "NotRead"
+        },
+        {
+          "name": "afterKind",
+          "value": "NotRead"
+        },
+        {
+          "name": "property",
+          "value": "Value"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e13",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#15",
+      "type": "click",
+      "time": "2026-12-01T09:00:15.48+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 15
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input,Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e6",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#15",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#16",
+      "type": "dialog_open",
+      "time": "2026-12-01T09:00:15.62+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 16
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent,Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Dialog"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#15"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:d1",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#15",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#17",
+      "type": "click",
+      "time": "2026-12-01T09:00:16.9+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 17
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input,Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e89",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:d1",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#17",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#18",
+      "type": "dialog_close",
+      "time": "2026-12-01T09:00:16.95+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 18
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Dialog"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#17"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:d1",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#17",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#19",
+      "type": "file_changed",
+      "time": "2026-12-01T09:00:17.01+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 19
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "FileSystem"
+        },
+        {
+          "name": "subjectKind",
+          "value": "File"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#17"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        },
+        {
+          "name": "size",
+          "value": 1269760
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "file:~\\AppData\\Local\\SampleOrderApp\\orders.db",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#17",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#20",
+      "type": "name_change",
+      "time": "2026-12-01T09:00:17.05+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 20
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#17"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        },
+        {
+          "name": "beforeKind",
+          "value": "Text"
+        },
+        {
+          "name": "beforeText",
+          "value": "Status: not saved"
+        },
+        {
+          "name": "afterKind",
+          "value": "Text"
+        },
+        {
+          "name": "afterText",
+          "value": "Status: saved"
+        },
+        {
+          "name": "property",
+          "value": "Name"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e14",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#17",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#21",
+      "type": "foreground",
+      "time": "2026-12-01T09:00:19.2+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 21
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Window"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w9",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#22",
+      "type": "app_responsiveness",
+      "time": "2026-12-01T09:00:19.8+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 22
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Window"
+        },
+        {
+          "name": "state",
+          "value": "Slow"
+        },
+        {
+          "name": "pingMs",
+          "value": 860
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w9",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#23",
+      "type": "focus",
+      "time": "2026-12-01T09:00:20.5+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 23
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "partial",
+          "value": true
+        },
+        {
+          "name": "partialReason",
+          "value": "uia_timeout"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e20",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w9",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#24",
+      "type": "ime_change",
+      "time": "2026-12-01T09:00:22+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 24
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent,Ime"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Ime"
+        },
+        {
+          "name": "keyboardLayout",
+          "value": "0x0411"
+        },
+        {
+          "name": "imeOpen",
+          "value": true
+        },
+        {
+          "name": "conversionMode",
+          "value": "0x9"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#25",
+      "type": "mark",
+      "time": "2026-12-01T09:00:24+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 25
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Recorder"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Recording"
+        },
+        {
+          "name": "label",
+          "value": "invoice 1 done"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#26",
+      "type": "foreground",
+      "time": "2026-12-01T09:00:26+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 26
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent,Win32"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Window"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w3",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#27",
+      "type": "shortcut",
+      "time": "2026-12-01T09:00:26.4+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 27
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "keys",
+          "value": "Ctrl+S"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e4",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w3",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#27",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#28",
+      "type": "workbook_before_save",
+      "time": "2026-12-01T09:00:26.45+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 28
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Com"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Workbook"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#27"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        },
+        {
+          "name": "saveAsUI",
+          "value": false
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "workbook:invoice-2026-12.xlsx",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#27",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#29",
+      "type": "workbook_after_save",
+      "time": "2026-12-01T09:00:26.9+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 29
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Com"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Workbook"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#27"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        },
+        {
+          "name": "success",
+          "value": true
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "workbook:invoice-2026-12.xlsx",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#27",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#30",
+      "type": "file_changed",
+      "time": "2026-12-01T09:00:26.95+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 30
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "FileSystem"
+        },
+        {
+          "name": "subjectKind",
+          "value": "File"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#27"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        },
+        {
+          "name": "size",
+          "value": 18432
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "file:~\\Documents\\invoices\\invoice-2026-12.xlsx",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#27",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#31",
+      "type": "session_lock",
+      "time": "2026-12-01T09:01:00+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 31
+        },
+        {
+          "name": "actor",
+          "value": "system"
+        },
+        {
+          "name": "source",
+          "value": "Session"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Session"
+        },
+        {
+          "name": "sessionId",
+          "value": 1
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#32",
+      "type": "session_unlock",
+      "time": "2026-12-01T09:16:00+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 32
+        },
+        {
+          "name": "actor",
+          "value": "system"
+        },
+        {
+          "name": "source",
+          "value": "Session"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Session"
+        },
+        {
+          "name": "sessionId",
+          "value": 1
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#35",
+      "type": "foreground",
+      "time": "2026-12-01T09:20:01+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 35
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent,Win32"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Window"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#36",
+      "type": "focus",
+      "time": "2026-12-01T09:20:02.1+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 36
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e13",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#37",
+      "type": "key",
+      "time": "2026-12-01T09:20:03+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 37
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e13",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#37",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#38",
+      "type": "value_change",
+      "time": "2026-12-01T09:20:03.08+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 38
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#37"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameElement"
+        },
+        {
+          "name": "beforeKind",
+          "value": "Masked"
+        },
+        {
+          "name": "beforeValueType",
+          "value": "string"
+        },
+        {
+          "name": "beforeLen",
+          "value": 4
+        },
+        {
+          "name": "beforeHash",
+          "value": "hmac:9c41e07b25d3a6f8"
+        },
+        {
+          "name": "afterKind",
+          "value": "Masked"
+        },
+        {
+          "name": "afterValueType",
+          "value": "string"
+        },
+        {
+          "name": "afterLen",
+          "value": 4
+        },
+        {
+          "name": "afterHash",
+          "value": "hmac:3e8a51c0f2b79d64"
+        },
+        {
+          "name": "property",
+          "value": "Value"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e13",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#37",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#39",
+      "type": "value_change",
+      "time": "2026-12-01T09:20:08+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 39
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "afterKind",
+          "value": "Masked"
+        },
+        {
+          "name": "afterValueType",
+          "value": "string"
+        },
+        {
+          "name": "afterLen",
+          "value": 4
+        },
+        {
+          "name": "property",
+          "value": "Value"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e15",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#40",
+      "type": "value_change",
+      "time": "2026-12-01T09:20:11+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 40
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "count",
+          "value": 3
+        },
+        {
+          "name": "beforeKind",
+          "value": "NotRead"
+        },
+        {
+          "name": "afterKind",
+          "value": "NotRead"
+        },
+        {
+          "name": "property",
+          "value": "Value"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e16",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#41",
+      "type": "click",
+      "time": "2026-12-01T09:20:15+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 41
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input,Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e17",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#41",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#42",
+      "type": "invoke",
+      "time": "2026-12-01T09:20:15.02+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 42
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#41"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameElement"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e17",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#41",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#43",
+      "type": "itemstatus_change",
+      "time": "2026-12-01T09:20:15.1+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 43
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#41"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        },
+        {
+          "name": "beforeKind",
+          "value": "Empty"
+        },
+        {
+          "name": "afterKind",
+          "value": "Text"
+        },
+        {
+          "name": "afterText",
+          "value": "Amount must be greater than 0"
+        },
+        {
+          "name": "property",
+          "value": "ItemStatus"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e13",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w7",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:SampleOrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#41",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#44",
+      "type": "foreground",
+      "time": "2026-12-01T09:20:30+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 44
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent,Win32"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Window"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:w20",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:StockLookup.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#45",
+      "type": "value_change",
+      "time": "2026-12-01T09:20:33+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 45
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "beforeKind",
+          "value": "Text"
+        },
+        {
+          "name": "beforeText",
+          "value": "A-1041"
+        },
+        {
+          "name": "afterKind",
+          "value": "Text"
+        },
+        {
+          "name": "afterText",
+          "value": "A-1042"
+        },
+        {
+          "name": "property",
+          "value": "Value"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e30",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w20",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:StockLookup.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#46",
+      "type": "click",
+      "time": "2026-12-01T09:20:36+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 46
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input,Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e31",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w20",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:StockLookup.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#46",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#47",
+      "type": "invoke",
+      "time": "2026-12-01T09:20:36.03+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 47
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#46"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameElement"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e31",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:w20",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:StockLookup.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#46",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#48",
+      "type": "dialog_open",
+      "time": "2026-12-01T09:20:36.2+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 48
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent,Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Dialog"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#46"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:d2",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:StockLookup.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#46",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#49",
+      "type": "click",
+      "time": "2026-12-01T09:20:38+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 49
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input,Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:e32",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "rec-20261201-090000-7f3a:d2",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:StockLookup.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#49",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#50",
+      "type": "dialog_close",
+      "time": "2026-12-01T09:20:38.05+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 50
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Dialog"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-090000-7f3a#49"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-090000-7f3a:d2",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "application:StockLookup.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-090000-7f3a#49",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#51",
+      "type": "power_suspend",
+      "time": "2026-12-01T09:30:00+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 51
+        },
+        {
+          "name": "actor",
+          "value": "system"
+        },
+        {
+          "name": "source",
+          "value": "Session"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Session"
+        },
+        {
+          "name": "sessionId",
+          "value": 1
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-090000-7f3a#52",
+      "type": "power_resume",
+      "time": "2026-12-01T10:05:00+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 52
+        },
+        {
+          "name": "actor",
+          "value": "system"
+        },
+        {
+          "name": "source",
+          "value": "Session"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Session"
+        },
+        {
+          "name": "sessionId",
+          "value": 1
+        }
+      ],
+      "relationships": []
+    }
+  ]
+}

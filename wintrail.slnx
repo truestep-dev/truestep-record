@@ -3,6 +3,7 @@
     <Project Path="src/Wintrail.Cli/Wintrail.Cli.csproj" />
     <Project Path="src/Wintrail.Collector/Wintrail.Collector.csproj" />
     <Project Path="src/Wintrail.Com/Wintrail.Com.csproj" />
+    <Project Path="src/Wintrail.Export/Wintrail.Export.fsproj" />
     <Project Path="src/Wintrail.Mcp/Wintrail.Mcp.fsproj" />
     <Project Path="src/Wintrail.Render/Wintrail.Render.fsproj" />
     <Project Path="src/Wintrail.Schema/Wintrail.Schema.fsproj" />
@@ -10,6 +11,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Wintrail.Collector.Tests/Wintrail.Collector.Tests.csproj" />
     <Project Path="tests/Wintrail.Com.Tests/Wintrail.Com.Tests.csproj" />
+    <Project Path="tests/Wintrail.Export.Tests/Wintrail.Export.Tests.fsproj" />
     <Project Path="tests/Wintrail.Mcp.Tests/Wintrail.Mcp.Tests.fsproj" />
     <Project Path="tests/Wintrail.Render.Tests/Wintrail.Render.Tests.fsproj" />
     <Project Path="tests/Wintrail.Schema.Tests/Wintrail.Schema.Tests.fsproj" />

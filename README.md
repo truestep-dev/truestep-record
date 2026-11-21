@@ -62,6 +62,7 @@ wintrail status                       # recordings, size, paused or not
 wintrail pause | resume
 wintrail view [<recording>] [--since <seq>] [--budget <tokens>]
 wintrail export [<recording>] --out events.jsonl
+wintrail export [<recording>] --format ocel --out log.json   # OCEL 2.0 / --format xes: process mining (docs/export.md)
 wintrail purge [<recording>] --yes
 wintrail mcp [--channels]             # MCP server on stdio
 ```
