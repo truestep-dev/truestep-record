@@ -39,6 +39,8 @@ public static class Program
                                       apply retention now
           wintrail migrate [--keep]   import recordings\<id>\events.jsonl (older versions) into the store, then delete them
           wintrail mcp [args]         run the MCP server (wintrail-mcp) on stdio
+        """ + "\n" + ContextCommand.Usage + "\n" + """
+          wintrail feedback           what you left out or edited in context packs (kept locally, encrypted; docs/context.md)
 
         Options:
           --home <dir>                data directory (default: $WINTRAIL_HOME or %LOCALAPPDATA%\wintrail)
@@ -64,6 +66,8 @@ public static class Program
                 "prune" => Prune(store, a),
                 "migrate" => Migrate(store, a),
                 "mcp" => Mcp(a.Rest),
+                "context" => ContextCommand.Run(store, a),
+                "feedback" => Feedback(store),
                 null or "help" or "-h" or "--help" => Help(),
                 _ => throw new ArgumentException($"unknown command: {a.Command}"),
             };
@@ -97,6 +101,15 @@ public static class Program
     }
 
     private static int Help() { Console.WriteLine(Usage); return 0; }
+
+    private static int Feedback(RecordingStore store)
+    {
+        var r = FeedbackLog.Read(store.Root, store.Keys);
+        if (r.Lines.Count == 0) Console.WriteLine("no context-pack feedback stored");
+        foreach (var l in r.Lines) Console.WriteLine(l);
+        if (r.Unreadable > 0) Console.Error.WriteLine($"warning: {r.Unreadable} entries could not be read");
+        return 0;
+    }
 
     private static int Record(RecordingStore store, Args a)
     {
@@ -342,7 +355,7 @@ public static class Program
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii", "--stop"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii", "--stop", "--copy", "--capture-foreground", "--items"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }

@@ -1070,7 +1070,10 @@ let build (input: Input) : Pack =
     let excludedSet = Set.ofList excluded
     let sections =
         sections
-        |> List.map (fun s -> { s with items = s.items |> List.filter (fun it -> not (excludedSet.Contains it.id)) })
+        |> List.map (fun s ->
+            { s with
+                items = s.items |> List.filter (fun it -> not (excludedSet.Contains it.id))
+                empty = if input.exclude.Contains s.id then tr lang "（ユーザーが除外）" "(left out by the user)" else s.empty })
     let sections =
         if excluded.IsEmpty then sections
         else
