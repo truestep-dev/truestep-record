@@ -1,0 +1,101 @@
+using System.Text.Json.Nodes;
+using Wintrail.Collector.Pipeline;
+using Xunit;
+
+namespace Wintrail.Collector.Tests;
+
+public class FusionStageTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(9));
+    private static readonly RawApp App = new(3172, "SampleOrderApp.exe", "Order entry");
+
+    private static RawEvent Ev(string source, int ms, string verb, RawSubject subject, JsonObject? payload = null, string? partial = null) =>
+        new(source, T0.AddMilliseconds(ms), verb, subject) { App = App, Payload = payload, PartialReason = partial };
+
+    private static readonly RawSubject Dialog = new("Dialog") { Ref = "w5", ClassName = "#32770" };
+
+    [Fact]
+    public void WinEventAndUiaReportsOfOneDialogAreFusedAndUiaFillsTheContent()
+    {
+        var f = new FusionStage();
+        Assert.Empty(f.Push(Ev(SourceNames.WinEvent, 0, "dialog_open", Dialog, partial: "uia_pending")));
+        Assert.Empty(f.Push(Ev(SourceNames.Uia, 120, "dialog_open", Dialog with { Name = "Confirm" },
+            new JsonObject { ["kind"] = "Dialog", ["buttons"] = new JsonArray("Yes", "No"), ["texts"] = new JsonArray() })));
+        var outp = f.FlushExpired(T0.AddMilliseconds(400));
+        var e = Assert.Single(outp);
+        Assert.Equal([SourceNames.Uia, SourceNames.WinEvent], e.Sources);
+        Assert.Equal(1, e.Count);
+        Assert.Equal("Confirm", e.Event.Subject.Name);
+        Assert.Equal("#32770", e.Event.Subject.ClassName);
+        Assert.Null(e.Event.PartialReason); // UIA delivered the content
+        Assert.Equal("Dialog", (string?)e.Event.Payload!["kind"]);
+    }
+
+    [Fact]
+    public void StaysPartialWhenNoSourceCouldReadTheContent()
+    {
+        var f = new FusionStage();
+        f.Push(Ev(SourceNames.WinEvent, 0, "dialog_open", Dialog, partial: "uia_timeout"));
+        var e = Assert.Single(f.FlushAll());
+        Assert.Equal("uia_timeout", e.Event.PartialReason);
+    }
+
+    [Fact]
+    public void RepeatsFromOneSourceAreCoalescedKeepingFirstBeforeAndLastAfter()
+    {
+        var f = new FusionStage();
+        var field = new RawSubject("Element") { Ref = "e12" };
+        for (int i = 0; i < 5; i++)
+            f.Push(Ev(SourceNames.Uia, i * 50, "value_change", field) with { Before = new RawValue.Plain("v" + i), After = new RawValue.Plain("v" + (i + 1)) });
+        var e = Assert.Single(f.FlushAll());
+        Assert.Equal(5, e.Count);
+        Assert.Equal(new RawValue.Plain("v0"), e.Event.Before);
+        Assert.Equal(new RawValue.Plain("v5"), e.Event.After);
+    }
+
+    [Fact]
+    public void EventsOutsideTheWindowOrAboutOtherSubjectsStaySeparate()
+    {
+        var f = new FusionStage(TimeSpan.FromMilliseconds(300));
+        var a = new RawSubject("Element") { Ref = "e1" };
+        var b = new RawSubject("Element") { Ref = "e2" };
+        var ready = new List<FusedEvent>();
+        ready.AddRange(f.Push(Ev(SourceNames.Uia, 0, "focus", a)));
+        ready.AddRange(f.Push(Ev(SourceNames.Uia, 100, "focus", b)));
+        ready.AddRange(f.Push(Ev(SourceNames.Uia, 500, "focus", a)));
+        ready.AddRange(f.FlushAll());
+        Assert.Equal(["e1", "e2", "e1"], ready.Select(r => r.Event.Subject.Ref));
+    }
+
+    [Fact]
+    public void EveryClickCounts()
+    {
+        var f = new FusionStage();
+        var button = new RawSubject("Element") { Ref = "e6", ControlType = "Button" };
+        f.Push(Ev(SourceNames.Input, 0, "input", button));
+        f.Push(Ev(SourceNames.Input, 80, "input", button));
+        Assert.Equal(2, f.FlushAll().Count);
+    }
+
+    [Fact]
+    public void ComPayloadWinsOverUia()
+    {
+        var f = new FusionStage();
+        var range = new RawSubject("Range") { Name = "$B$3" };
+        f.Push(Ev(SourceNames.Uia, 0, "sheet_change", range, new JsonObject { ["kind"] = "Element" }));
+        f.Push(Ev(SourceNames.Com, 30, "sheet_change", range, new JsonObject { ["kind"] = "Excel", ["sheet"] = "Invoice" }));
+        var e = Assert.Single(f.FlushAll());
+        Assert.Equal("Excel", (string?)e.Event.Payload!["kind"]);
+        Assert.Equal(SourceNames.Com, e.Sources[0]);
+    }
+
+    [Fact]
+    public void OutputIsOrderedByFirstTime()
+    {
+        var f = new FusionStage();
+        f.Push(Ev(SourceNames.Uia, 0, "focus", new RawSubject("Element") { Ref = "e1" }));
+        f.Push(Ev(SourceNames.WinEvent, 10, "foreground", new RawSubject("Window") { Ref = "w1" }));
+        f.Push(Ev(SourceNames.Uia, 20, "focus", new RawSubject("Element") { Ref = "e1" }));
+        Assert.Equal(["focus", "foreground"], f.FlushAll().Select(e => e.Event.Verb));
+    }
+}

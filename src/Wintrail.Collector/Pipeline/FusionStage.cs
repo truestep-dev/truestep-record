@@ -1,0 +1,124 @@
+using System.Text.Json.Nodes;
+
+namespace Wintrail.Collector.Pipeline;
+
+/// <summary>A fused event: one fact, possibly reported by several sources and/or coalesced from repeats.</summary>
+public sealed record FusedEvent(RawEvent Event, IReadOnlyList<string> Sources, int Count);
+
+/// <summary>
+/// Fusion and coalescing (single-threaded, deterministic; driven by event time, not wall clock):
+/// <list type="bullet">
+/// <item>Reports with the same verb about the same subject (same pid + subject key) that start within
+/// <see cref="Window"/> of the first one are merged into one event; <c>source</c> lists every contributing source.</item>
+/// <item>The richest source supplies the payload (e.g. COM beats UIA beats WinEvent); missing subject fields are filled
+/// from the others; the event is partial only if no contributor was complete.</item>
+/// <item>Repeats (e.g. a burst of value changes while typing) keep the first <c>before</c> and the last <c>after</c>
+/// and count how many raw events were merged.</item>
+/// <item>Input events (<see cref="RawEvent.IsCause"/>) are never merged with each other: every click counts.</item>
+/// </list>
+/// Output order is by first time of each fused event.
+/// </summary>
+public sealed class FusionStage(TimeSpan? window = null)
+{
+    public TimeSpan Window { get; } = window ?? TimeSpan.FromMilliseconds(300);
+
+    private sealed class Pending(RawEvent first)
+    {
+        public RawEvent Merged = first;
+        public readonly DateTimeOffset FirstTime = first.Time;
+        public readonly List<string> Sources = [first.Source];
+        public int Count = 1;
+        public bool AnyComplete = first.PartialReason == null;
+        public int PayloadRank = first.Payload == null ? int.MaxValue : SourceNames.RankOf(first.Source);
+    }
+
+    private readonly List<Pending> _pending = [];
+
+    private static string KeyOf(RawEvent e) => $"{e.Verb}|{e.App?.Pid}|{e.Subject.Key}";
+
+    /// <summary>Adds one raw event; returns the fused events that can no longer change (older than the window).</summary>
+    public IReadOnlyList<FusedEvent> Push(RawEvent e)
+    {
+        var ready = FlushExpired(e.Time);
+        if (!e.IsCause)
+        {
+            var key = KeyOf(e);
+            var p = _pending.FirstOrDefault(x => !x.Merged.IsCause && KeyOf(x.Merged) == key && e.Time - x.FirstTime <= Window);
+            if (p != null)
+            {
+                Merge(p, e);
+                return ready;
+            }
+        }
+        _pending.Add(new Pending(e));
+        return ready;
+    }
+
+    /// <summary>Emits everything whose window closed before <paramref name="now"/> (call periodically when idle).</summary>
+    public IReadOnlyList<FusedEvent> FlushExpired(DateTimeOffset now)
+    {
+        var done = _pending.Where(p => now - p.FirstTime > Window).ToList();
+        foreach (var p in done) _pending.Remove(p);
+        return done.OrderBy(p => p.FirstTime).Select(ToFused).ToList();
+    }
+
+    /// <summary>Emits everything (end of recording).</summary>
+    public IReadOnlyList<FusedEvent> FlushAll()
+    {
+        var all = _pending.OrderBy(p => p.FirstTime).Select(ToFused).ToList();
+        _pending.Clear();
+        return all;
+    }
+
+    public int PendingCount => _pending.Count;
+
+    private static FusedEvent ToFused(Pending p)
+    {
+        var e = p.Merged;
+        if (p.AnyComplete && e.PartialReason != null) e = e with { PartialReason = null };
+        // primary (richest) source first, then the others in arrival order
+        var sources = p.Sources.Distinct().OrderBy(SourceNames.RankOf).ToList();
+        return new FusedEvent(e, sources, p.Count);
+    }
+
+    private static void Merge(Pending p, RawEvent e)
+    {
+        var m = p.Merged;
+        bool sameSource = p.Sources.Contains(e.Source);
+        p.Sources.Add(e.Source);
+        if (sameSource) p.Count++; // a repeat from the same source = coalesced; another source = fused (same fact)
+        p.AnyComplete |= e.PartialReason == null;
+
+        JsonObject? payload = m.Payload;
+        int rank = e.Payload == null ? int.MaxValue : SourceNames.RankOf(e.Source);
+        if (e.Payload != null && (payload == null || rank < p.PayloadRank || (sameSource && rank == p.PayloadRank)))
+        {
+            payload = e.Payload;
+            p.PayloadRank = rank;
+        }
+
+        var s = m.Subject;
+        var o = e.Subject;
+        p.Merged = m with
+        {
+            App = MergeApp(m.App, e.App),
+            Subject = s with
+            {
+                Ref = s.Ref ?? o.Ref,
+                Name = s.Name ?? o.Name,
+                ControlType = s.ControlType ?? o.ControlType,
+                AutomationId = s.AutomationId ?? o.AutomationId,
+                ClassName = s.ClassName ?? o.ClassName,
+                Path = s.Path ?? o.Path,
+                Url = s.Url ?? o.Url,
+            },
+            Before = m.Before ?? e.Before,
+            After = e.After ?? m.After,
+            PartialReason = m.PartialReason ?? e.PartialReason,
+            Payload = payload,
+        };
+    }
+
+    private static RawApp? MergeApp(RawApp? a, RawApp? b) =>
+        a == null ? b : b == null ? a : a with { Title = b.Title ?? a.Title, Tech = a.Tech ?? b.Tech };
+}

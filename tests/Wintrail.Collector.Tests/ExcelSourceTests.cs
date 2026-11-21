@@ -1,0 +1,81 @@
+using Wintrail.Collector.Pipeline;
+using Wintrail.Collector.Sources.Excel;
+using Xunit;
+
+namespace Wintrail.Collector.Tests;
+
+public class DispIdContractTests
+{
+    private static Dictionary<int, string> ExcelTypelib() => AppEventIds.Names.ToDictionary(kv => kv.Key, kv => kv.Value);
+
+    [Fact]
+    public void MatchingTypelibHasNoProblems() =>
+        Assert.Empty(AppEventIds.VerifySubscribed(ExcelTypelib(), AppEventIds.Names.Keys));
+
+    [Fact]
+    public void MovedDispIdOfASubscribedEventIsAProblem()
+    {
+        var tl = ExcelTypelib();
+        tl.Remove(AppEventIds.SheetChange);
+        tl[AppEventIds.SheetChange + 0x1000] = "SheetChange";
+        var problems = AppEventIds.VerifySubscribed(tl, new[] { AppEventIds.SheetChange, AppEventIds.WorkbookAfterSave });
+        Assert.Equal(new[] { "SheetChange: ours=0x61C typelib=0x161C" }, problems);
+    }
+
+    [Fact]
+    public void MissingEventIsAProblem_UnsubscribedMismatchIsNot()
+    {
+        var tl = ExcelTypelib();
+        tl.Remove(AppEventIds.WorkbookAfterSave);
+        Assert.Equal(new[] { "WorkbookAfterSave: missing in typelib" },
+            AppEventIds.VerifySubscribed(tl, new[] { AppEventIds.WorkbookAfterSave }));
+        Assert.Empty(AppEventIds.VerifySubscribed(tl, new[] { AppEventIds.SheetChange }));
+    }
+}
+
+public class ExcelValueTests
+{
+    [Fact]
+    public void CellValuesBecomeTypedPlainValuesForThePrivacyFilter()
+    {
+        Assert.Equal(RawValue.EmptyValue, ExcelAttachment.ToRawValue(null));
+        Assert.Equal(new RawValue.Plain("12.5", "number"), ExcelAttachment.ToRawValue(12.5));
+        Assert.Equal(new RawValue.Plain("TRUE", "bool"), ExcelAttachment.ToRawValue(true));
+        Assert.Equal(new RawValue.Plain("-2146826246", "error"), ExcelAttachment.ToRawValue(-2146826246));
+        Assert.Equal(new RawValue.Plain("abc"), ExcelAttachment.ToRawValue("abc"));
+    }
+}
+
+public class QueuedEventTests
+{
+    private sealed class Fake(string name) { public override string ToString() => name; }
+
+    [Fact]
+    public void QueuedEventOwnsItsComArgumentsAndHandlersOnlyBorrow()
+    {
+        var sheet = new Fake("Sheet1");
+        var mark = Wintrail.Com.ComLeakTracker.Mark();
+        var ev = new QueuedEvent(new object?[] { Wintrail.Com.Com.CreateOwner<object>(sheet), true });
+        Assert.Same(sheet, ev.Obj(0).Value);
+        Assert.Equal(true, ev.Scalar(1));
+        Assert.Null(ev.Scalar(0));
+        Assert.True(ev.Obj(1).IsNull);
+        ev.Dispose();
+        ev.Dispose();
+        Wintrail.Com.ComLeakTracker.AssertNoLeaks(mark);
+    }
+}
+
+public class ExcelSourceWindowsTests
+{
+    /// <summary>Smoke test on a real Windows desktop: starts discovery and stops cleanly (Excel need not be running).</summary>
+    [WindowsFact]
+    public async Task StartsAndStopsWithoutLeaks()
+    {
+        var src = new ExcelSource(new ExcelSourceOptions { PollInterval = TimeSpan.FromMilliseconds(200) });
+        var ch = System.Threading.Channels.Channel.CreateUnbounded<RawEvent>();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        await src.RunAsync(ch.Writer, cts.Token);
+        Assert.Equal(0, Wintrail.Com.ComLeakTracker.ReleaseErrors);
+    }
+}

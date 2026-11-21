@@ -1,0 +1,12 @@
+// Oracle for IidManifestTests: interfaces generated from Windows metadata (win32metadata), not typed by us.
+IUnknown
+IDispatch
+IMessageFilter
+IConnectionPointContainer
+IConnectionPoint
+IRunningObjectTable
+IEnumMoniker
+IMoniker
+IBindCtx
+ITypeInfo
+ITypeLib

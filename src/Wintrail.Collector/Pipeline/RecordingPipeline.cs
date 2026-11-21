@@ -1,0 +1,132 @@
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
+
+namespace Wintrail.Collector.Pipeline;
+
+public sealed class PipelineOptions
+{
+    public required string RecordingId { get; init; }
+    public required PrivacyOptions Privacy { get; init; }
+    public TimeSpan FusionWindow { get; init; } = TimeSpan.FromMilliseconds(300);
+    /// <summary>Raw events buffered between the sources and the fusion stage; beyond this, events are dropped and counted.</summary>
+    public int ChannelCapacity { get; init; } = 10_000;
+    public TimeSpan HealthInterval { get; init; } = TimeSpan.FromMinutes(1);
+    /// <summary>Polled about once a second; true = pause (events are discarded, not buffered).</summary>
+    public Func<bool> IsPaused { get; init; } = static () => false;
+    public Func<DateTimeOffset> Clock { get; init; } = static () => DateTimeOffset.Now;
+    public Action<string> Log { get; init; } = static _ => { };
+}
+
+/// <summary>
+/// sources --(Channel&lt;RawEvent&gt;)--> fusion --> privacy filter --> encoder (seq, causedBy) --> JSONL.
+/// Sources run concurrently and only enqueue; everything after the channel runs on one consumer task.
+/// </summary>
+public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOptions options, JsonlWriter writer)
+{
+    private long _channelDropped;
+    public long ChannelDropped => Interlocked.Read(ref _channelDropped);
+
+    public async Task RunAsync(CancellationToken ct)
+    {
+        var channel = Channel.CreateBounded<RawEvent>(
+            new BoundedChannelOptions(options.ChannelCapacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true },
+            _ => Interlocked.Increment(ref _channelDropped));
+        var fusion = new FusionStage(options.FusionWindow);
+        var privacy = new PrivacyFilter(options.Privacy);
+        var encoder = new EventEncoder(options.RecordingId);
+
+        void Emit(FusedEvent f)
+        {
+            if (privacy.Apply(f) is { } ok) writer.Write(encoder.Encode(ok));
+        }
+        void EmitAll(IEnumerable<FusedEvent> fs) { foreach (var f in fs) Emit(f); }
+        void Recorder(string verb, JsonObject payload, string kind = "Recording", string? name = null) =>
+            Emit(new FusedEvent(new RawEvent(SourceNames.Recorder, options.Clock(), verb, new RawSubject(kind) { Name = name }) { Payload = payload }, [SourceNames.Recorder], 1));
+        void Health()
+        {
+            foreach (var s in sources)
+                Recorder("source_health", new JsonObject
+                {
+                    ["kind"] = "SourceHealth", ["source"] = s.Name, ["state"] = s.Health.State.ToString(),
+                    ["dropped"] = ChannelDropped, ["errors"] = s.Health.Errors,
+                    ["detail"] = s.Health.Detail,
+                }.WithoutNulls(), "Source", s.Name);
+        }
+
+        Recorder("recording_state", new JsonObject { ["kind"] = "Recording", ["state"] = "Started" });
+        using var stopSources = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var running = sources.Select(s => Task.Run(() => RunSource(s, channel.Writer, stopSources.Token), CancellationToken.None)).ToList();
+        var allDone = Task.WhenAll(running);
+        Health();
+
+        bool paused = false;
+        var lastHealth = options.Clock();
+        var lastPausePoll = DateTimeOffset.MinValue;
+        try
+        {
+            while (true)
+            {
+                bool more;
+                using (var tick = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    tick.CancelAfter(TimeSpan.FromMilliseconds(250));
+                    try { more = await channel.Reader.WaitToReadAsync(tick.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { more = true; } // idle tick, or stop (checked below)
+                }
+                if (ct.IsCancellationRequested) break;
+                _ = more;
+
+                var now = options.Clock();
+                if (now - lastPausePoll >= TimeSpan.FromSeconds(1))
+                {
+                    lastPausePoll = now;
+                    bool p = options.IsPaused();
+                    if (p != paused)
+                    {
+                        EmitAll(fusion.FlushAll());
+                        paused = p;
+                        Recorder("recording_state", new JsonObject { ["kind"] = "Recording", ["state"] = p ? "Paused" : "Resumed", ["reason"] = "user" });
+                    }
+                }
+                while (channel.Reader.TryRead(out var raw))
+                {
+                    if (paused) continue;
+                    EmitAll(fusion.Push(raw));
+                }
+                EmitAll(fusion.FlushExpired(now));
+                if (now - lastHealth >= options.HealthInterval) { lastHealth = now; Health(); }
+            }
+        }
+        finally
+        {
+            await stopSources.CancelAsync().ConfigureAwait(false);
+            try { await allDone.ConfigureAwait(false); } catch (Exception ex) { options.Log($"source shutdown: {ex.Message}"); }
+            while (channel.Reader.TryRead(out var raw)) if (!paused) EmitAll(fusion.Push(raw));
+            EmitAll(fusion.FlushAll());
+            Health();
+            Recorder("recording_state", new JsonObject { ["kind"] = "Recording", ["state"] = "Stopped" });
+            options.Log($"recording {options.RecordingId}: {writer.Written} events written, {privacy.Dropped} filtered by privacy rules, {ChannelDropped} dropped (channel full)");
+        }
+    }
+
+    private async Task RunSource(ISource s, ChannelWriter<RawEvent> w, CancellationToken ct)
+    {
+        try { await s.RunAsync(w, ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            s.Health.State = HealthState.Stopped;
+            s.Health.RecordError($"{ex.GetType().Name}: {ex.Message}");
+            options.Log($"source {s.Name} stopped: {ex.Message}");
+        }
+    }
+}
+
+internal static class JsonObjectExtensions
+{
+    public static JsonObject WithoutNulls(this JsonObject o)
+    {
+        foreach (var k in o.Where(kv => kv.Value is null).Select(kv => kv.Key).ToList()) o.Remove(k);
+        return o;
+    }
+}

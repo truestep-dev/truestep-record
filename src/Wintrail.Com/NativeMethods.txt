@@ -1,0 +1,5 @@
+// CsWin32 (Windows metadata) generates these declarations; no hand-written IIDs / signatures for them.
+CoRegisterMessageFilter
+IMessageFilter
+GetActiveObject
+AccessibleObjectFromWindow
