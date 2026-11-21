@@ -288,6 +288,16 @@ public sealed class EventStore : IDisposable
         return list;
     }
 
+    public IReadOnlyList<string> RecordingIds()
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT id FROM recordings ORDER BY id";
+        using var rd = cmd.ExecuteReader();
+        var ids = new List<string>();
+        while (rd.Read()) ids.Add(rd.GetString(0));
+        return ids;
+    }
+
     public bool Contains(string recordingId) =>
         Scalar(_db, "SELECT count(*) FROM recordings WHERE id = $id", ("$id", recordingId)) > 0;
 

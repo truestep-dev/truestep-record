@@ -349,6 +349,7 @@ public class LegacyAndAdminTests
         var reader = root.Reader();
         Assert.Equal([(Legacy, "jsonl", 53L), (Stored, "store", 53L)], reader.List().Select(r => (r.Id, r.Origin, r.Events)));
         Assert.Equal(Stored, reader.Latest());
+        Assert.Equal([Legacy, Stored], reader.Ids());
         Assert.Equal(lines, reader.ReadEvents(Legacy).Lines);  // the half-written line is not returned
         Assert.Equal(lines.Skip(50), reader.ReadEvents(Legacy, 50).Lines);
         Assert.Equal(53, reader.LastSeq(Legacy));

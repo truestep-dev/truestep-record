@@ -11,8 +11,12 @@ public interface IRecordingReader
 {
     string Root { get; }
 
-    /// <summary>All recordings, oldest first (ids sort by start time).</summary>
+    /// <summary>All recordings with their counts and time span, oldest first (ids sort by start time). Counts every
+    /// event: for a quick "which recordings" use <see cref="Ids"/>.</summary>
     IReadOnlyList<RecordingInfo> List();
+
+    /// <summary>Recording ids, oldest first (cheap: no event is read).</summary>
+    IReadOnlyList<string> Ids();
 
     bool Exists(string id);
 
@@ -29,7 +33,7 @@ public interface IRecordingReader
 public static class RecordingReaderExtensions
 {
     /// <summary>The newest recording id, or null.</summary>
-    public static string? Latest(this IRecordingReader reader) => reader.List().LastOrDefault()?.Id;
+    public static string? Latest(this IRecordingReader reader) => reader.Ids().LastOrDefault();
 }
 
 /// <summary>Opens the store per call (no connection or key is held between calls, so a reader never blocks purge).</summary>
@@ -54,6 +58,12 @@ public sealed class RecordingReader(string root, IDataKeyProvider keys) : IRecor
             .OrderBy(r => r.Id, StringComparer.Ordinal)
             .ToList();
     }
+
+    public IReadOnlyList<string> Ids() =>
+        WithStore(s => s.RecordingIds(), () => [])
+            .Union(LegacyRecordings.List(Root), StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToList();
 
     public bool Exists(string id) => WithStore(s => s.Contains(id), () => false) || LegacyRecordings.Exists(Root, id);
 

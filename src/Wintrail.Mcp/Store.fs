@@ -18,7 +18,7 @@ type Store(root: string, reader: IRecordingReader) =
     member _.Recordings() = reader.List() |> List.ofSeq
 
     /// Recording ids, oldest first.
-    member this.List() = this.Recordings() |> List.map (fun r -> r.Id)
+    member _.List() = reader.Ids() |> List.ofSeq
 
     member this.Resolve(recording: string) =
         match recording with

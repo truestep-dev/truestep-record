@@ -28,7 +28,7 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
         "rec-" + now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(2));
 
     /// <summary>Recording ids, oldest first (ids sort by start time).</summary>
-    public IReadOnlyList<string> List() => Reader.List().Select(r => r.Id).ToList();
+    public IReadOnlyList<string> List() => Reader.Ids();
 
     public string? Latest() => Reader.Latest();
 
