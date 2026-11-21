@@ -35,9 +35,9 @@ public sealed class PrivacyOptions
 
     public int MaxTextLength { get; init; } = 200;
 
-    /// <summary>Whether values observed at a time may be kept as text in every allowed application (the user's
-    /// time-boxed value permission). Null = never.</summary>
-    public Func<DateTimeOffset, bool>? ValuesAllowedAt { get; init; }
+    /// <summary>The user's time-boxed value permission: while it is active at an event's time, values in every allowed
+    /// application are kept as text (still redacted; never for password fields). Null = never.</summary>
+    public IValuePermission? ValuePermission { get; init; }
 
     public bool AllowsApp(string exeFileName) =>
         !DeniedApps.Contains(exeFileName) && (AllowedApps.Contains("*") || AllowedApps.Contains(exeFileName));
@@ -72,7 +72,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         }
         if (e.Subject.Kind == "File" && !IsFileAllowed(e)) { Dropped++; return null; }
 
-        bool values = app != null && (Options.ValueApps.Contains(app.Exe) || (Options.ValuesAllowedAt?.Invoke(e.Time) ?? false));
+        bool values = app != null && (Options.ValueApps.Contains(app.Exe) || Options.ValuePermission?.IsActive(e.Time) == true);
         var s = e.Subject;
         var filtered = e with
         {

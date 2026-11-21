@@ -270,7 +270,7 @@ public sealed class EventStore : IDisposable
     }
 
     /// <summary>Deletes value-bearing events (<see cref="RetentionPolicy.ValueVerbs"/>) older than <paramref name="cutoff"/>
-    /// that lie inside a value window: the latest <c>values_on</c> / <c>values_off</c> before them in their recording is a
+    /// that lie inside a value window: the latest <c>values_on</c> / <c>values_off</c> before them (by time; the markers carry the window's own start and end) in their recording is a
     /// <c>values_on</c>. Uses the clear-text columns only (verb, seq, t). The window markers themselves are kept.</summary>
     private int PruneValueWindows(long cutoff)
     {
@@ -278,8 +278,9 @@ public sealed class EventStore : IDisposable
         return Exec(_db, $"""
             DELETE FROM events WHERE t < $c AND verb IN ({verbs})
               AND (SELECT m.verb FROM events m
-                   WHERE m.recording_id = events.recording_id AND m.seq < events.seq AND m.verb IN ('values_on', 'values_off')
-                   ORDER BY m.seq DESC LIMIT 1) = 'values_on'
+                   WHERE m.recording_id = events.recording_id AND m.verb IN ('values_on', 'values_off')
+                     AND (m.t < events.t OR (m.t = events.t AND m.seq < events.seq))
+                   ORDER BY m.t DESC, m.seq DESC LIMIT 1) = 'values_on'
             """, null, ("$c", cutoff));
     }
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Wintrail.Collector.Pipeline;
 using Wintrail.Store;
 
 namespace Wintrail.Collector.Recording;

@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
-using Wintrail.Collector.Recording;
 
 namespace Wintrail.Collector.Pipeline;
 
@@ -32,10 +31,10 @@ public sealed class PipelineOptions
     public Func<DateTimeOffset> Clock { get; init; } = static () => DateTimeOffset.Now;
     public Action<string> Log { get; init; } = static _ => { };
     /// <summary>The user's time-boxed value permission, polled with the pause flag. The pipeline writes
-    /// <c>values_on</c> / <c>values_off</c> at its edges and publishes the state it acts on
-    /// (<see cref="ValuePermission.Apply"/>); it ends the permission on pause, session lock / sign-out / sleep /
-    /// disconnect and at stop. Null = no permission (values follow the static options only).</summary>
-    public ValuePermission? Values { get; init; }
+    /// <c>values_on</c> / <c>values_off</c> at the edges of its windows (with the window's own start and end times).
+    /// A <see cref="ValuePermission"/> is also followed in <c>values.json</c> (<see cref="ValuePermission.Sync"/>) and
+    /// ended on pause, session lock / sign-out / sleep / disconnect and at stop. Null = no permission.</summary>
+    public IValuePermission? Values { get; init; }
 }
 
 /// <summary>
@@ -67,8 +66,9 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         var encoder = new EventEncoder(options.RecordingId);
         var elements = options.Elements is { } catalog && options.SaveElements != null
             ? new ElementTableWriter(options.RecordingId, catalog, privacy) : null;
-        ValueWindow? values = null;
-        string? endValues = null; // set by Emit when a session event ends the permission; handled on the tick
+        ValueWindow? values = null; // the window values_on was written for
+        string? endValues = null;   // set by Emit when a session event ends the permission; handled on the tick
+        var owned = options.Values as ValuePermission; // one the pipeline can end and sync with values.json
 
         void Emit(FusedEvent f)
         {
@@ -80,7 +80,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             {
                 // values observed after the lock (still held, or later in this batch) are no longer allowed
                 endValues = "session";
-                if (ok.Event.Time < values.Until) options.Values?.Apply(values with { Until = ok.Event.Time });
+                owned?.End(ok.Event.Time);
             }
             elements?.Observe(o);
         }
@@ -93,8 +93,8 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { options.Log($"element table: {ex.Message}"); }
         }
         void EmitAll(IEnumerable<FusedEvent> fs) { foreach (var f in fs) Emit(f); }
-        void Recorder(string verb, JsonObject payload, string kind = "Recording", string? name = null) =>
-            Emit(new FusedEvent(new RawEvent(SourceNames.Recorder, options.Clock(), verb, new RawSubject(kind) { Name = name }) { Payload = payload }, [SourceNames.Recorder], 1));
+        void Recorder(string verb, JsonObject payload, string kind = "Recording", string? name = null, DateTimeOffset? at = null) =>
+            Emit(new FusedEvent(new RawEvent(SourceNames.Recorder, at ?? options.Clock(), verb, new RawSubject(kind) { Name = name }) { Payload = payload }, [SourceNames.Recorder], 1));
         void Health()
         {
             foreach (var s in sources)
@@ -106,32 +106,29 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                 }.WithoutNulls(), "Source", s.Name);
         }
 
-        // the permission never survives a restart: values_on is written only for a window started after this point
-        void ValuesOff(string reason, bool stopPermission, DateTimeOffset at)
+        // Which values are text is decided by event time (IValuePermission.IsActive(t) in the privacy filter); the
+        // values_on / values_off events carry the window's own start and end, so readers can do the same.
+        ValueWindow? Current(DateTimeOffset now) =>
+            options.Values is { } p && p.IsActive(now) && p.ExpiresAt is { } until ? new ValueWindow(owned?.StartedAt ?? now, until) : null;
+        void ValuesOff(string reason, DateTimeOffset at)
         {
-            if (stopPermission) options.Values?.Stop();
-            if (values == null) return;
-            // nothing observed from `at` on is kept as text, even if it is still held
-            var published = options.Values?.Active;
-            if (published != null && at < published.Until) options.Values!.Apply(published with { Until = at });
-            EmitAll(fusion.FlushAll()); // what was observed inside the window is written while it is still published
-            Recorder("values_off", new JsonObject { ["kind"] = "Recording", ["state"] = "Stopped", ["reason"] = reason });
+            if (values is not { } w) return;
+            EmitAll(fusion.FlushAll()); // what was observed inside the window is written before its end
+            var end = new[] { at, w.Until, options.Values?.ExpiresAt ?? at }.Min();
+            Recorder("values_off", new JsonObject { ["kind"] = "Recording", ["state"] = "Stopped", ["reason"] = reason }, at: end < w.StartedAt ? w.StartedAt : end);
             values = null;
-            options.Values?.Apply(null);
         }
-        void ValuesOn(ValueWindow w)
+        void ValuesOn(ValueWindow w, DateTimeOffset now)
         {
             EmitAll(fusion.FlushAll()); // what was observed before the window is written before it
             values = w;
-            options.Values!.Apply(w);
             int minutes = (int)Math.Round((w.Until - w.StartedAt).TotalMinutes);
             Recorder("values_on", new JsonObject
             {
                 ["kind"] = "Recording", ["state"] = "Started",
                 ["reason"] = $"{minutes} min, until {w.Until.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)}",
-            });
+            }, at: w.StartedAt <= now ? w.StartedAt : now);
         }
-        options.Values?.Apply(null);
 
         Recorder("recording_state", new JsonObject { ["kind"] = "Recording", ["state"] = "Started" });
         using var stopSources = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -174,25 +171,30 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                             EmitAll(fusion.FlushBefore(since, out _));
                         }
                         else EmitAll(fusion.FlushAll());
-                        if (p) ValuesOff("paused", stopPermission: true, now);
+                        if (p)
+                        {
+                            owned?.End(now);
+                            ValuesOff("paused", now);
+                        }
                         paused = p;
                         Recorder("recording_state", new JsonObject { ["kind"] = "Recording", ["state"] = p ? "Paused" : "Resumed", ["reason"] = "user" });
                     }
                 }
-                if (options.Values is { } permission && now - lastValuesPoll >= TimeSpan.FromSeconds(1))
+                if (options.Values != null && now - lastValuesPoll >= TimeSpan.FromSeconds(1))
                 {
                     lastValuesPoll = now;
-                    var w = paused ? null : permission.Read(now);
-                    if (values != null && w != values)
-                        ValuesOff(w != null ? "restarted" : now >= values.Until ? "expired" : "stopped", stopPermission: false, now);
-                    if (w != null && values == null) ValuesOn(w);
+                    if (!paused) owned?.Sync(now); // started or stopped by another process (`wintrail values`)
+                    var cur = paused ? null : Current(now);
+                    if (values is { } w && cur != w)
+                        ValuesOff(cur != null ? "restarted" : now >= w.Until ? "expired" : "stopped", now);
+                    if (cur != null && values == null) ValuesOn(cur, now);
                 }
                 while (channel.Reader.TryRead(out var raw))
                 {
                     if (paused) continue;
                     EmitAll(fusion.Push(raw));
                 }
-                if (endValues != null) { ValuesOff(endValues, stopPermission: true, now); endValues = null; }
+                if (endValues != null) { ValuesOff(endValues, now); endValues = null; }
                 while (_marks.TryDequeue(out var label))
                     if (!paused) Recorder("mark", new JsonObject { ["kind"] = "Mark", ["label"] = label });
                 EmitAll(fusion.FlushExpired(now));
@@ -207,8 +209,9 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             try { await allDone.ConfigureAwait(false); } catch (Exception ex) { options.Log($"source shutdown: {ex.Message}"); }
             while (channel.Reader.TryRead(out var raw)) if (!paused) EmitAll(fusion.Push(raw));
             EmitAll(fusion.FlushAll());
-            ValuesOff(endValues ?? "recording stopped", stopPermission: true, options.Clock());
-            if (options.Values != null && values == null) options.Values.Stop(); // a window started too late to be seen
+            var stoppedAt = options.Clock();
+            owned?.End(stoppedAt); // a value permission never outlives its recording
+            ValuesOff(endValues ?? "recording stopped", stoppedAt);
             Health();
             Recorder("recording_state", new JsonObject { ["kind"] = "Recording", ["state"] = "Stopped" });
             writer.Commit();
@@ -217,14 +220,15 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         }
     }
 
+    /// <summary>Session events that end the value permission: lock, sign-out, sleep, remote / console disconnect.</summary>
+    internal static bool EndsValuePermission(string verb) =>
+        verb is "session_lock" or "logoff" or "power_suspend" or "remote_disconnect" or "console_disconnect";
+
     /// <summary>
     /// From when held events are discarded on noticing a pause: the pause's start when it is known and not in the
     /// future; otherwise everything still held (the flag is noticed up to a second late, so "now" would let that second
     /// through).
     /// </summary>
-    /// <summary>Session events that end the value permission: lock, sign-out, sleep, remote / console disconnect.</summary>
-    internal static bool EndsValuePermission(string verb) =>
-        verb is "session_lock" or "logoff" or "power_suspend" or "remote_disconnect" or "console_disconnect";
 
     internal static DateTimeOffset PauseCutoff(DateTimeOffset? pausedSince, DateTimeOffset now) =>
         pausedSince is { } s && s <= now ? s : DateTimeOffset.MinValue;

@@ -279,10 +279,14 @@ Tables of `wintrail.db` (`PRAGMA user_version` = 1):
   events until the pages in use are under 90 % of the cap; element entries and recordings whose events are all gone
   (except the one being recorded) go with them, and freed pages are returned (incremental vacuum). Legacy JSONL
   directories are deleted by file age. `wintrail prune` applies the same policy on demand.
-* **Value recording.** `ValuePermission` (`values.json`) is the user's time-boxed permission to keep values as text.
-  The pipeline polls it with the pause flag, writes `values_on` / `values_off`, and publishes the state it acts on
-  (`ValuePermission.Active`, `Changed`) for the sources (value reads) and the privacy filter (text vs masked, by event
-  time); a pause, a session lock / sign-out / sleep / disconnect, and the start and stop of a recording end it.
+* **Value recording.** `IValuePermission` (`IsActive(at)`, `ExpiresAt`, `Changed`; `Pipeline/ValuePermission.cs`) is
+  the user's time-boxed permission to keep values as text; `RecorderConfig.ValuePermission`, by default the data
+  directory's `ValuePermission` (`RecordingStore.Values`), which is also kept in `values.json` so `wintrail values`
+  in another process reaches the recorder. The desktop, Excel and browser sources read values while it is active, and
+  the privacy filter keeps them as text by event time. The pipeline follows `values.json` once a second
+  (`ValuePermission.Sync`) and writes `values_on` / `values_off` with the window's own start and end times. The owner
+  (tray, CLI) and the pipeline end it (`End`) on pause, session lock / sign-out / sleep / disconnect, and at the start
+  and stop of a recording.
   Value-bearing events inside such a period are pruned after `ValueRetainDays` (default 7), using the clear-text
   `verb` / `seq` / `t` columns only.
 * **Failures.** While the database cannot be written (disk full, locked), events stay in memory (up to 100,000, then

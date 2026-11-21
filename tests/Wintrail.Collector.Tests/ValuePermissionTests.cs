@@ -30,14 +30,52 @@ public sealed class ValuePermissionTests : IDisposable
         Assert.Null(p.Read(T0.AddMinutes(15)));                       // expired
         Assert.Throws<ArgumentOutOfRangeException>(() => p.Start(0, T0));
         Assert.Throws<ArgumentOutOfRangeException>(() => p.Start(ValuePermission.MaxMinutes + 1, T0));
-        File.WriteAllText(p.FilePath, "{not json");
+        File.WriteAllText(p.FilePath!, "{not json");
         Assert.Null(p.Read(T0));                                      // damaged = off
-        File.WriteAllText(p.FilePath, $"{{\"startedAt\":\"{T0:o}\",\"until\":\"{T0.AddDays(1):o}\"}}");
+        File.WriteAllText(p.FilePath!, $"{{\"startedAt\":\"{T0:o}\",\"until\":\"{T0.AddDays(1):o}\"}}");
         Assert.Null(p.Read(T0));                                      // longer than allowed = off
         p.Start(5, T0);
         p.Stop();
         Assert.Null(p.Read(T0));
         p.Stop();                                                     // twice is fine
+    }
+
+    /// <summary>The IValuePermission contract shared with the browser source (same cases as its tests).</summary>
+    [Fact]
+    public void InMemoryWindowFollowsTheInterface()
+    {
+        var w = new ValuePermission();
+        int changed = 0;
+        w.Changed += (_, _) => changed++;
+        Assert.False(w.IsActive(T0));
+        Assert.Null(w.ExpiresAt);
+        Assert.Null(w.FilePath);
+        w.Grant(TimeSpan.FromMinutes(15), T0);
+        Assert.True(w.IsActive(T0.AddMinutes(14)));
+        Assert.False(w.IsActive(T0.AddMinutes(15)));
+        Assert.False(w.IsActive(T0.AddSeconds(-1)));
+        Assert.Equal(T0.AddMinutes(15), w.ExpiresAt);
+        w.End(T0.AddMinutes(1));
+        Assert.False(w.IsActive(T0.AddMinutes(2)));
+        Assert.True(w.IsActive(T0.AddSeconds(30)));    // event time decides
+        Assert.Equal(2, changed);
+        Assert.Null(w.Read(T0));
+    }
+
+    [Fact]
+    public void AnotherProcessesWindowIsFollowedBySync()
+    {
+        var recorder = new ValuePermission(_root);
+        var cli = new ValuePermission(_root);           // `wintrail values --for 5` in another process
+        cli.Start(5, T0);
+        Assert.False(recorder.IsActive(T0.AddSeconds(1)));
+        recorder.Sync(T0.AddSeconds(1));
+        Assert.True(recorder.IsActive(T0.AddSeconds(1)));
+        Assert.Equal(T0.AddMinutes(5), recorder.ExpiresAt);
+        cli.Stop();                                    // `wintrail values --stop`
+        recorder.Sync(T0.AddSeconds(2));
+        Assert.False(recorder.IsActive(T0.AddSeconds(3)));
+        Assert.True(recorder.IsActive(T0.AddSeconds(1.5)));
     }
 
     [Fact]
@@ -90,7 +128,7 @@ public sealed class ValuePermissionTests : IDisposable
             await new RecordingPipeline([new Script(events)], new PipelineOptions
             {
                 RecordingId = "rec-x",
-                Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, ValuesAllowedAt = permission.AllowsAt },
+                Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, ValuePermission = permission },
                 Clock = () => now = now.AddMilliseconds(200),
                 Values = permission,
             }, writer).RunAsync(cts.Token);
@@ -115,7 +153,11 @@ public sealed class ValuePermissionTests : IDisposable
         Assert.Equal("Masked", (string)typed[2]["after"]!["kind"]!);
         Assert.Equal("session", (string)events[off]["payload"]!["reason"]!);
         Assert.Null(permission.Read(T0.AddSeconds(3)));               // the lock deleted the file
-        Assert.Null(permission.Active);
+        Assert.False(permission.IsActive(T0.AddSeconds(1.6)));        // ended at the lock
+        Assert.True(permission.IsActive(T0.AddSeconds(1.4)));
+        // the markers carry the window's own times
+        Assert.Equal(T0.AddSeconds(0.5), DateTimeOffset.Parse((string)events[on]["t"]!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(T0.AddSeconds(1.5), DateTimeOffset.Parse((string)events[off]["t"]!, System.Globalization.CultureInfo.InvariantCulture));
         // every event is valid against the schema (new verbs, Recording payload)
         foreach (var e in events) Assert.Empty(Repo.SchemaErrors(e));
     }
@@ -125,12 +167,12 @@ public sealed class ValuePermissionTests : IDisposable
     {
         var permission = new ValuePermission(_root);
         permission.Start(5, T0);
-        var changes = new List<ValueWindow?>();
-        permission.Changed += (_, w) => changes.Add(w);
+        int changes = 0;
+        permission.Changed += (_, _) => changes++;
         var events = await Run(permission, Typed(0.2, "x"));
         Assert.Contains(events, e => (string)e["verb"]! == "values_off" && (string)e["payload"]!["reason"]! == "recording stopped");
         Assert.False(File.Exists(permission.FilePath));
-        Assert.NotNull(changes.First());
-        Assert.Null(changes.Last());
+        Assert.True(changes >= 1);
+        Assert.Null(permission.Current(T0.AddMinutes(1)));
     }
 }

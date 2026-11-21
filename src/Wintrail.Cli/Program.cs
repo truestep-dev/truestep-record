@@ -134,7 +134,7 @@ public static class Program
             ElementPaths = !a.Flag("--no-paths"),
             KeepChromeChanges = a.Flag("--keep-chrome-changes") || a.Flag("--office-command-bars"), // old name kept as an alias
             Retention = Retention(a),
-            ValuesForMinutes = (int)Whole(a, "--values-for", 0, max: ValuePermission.MaxMinutes),
+            ValuesForMinutes = (int)Whole(a, "--values-for", 0, max: Wintrail.Collector.Pipeline.ValuePermission.MaxMinutes),
         };
         void Log(string m) => Console.Error.WriteLine($"[wintrail] {m}");
         using var recorder = Recorder.TryOpen(store, config, Log);
@@ -196,7 +196,7 @@ public static class Program
         }
         if (a.Option("--for") != null)
         {
-            int minutes = (int)Whole(a, "--for", 0, min: 1, max: ValuePermission.MaxMinutes);
+            int minutes = (int)Whole(a, "--for", 0, min: 1, max: Wintrail.Collector.Pipeline.ValuePermission.MaxMinutes);
             if (!RecorderLock.IsHeld(store.Root))
             {
                 Console.Error.WriteLine("no recorder is running (it would end the permission when it starts). Start one with `wintrail record --values-for <min>`.");

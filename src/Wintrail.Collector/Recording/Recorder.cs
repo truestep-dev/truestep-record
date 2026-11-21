@@ -24,8 +24,11 @@ public sealed record RecorderConfig
     /// <summary>Keep value/name changes of application chrome (status bars, ribbons) that are filtered as noise (<c>--keep-chrome-changes</c>).</summary>
     public bool KeepChromeChanges { get; init; }
     public RetentionPolicy Retention { get; init; } = RetentionPolicy.Default;
-    /// <summary>Start the time-boxed value permission for this many minutes when recording starts (<c>--values-for</c>;
-    /// 0 = off, the default). Any permission left from before is always ended first.</summary>
+    /// <summary>The time-boxed value permission (the tray's "record input values for n minutes"). Null = the data
+    /// directory's own (<see cref="RecordingStore.Values"/>, <c>values.json</c>, which <c>wintrail values</c> reaches).</summary>
+    public IValuePermission? ValuePermission { get; init; }
+    /// <summary>Open the value permission for this many minutes when recording starts (<c>--values-for</c>; 0 = off,
+    /// the default). A window left from before is always ended first.</summary>
     public int ValuesForMinutes { get; init; }
     /// <summary>Clear the pause flag when the recording starts (the CLI does; the tray app keeps a pause across restarts).</summary>
     public bool ResumeOnStart { get; init; } = true;
@@ -66,13 +69,14 @@ public sealed class Recorder : IDisposable
         if (@lock == null) return null;
         try
         {
+            IValuePermission permission = config.ValuePermission ?? store.Values;
             var privacy = new PrivacyOptions
             {
                 AllowedApps = new(config.AllowedApps, StringComparer.OrdinalIgnoreCase),
                 ValueApps = new(config.ValueApps, StringComparer.OrdinalIgnoreCase),
                 AllowedFolders = config.Folders.Select(Path.GetFullPath).ToList(),
                 HashKey = store.GetOrCreateHashKey(),
-                ValuesAllowedAt = store.Values.AllowsAt,
+                ValuePermission = permission,
             };
             var id = RecordingStore.NewRecordingId(DateTimeOffset.Now);
             var privacyFilter = new PrivacyFilter(privacy); // the keyed HMAC for clipboard text
@@ -80,7 +84,7 @@ public sealed class Recorder : IDisposable
             var desktop = new DesktopContext(new DesktopOptions
             {
                 ReadValues = config.ReadValues,
-                TemporaryValues = () => store.Values.IsActive,
+                TemporaryValues = () => permission.IsActive(DateTimeOffset.Now),
                 ValueDenyApps = denyValues,
                 IsAppAllowed = privacy.AllowsApp,
                 UiaStructureApps = new(config.UiaStructureApps, StringComparer.OrdinalIgnoreCase),
@@ -94,14 +98,17 @@ public sealed class Recorder : IDisposable
             });
             var sources = new List<ISource>
             {
-                new ExcelSource(ExcelSourceOptions.ForPrivacy(privacy.AllowsApp, config.ReadValues, denyValues, log, () => desktop.IsPaused, () => store.Values.IsActive)),
+                new ExcelSource(ExcelSourceOptions.ForPrivacy(privacy.AllowsApp, config.ReadValues, denyValues, log, () => desktop.IsPaused, () => permission.IsActive(DateTimeOffset.Now))),
             };
             sources.AddRange(DesktopSources.Create(desktop));
 
             store.Log ??= log;
             if (config.ResumeOnStart) store.SetPaused(false);
-            store.Values.Stop(); // a value permission never survives a restart
-            if (config.ValuesForMinutes > 0) store.Values.Start(config.ValuesForMinutes, DateTimeOffset.Now);
+            if (permission is ValuePermission owned)
+            {
+                owned.Stop(); // a value permission never survives a restart
+                if (config.ValuesForMinutes > 0) owned.Start(config.ValuesForMinutes, DateTimeOffset.Now);
+            }
             if (store.Keys is InsecureTestKeyProvider)
                 log($"WARNING: the data key is NOT protected ({store.Keys.Kind}, {store.Keys.KeyFile}); for tests only");
             PipelineOptions Options(StoreEventSink sink) => new()
@@ -110,7 +117,7 @@ public sealed class Recorder : IDisposable
                 Privacy = privacy,
                 IsPaused = store.IsPaused,
                 PausedSince = store.PausedSince,
-                Values = store.Values,
+                Values = permission,
                 Elements = desktop.Refs,
                 SaveElements = sink.SaveElements,
                 Log = log,

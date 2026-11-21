@@ -277,25 +277,32 @@ let private isBrowser (exe: string) =
     | "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" | "opera.exe" | "vivaldi.exe" -> true
     | _ -> false
 
-/// Seq ranges [on, off) during which the user's time-boxed value permission was on (`values_on` / `values_off`).
+/// A period of the user's time-boxed value recording: from its `values_on` to its `values_off` (or the end of the
+/// recording). The markers carry the window's own start and end times, and the privacy filter decided by event time,
+/// so membership is by time too. `until` = MaxValue while still open.
+type ValueSpan =
+    { onSeq: int64
+      from: DateTimeOffset
+      until: DateTimeOffset }
+
 let valueWindows (events: Event list) =
-    let rec go (acc: (int64 * int64) list) (openAt: int64 option) (es: Event list) =
+    let isStop (e: Event) = match e.payload with Some(Payload.Recording(RecordingState.Stopped, _)) -> e.verb = "recording_state" | _ -> false
+    let rec go (acc: ValueSpan list) (opened: Event option) (es: Event list) =
         match es with
         | [] ->
-            match openAt with
-            | Some s -> List.rev ((s, Int64.MaxValue) :: acc)
+            match opened with
+            | Some on -> List.rev ({ onSeq = on.seq; from = on.t; until = DateTimeOffset.MaxValue } :: acc)
             | None -> List.rev acc
         | e :: rest ->
-            match e.verb, openAt with
-            | "values_on", None -> go acc (Some e.seq) rest
-            | "values_off", Some s -> go ((s, e.seq) :: acc) None rest
-            | "recording_state", Some s when (match e.payload with Some(Payload.Recording(RecordingState.Stopped, _)) -> true | _ -> false) ->
-                go ((s, e.seq) :: acc) None rest
-            | _ -> go acc openAt rest
+            match e.verb, opened with
+            | "values_on", None -> go acc (Some e) rest
+            | "values_off", Some on -> go ({ onSeq = on.seq; from = on.t; until = e.t } :: acc) None rest
+            | _, Some on when isStop e -> go ({ onSeq = on.seq; from = on.t; until = e.t } :: acc) None rest
+            | _ -> go acc opened rest
     go [] None (events |> List.sortBy (fun e -> e.seq))
 
-let private inWindows (windows: (int64 * int64) list) (seq: int64) =
-    windows |> List.exists (fun (a, b) -> seq > a && seq < b)
+let private inWindows (windows: ValueSpan list) (e: Event) =
+    e.verb <> "values_on" && e.verb <> "values_off" && windows |> List.exists (fun w -> e.t >= w.from && e.t < w.until)
 
 /// A value as shown in the pack. `input` = it is a typed value recorded while the value permission was on.
 let private valueText (lang: Lang) (input: bool) (v: ValueRepr) =
@@ -354,10 +361,10 @@ let private sessionWord (lang: Lang) (verb: string) =
     | v -> v
 
 /// One event as a short phrase (without time, app and refs).
-let describe (lang: Lang) (elements: ElementTable option) (windows: (int64 * int64) list) (e: Event) =
+let describe (lang: Lang) (elements: ElementTable option) (windows: ValueSpan list) (e: Event) =
     let subj = subjectText elements e
     let withSubj (ja: string) (en: string) = (tr lang ja en + (if subj = "" then "" else " " + subj)).Trim()
-    let input = inWindows windows e.seq
+    let input = inWindows windows e
     let change () =
         match e.before, e.after with
         | Some b, Some a -> " " + valueText lang input b + " → " + valueText lang input a
@@ -460,7 +467,7 @@ type private Ctx =
       win: Event list
       start: DateTimeOffset
       endT: DateTimeOffset
-      windows: (int64 * int64) list
+      windows: ValueSpan list
       bySeq: Map<int64, Event> }
 
 let private weight (tpl: Template) (section: string) =
@@ -545,8 +552,8 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
         items.Add(item "now.rec" Basis.Observed (tr c.lang $"記録は{word}（以降の操作は記録されていない）" $"The recording is {word} (nothing after that was recorded)") (last |> Option.map (fun e -> [ e.seq ]) |> Option.defaultValue []) (prio c "now" 800))
     | _ -> ()
     match c.windows |> List.tryLast with
-    | Some(on, off) when off = Int64.MaxValue ->
-        items.Add(item "now.values" Basis.Observed (tr c.lang "入力値の記録が有効（ユーザーが期間を決めて許可）" "Value recording is on (permitted by the user for a limited time)") [ on ] (prio c "now" 700))
+    | Some w when w.until = DateTimeOffset.MaxValue ->
+        items.Add(item "now.values" Basis.Observed (tr c.lang "入力値の記録が有効（ユーザーが期間を決めて許可）" "Value recording is on (permitted by the user for a limited time)") [ w.onSeq ] (prio c "now" 700))
     | _ -> ()
     match capture with
     | Some cap when cap.failure.IsNone ->
@@ -859,7 +866,7 @@ let private dataSection (c: Ctx) =
     let typed =
         c.win
         |> List.filter (fun e ->
-            inWindows c.windows e.seq
+            inWindows c.windows e
             && (e.verb = "value_change" || e.verb = "sheet_change" || e.verb = "text_change")
             && (match e.after with Some(ValueRepr.Text _) -> true | _ -> false))
         |> List.groupBy (fun e -> e.subject.ref |> Option.orElse (match e.payload with Some(Payload.Excel(b, s, a, _, _, _, _, _, _)) -> Some $"{b}|{s}|{a}" | _ -> None))
@@ -910,7 +917,7 @@ let private gapsSection (c: Ctx) (input: Input) =
               (tr c.lang "記録するのは、ユーザーが許可したアプリでの操作の事実だけ。スクリーンショット、打った文字の内容、文書・メール・クリップボードの中身は記録しない。"
                    "Only facts about actions in the applications the user allowed are recorded. No screenshots, no typed characters, no document, e-mail or clipboard contents.")
               [] (prio c "gaps" 999) with removable = false })
-    let typedInWindow = c.win |> List.exists (fun e -> inWindows c.windows e.seq && (match e.after with Some(ValueRepr.Text _) -> e.verb <> "itemstatus_change" | _ -> false))
+    let typedInWindow = c.win |> List.exists (fun e -> inWindows c.windows e && (match e.after with Some(ValueRepr.Text _) -> e.verb <> "itemstatus_change" | _ -> false))
     if typedInWindow then
         add "gaps.values" (tr c.lang "入力値は、ユーザーが期間を決めて許可した間に記録されたものだけを含む。それ以外の値は伏せ字か未取得。" "Typed values appear only where the user permitted value recording for a limited time; other values are masked or were not read.") [] 600
     else

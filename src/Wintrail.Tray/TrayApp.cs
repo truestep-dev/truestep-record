@@ -79,7 +79,7 @@ internal sealed class TrayApp : ApplicationContext
         _purge = Item(_t.PurgeAll, async (_, _) => await PurgeAll());
         _exit = Item(_t.Exit, async (_, _) => await ExitAsync());
         _values = new ToolStripMenuItem(_t.ValuesMenu);
-        foreach (var minutes in ValuePermission.MinuteChoices)
+        foreach (var minutes in Wintrail.Collector.Pipeline.ValuePermission.MinuteChoices)
             _values.DropDownItems.Add(Item(_t.ValuesFor(minutes), (_, _) => StartValues(minutes)));
         _valuesStop = Item(_t.ValuesStop, (_, _) => StopValues());
         _values.DropDownItems.Add(new ToolStripSeparator());
@@ -111,6 +111,8 @@ internal sealed class TrayApp : ApplicationContext
         _timer.Start();
 
         SystemEvents.SessionEnded += OnSessionEnded;
+        SystemEvents.SessionSwitch += OnSessionSwitch;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
         DeleteTempFiles(); // left over from a crash or a killed process
         _recorder.Start();
         RefreshStats(force: true);
@@ -225,6 +227,20 @@ internal sealed class TrayApp : ApplicationContext
         _log.Write($"value recording on until {w.Until:HH:mm}");
         _icon.ShowBalloonTip(5000, _t.AppTitle, _t.ValuesStarted, ToolTipIcon.Info);
         UpdateUi();
+    }
+
+    /// <summary>The owner ends the value window on lock, disconnect and sleep (the recorder does too, from its session
+    /// events; ending twice is harmless).</summary>
+    private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionLogoff
+            or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect)
+            _store.Values.Stop();
+    }
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Suspend) _store.Values.Stop();
     }
 
     private void StopValues()
@@ -390,6 +406,8 @@ internal sealed class TrayApp : ApplicationContext
         if (disposing)
         {
             SystemEvents.SessionEnded -= OnSessionEnded;
+            SystemEvents.SessionSwitch -= OnSessionSwitch;
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             _timer.Dispose();
             _icon.Visible = false;
             _icon.Dispose();
