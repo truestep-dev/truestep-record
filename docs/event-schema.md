@@ -134,7 +134,7 @@ What the collector writes for key presses (`Input` payload `keys`):
 | Key press | Verb | `keys` | `count` |
 |---|---|---|---|
 | characters (incl. Shift+letter, AltGr), Space, Backspace, arrows, Home / End / PageUp / PageDown | `key` | absent | keys in the burst (coalesced; a burst ends after 0.5 s without typing, after 1 s, or on another input) |
-| Enter, Escape, Delete, Tab (optionally with Shift: `"Shift+Tab"`) | `key` | `"Enter"` `"Escape"` `"Delete"` `"Tab"` | absent (one event each) |
+| Enter, Escape, Delete, Tab, PrintScreen (optionally with Shift: `"Shift+Tab"`) | `key` | `"Enter"` `"Escape"` `"Delete"` `"Tab"` `"PrintScreen"` | absent (one event each) |
 | F1–F24, with or without modifiers | `shortcut` | `"F5"`, `"Shift+F12"` | absent |
 | Ctrl / Alt / Win + key | `shortcut` | `"Ctrl+S"`, `"Alt+F4"`, `"Ctrl+Shift+Z"` | absent |
 | Ctrl+C, Ctrl+Insert / Ctrl+X, Shift+Delete / Ctrl+V, Shift+Insert | `copy` / `cut` / `paste` | the combination | absent |

@@ -6,10 +6,11 @@ possible, and that you stay in control of it.
 
 ## What is never recorded
 
-* **Screenshots or screen images.** There is no capture code.
+* **Screenshots or screen images.** There is no capture code. When *you* take a screen capture, wintrail records that
+  you did, the region and the windows under it — never the image (see [Lineage](#lineage)).
 * **Keystroke contents.** Input is recorded as the *fact* of a click, key press, paste or shortcut. For shortcuts the key
   combination is kept (`Ctrl+S`); typed characters are not (see [Keyboard](#keyboard)).
-* **Mouse movement.** Only button presses.
+* **Mouse movement.** Only button presses (the release too, only while a screen-capture tool's overlay is in front).
 * **E-mail bodies, document contents, clipboard contents.** The clipboard is recorded as its formats; only with
   `--clipboard-text` also the text's length and a keyed hash (see [Clipboard](#clipboard)).
 * **Anything from applications you did not allow.**
@@ -259,6 +260,33 @@ records where content came from and went to, not the content ([browser.md](brows
   observed: a compromised renderer could read it and compute hashes of guesses, so treat these hashes like the
   clipboard hashes (they match equal content; they do not hide content that is easy to guess).
 * **When the site's page is not understood** (a redesign), nothing AI-specific is recorded; the health shows it.
+
+## Lineage
+
+To answer "where did this value come from?" ([lineage.md](lineage.md)) the recorder keeps a few facts at operation
+time. **Newly recorded:**
+
+* **Clipboard sequence numbers** (`clipSeq`) on clipboard changes and on copies, cuts and pastes: a counter of the
+  window station, read without opening the clipboard. It says *which* content, never what.
+* **Excel ranges** of copies and pastes (book, sheet, address of the selection). Excel's selection is kept in memory
+  for this; it is written as events only with `--selection`. No cell value is read for it.
+* **Paste / copy / cut commands** clicked in menus or on buttons (by the command's name).
+* **Whether a clipboard change came from the clipboard history** (Win+V).
+* **Screen captures**: the tool (or PrintScreen), the mode, the **region** (screen coordinates rounded to 8 pixels —
+  the only time the mouse hook keeps positions, and only while the capture overlay is in front), the **top-level
+  windows under it** (application, window ref, title — redacted like every title; applications that are not recorded,
+  and password managers, only as "(not recorded app)"), the UI Automation element at its centre (recorded
+  applications only), the clipboard number and the **image size** (from the bitmap header). The capture tools' and the
+  clipboard history's own clipboard changes are recorded as formats and number only, even if those tools are not in
+  your allow list.
+* **Desktop AI apps** (ChatGPT, Claude, Copilot, when allowed): as for AI chat sites — the prompt's kind, a keyed hash
+  of the prompt, a keyed hash of the window title as the conversation, the turn number, pasted images by clipboard
+  number. The composer's text is read once when you send, to classify and hash it, and then dropped; it is kept as
+  text only inside the value window.
+
+**Not recorded:** pixels or image contents; the prompt or answer text outside the value window; file contents or
+file names (only keyed name hashes, from the browser probe); clipboard contents beyond what [Clipboard](#clipboard)
+says; mouse positions outside a capture overlay.
 
 ## Paths, URLs, executables
 
