@@ -7,3 +7,25 @@ M:System.Runtime.InteropServices.Marshal.GetObjectForNativeVariant(System.IntPtr
 M:System.Runtime.InteropServices.Marshal.GetObjectForNativeVariant``1(System.IntPtr);Use Wintrail.Com.Dispatch (object results come back as owners).
 M:System.Runtime.InteropServices.Marshal.Release(System.IntPtr);Raw refcounting belongs in Wintrail.Com (NativeComPtr).
 M:System.Runtime.InteropServices.Marshal.AddRef(System.IntPtr);Raw refcounting belongs in Wintrail.Com (NativeComPtr).
+M:Interop.UIAutomationClient.IUIAutomationElement.SetFocus;wintrail observes: never move the focus of the observed application.
+M:Interop.UIAutomationClient.IUIAutomationElement.GetCurrentPattern(System.Int32);wintrail never acquires control patterns (their methods act on the application; reading patterns can trigger providers). Use cached properties.
+M:Interop.UIAutomationClient.IUIAutomationElement.GetCurrentPatternAs(System.Int32,System.Guid@);wintrail never acquires control patterns. Use cached properties.
+M:Interop.UIAutomationClient.IUIAutomationElement.GetCachedPattern(System.Int32);wintrail never acquires control patterns. Use cached properties.
+M:Interop.UIAutomationClient.IUIAutomationElement.GetCachedPatternAs(System.Int32,System.Guid@);wintrail never acquires control patterns. Use cached properties.
+M:Interop.UIAutomationClient.IUIAutomationInvokePattern.Invoke;wintrail observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationExpandCollapsePattern.Expand;wintrail observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationExpandCollapsePattern.Collapse;wintrail observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationSelectionItemPattern.Select;wintrail observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationSelectionItemPattern.AddToSelection;wintrail observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationSelectionItemPattern.RemoveFromSelection;wintrail observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationTogglePattern.Toggle;wintrail observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationValuePattern.SetValue(System.String);wintrail observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationLegacyIAccessiblePattern.DoDefaultAction;wintrail observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationLegacyIAccessiblePattern.Select(System.Int32);wintrail observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationLegacyIAccessiblePattern.SetValue(System.String);wintrail observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationScrollItemPattern.ScrollIntoView;wintrail observes: never act on the observed application.
+M:Interop.UIAutomationClient.IAccessible.accSelect(System.Int32,System.Object);wintrail observes: never move the selection or focus of the observed application.
+M:Interop.UIAutomationClient.IAccessible.accDoDefaultAction(System.Object);wintrail observes: never act on the observed application.
+M:Interop.UIAutomationClient.IAccessible.set_accValue(System.Object,System.String);wintrail observes: never change the observed application.
+M:Windows.Win32.UI.Accessibility.IAccessible.accSelect(System.Int32,System.Object);wintrail observes: never move the selection or focus of the observed application.
+M:Windows.Win32.UI.Accessibility.IAccessible.accDoDefaultAction(System.Object);wintrail observes: never act on the observed application.

@@ -43,14 +43,24 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
 
     private static string KeyOf(RawEvent e) => $"{e.Verb}|{e.App?.Pid}|{e.Subject.Key}";
 
+    /// <summary>Per process: the subject of the latest focus report. A focus that comes back to an element after the
+    /// focus was elsewhere is a new event, not a repeat (A → B → A within the window must stay three focus events).</summary>
+    private readonly Dictionary<int, string> _lastFocus = [];
+
     /// <summary>Adds one raw event; returns the fused events that can no longer change (older than the window).</summary>
     public IReadOnlyList<FusedEvent> Push(RawEvent e)
     {
         var ready = FlushExpired(e.Time);
-        if (!e.IsCause)
+        bool focusReturned = false;
+        if (e.Verb == "focus" && e.App is { } fa)
+        {
+            focusReturned = _lastFocus.TryGetValue(fa.Pid, out var last) && last != e.Subject.Key;
+            _lastFocus[fa.Pid] = e.Subject.Key;
+        }
+        if (!e.IsCause && !focusReturned)
         {
             var key = KeyOf(e);
-            var p = _pending.FirstOrDefault(x => !x.Merged.IsCause && KeyOf(x.Merged) == key && e.Time - x.FirstTime <= Window);
+            var p = _pending.LastOrDefault(x => !x.Merged.IsCause && KeyOf(x.Merged) == key && e.Time - x.FirstTime <= Window);
             if (p != null)
             {
                 Merge(p, e);

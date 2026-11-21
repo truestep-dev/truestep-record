@@ -86,7 +86,7 @@ What it does **not** protect against:
 * **Metadata.** For queries and retention, these columns are stored in clear text: time, `seq`, verb, actor,
   executable file name (`EXCEL.EXE`), the short refs (`e12`, `w3`) and `causedBy`. They show *when* and *in which
   applications* you worked, not what was on the screen.
-* **Exports.** `wintrail export` writes plain JSONL; protect exported files yourself.
+* **Exports.** `wintrail export` writes plain (unencrypted) JSONL, OCEL or XES; protect exported files yourself.
 * **The hash key** (`key.bin`, used for value hashes) is not encrypted: whoever can read your files can use it to test
   guesses against hashed values, as before.
 
@@ -99,6 +99,29 @@ protects nothing.
 * Executables are recorded by file name only (`EXCEL.EXE`), never with their installation path.
 * The user profile directory is written as `~` (`~\Documents\invoice.xlsx`), so user names in paths are not recorded.
 * URLs keep scheme, host and path; query strings and fragments (which often carry ids and tokens) are removed.
+
+## Exports
+
+`wintrail export --format ocel|xes` ([export.md](export.md)) re-arranges a recording for process-mining tools. It
+**never adds anything that is not already in the recording**:
+
+* It reads only `events.jsonl` and `elements.json` of that recording — no live UI, no files, no `key.bin`. Nothing is
+  re-read, un-masked or looked up.
+* Values keep their form: `Masked` stays masked (type, `len` and — only when recorded — the keyed `hash`); a password
+  field's value stays length-only. Only values the recording holds as `Text` (labels, item status, values of
+  value-allowlisted applications) appear as text. XES carries no values at all.
+* What the export does add is structure computed from recorded fields: ids (`<recording id>#<seq>`,
+  `application:<exe>`, `file:<path>`, `clipboard:<hash>`), joins of recorded lists, the rendered element path from
+  `elements.json`, the activity name (verb + recorded name), and relationships — including "this value has the same
+  hash as that clipboard item", which the recorded hashes already reveal.
+* The recorder's bookkeeping (`recording_state` with its reason text, `source_health`) is left out unless
+  `--include-recorder`.
+
+The tests check this: every string value in an OCEL or XES export of the sample is a recorded string, a join of
+recorded strings, a derived id, a verb + recorded name, a time or a structural word.
+
+An export is a copy: it does not follow `wintrail purge`, and hashes in it can be linked by whoever holds `key.bin` of
+the same installation. Treat it like the recording.
 
 ## You stay in control
 

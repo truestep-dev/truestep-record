@@ -205,3 +205,159 @@ public class VmMultiApp2Tests
         Assert.False(ClipboardReports.IsRepeat(null, copied, false));
     }
 }
+
+/// <summary>Follow-ups from the Office dialog run (wintrail-wt-multi4): formula box d3 (seq 185–191) and
+/// "Want to save your changes?" d4 (seq 339–343).</summary>
+public class VmMultiApp4Tests
+{
+    private static readonly DateTimeOffset T = new(2026, 11, 21, 6, 30, 0, TimeSpan.Zero);
+
+    /// <summary>(1) dialog_open said modal false, the foreground 11 ms later modal true.</summary>
+    [Fact]
+    public void ModalIsStickyPerDialog()
+    {
+        var refs = new RefRegistry();
+        var d3 = refs.TopLevel(0x95028A, "NUIDialog");
+        Assert.True(refs.Modal(d3, true));            // owner disabled (seen at open after a short wait, or at foreground)
+        Assert.True(refs.Modal(d3, false));           // window_hide: the owner is enabled again
+        Assert.True(refs.Modal(d3, null));
+        var find = refs.TopLevel(0x123, "#32770");    // a modeless dialog (Find) stays non-modal
+        Assert.False(refs.Modal(find, false));
+    }
+
+    /// <summary>(2) title_change to the dialog's own title right after dialog_open (seq 186, 340);
+    /// (3) name_change of its buttons and icon while it builds itself (seq 189–191, 343).</summary>
+    [Fact]
+    public void DialogsBuildingThemselvesAreNotReported()
+    {
+        var refs = new RefRegistry();
+        var d3 = refs.TopLevel(0x95028A, "NUIDialog");
+        var opened = T.AddSeconds(44.723);
+        refs.NoteDialogOpen(d3, opened, "Microsoft Excel");
+        Assert.True(DialogNoise.IsOwnTitle(refs.DialogOpenInfo(d3)?.title, "Microsoft Excel"));
+        Assert.False(DialogNoise.IsOwnTitle("Microsoft Excel", "Microsoft Excel - Book1"));
+        Assert.False(DialogNoise.IsOwnTitle(null, "Microsoft Excel"));
+        Assert.False(DialogNoise.IsOwnTitle("", ""));
+
+        var at = refs.DialogOpenInfo(d3)?.at;
+        Assert.True(DialogNoise.IsBuilding(at, T.AddSeconds(44.746)));   // Yes
+        Assert.True(DialogNoise.IsBuilding(at, T.AddSeconds(44.806)));   // Information Icon
+        Assert.True(DialogNoise.IsBuilding(at, T.AddSeconds(44.808)));   // No
+        Assert.False(DialogNoise.IsBuilding(at, T.AddSeconds(46.5)));    // a later rename is a real change
+        Assert.False(DialogNoise.IsBuilding(null, T.AddSeconds(44.746)));
+        Assert.Null(refs.DialogOpenInfo(refs.TopLevel(0x777, "#32770")));
+    }
+}
+
+/// <summary>Focus on an Office dialog's own button (multi4 old seq 187 "Yes", 341 "Save") had topLevelRef w5: Office
+/// raises the focus WinEvent on its main window, and the NetUI button has no window handle of its own.</summary>
+public class VmMultiApp4FocusTests
+{
+    private const long XlMain = 0xDE05B4, FormulaBox = 0x95028A, NetUiInDialog = 0x9502A0;
+
+    [Fact]
+    public void AWindowlessButtonInAnOfficeDialogBelongsToTheDialog()
+    {
+        // Yes (no handle) → pane (no handle) → NetUIHWND (child of the NUIDialog)
+        Assert.Equal(NetUiInDialog, PathBuilder.FirstWindowHandle([0, 0, NetUiInDialog, FormulaBox]));
+        Assert.Equal(0, PathBuilder.FirstWindowHandle([0, 0]));
+
+        var refs = new RefRegistry();
+        var w5 = refs.TopLevel(XlMain, "XLMAIN");
+        var d3 = refs.TopLevel(FormulaBox, "NUIDialog");
+        var yes = refs.Element(new ElementInfo { Pid = 6300, RuntimeId = "42.9831050.2.1", ControlTypeId = UiaIds.ButtonType, Name = "Yes" });
+        long ownRoot = FormulaBox;    // GA_ROOT of the NetUIHWND
+        long reliable = Wintrail.Collector.Sources.Desktop.Os.WinEventSource.ReliableWindow(viaFocused: true, eventRoot: XlMain, elementOwnRoot: ownRoot);
+        long top = refs.ResolveTopLevel(yes, reliable, fallback: XlMain, exists: _ => true);
+        Assert.Equal(d3, refs.TopLevel(top, (string?)null));                          // was w5
+        Assert.Equal(FormulaBox, refs.KnownTopLevel(yes));                             // remembered: no second walk
+        Assert.NotEqual(w5, d3);
+    }
+}
+
+/// <summary>Focus-jump audit (wintrail-wt4-default seq 36, wintrail-wt-ime2 seq 41): the third Shift+Tab moved the focus
+/// back to cmbKind within 300 ms of the first visit, and fusion merged it into that earlier focus (count 2), which hid
+/// the jump. Guards against wintrail itself moving focus.</summary>
+public class FocusAuditTests
+{
+    private static readonly DateTimeOffset T = new(2026, 11, 21, 5, 26, 39, TimeSpan.Zero);
+    private static readonly RawApp App = new(7740, "WpfOrderApp.exe", "受注入力 - WpfOrderApp", "Wpf");
+
+    [Fact]
+    public void AFocusThatReturnsToAnElementIsNotMergedIntoItsEarlierVisit()
+    {
+        var f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500));
+        RawEvent Focus(double s, string r) => new(SourceNames.Uia, T.AddSeconds(s), "focus", new RawSubject("Element") { Ref = r }) { App = App };
+        f.Push(Focus(0.2038, "e4"));   // cmbKind
+        f.Push(Focus(0.2671, "e3"));   // txtAmount
+        f.Push(Focus(0.3300, "e4"));   // back to cmbKind (was merged: count 2)
+        f.Push(Focus(0.3350, "e4"));   // a real repeat (WinEvent + UIA reports) is still merged
+        var outp = f.FlushAll();
+        Assert.Equal(["e4", "e3", "e4"], outp.Select(o => o.Event.Subject.Ref));
+        Assert.Equal([1, 1, 2], outp.Select(o => o.Count));
+    }
+
+    /// <summary>Win32 functions that move focus, activate windows or send input / messages must never be declared.
+    /// (UIA and MSAA actions are banned in BannedSymbols.txt, RS0030.)</summary>
+    [Fact]
+    public void NoFocusOrInputMovingWin32FunctionIsDeclared()
+    {
+        string[] forbidden =
+        [
+            "SetFocus", "SetForegroundWindow", "SetActiveWindow", "BringWindowToTop", "SwitchToThisWindow", "AttachThreadInput",
+            "ShowWindow", "SetWindowPos", "PostMessage", "SendMessage", "SendNotifyMessage", "SendInput", "keybd_event",
+            "mouse_event", "SetCursorPos", "AllowSetForegroundWindow", "LockSetForegroundWindow", "SetKeyboardState",
+            "ActivateKeyboardLayout", "ImmSetOpenStatus", "ImmSetConversionStatus", "EnableWindow",
+        ];
+        var files = Directory.GetFiles(Path.Combine(Repo.Root, "src"), "NativeMethods.txt", SearchOption.AllDirectories);
+        Assert.NotEmpty(files);
+        foreach (var file in files)
+            foreach (var line in File.ReadAllLines(file).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith("//", StringComparison.Ordinal)))
+                Assert.DoesNotContain(line, forbidden);
+        var banned = File.ReadAllText(Path.Combine(Repo.Root, "BannedSymbols.txt"));
+        foreach (var api in new[] { "IUIAutomationElement.SetFocus", "IUIAutomationElement.GetCurrentPattern(", "IUIAutomationInvokePattern.Invoke",
+                     "IUIAutomationExpandCollapsePattern.Expand", "IUIAutomationSelectionItemPattern.Select", "IUIAutomationLegacyIAccessiblePattern.DoDefaultAction",
+                     "IAccessible.accSelect", "IAccessible.accDoDefaultAction" })
+            Assert.Contains(api, banned);
+    }
+}
+
+public class DialogDeepAndBuildTests
+{
+    private sealed record Node(int Type, string? Name, params Node[] Children);
+
+    private static IReadOnlyList<(Node, DialogChild)> Kids(Node n) => n.Children.Select(c => (c, new DialogChild(c.Type, c.Name))).ToList();
+
+    [Fact]
+    public void DeepButtonSearchIsBoundedAndSkipsLists()
+    {
+        const int Pane = UiaIds.PaneType, Button = UiaIds.ButtonType, List = 50008, Group = 50026;
+        // Explorer Save As-like: buttons three levels down, a big file list that must not be entered
+        var files = new Node(List, "Items View", Enumerable.Range(0, 500).Select(i => new Node(Button, $"file{i}")).ToArray());
+        var dialog = new Node(UiaIds.WindowType, "Save As",
+            new Node(Pane, null, new Node(Group, null, new Node(Pane, null, new Node(Button, "Save"), new Node(Button, "Cancel")))),
+            new Node(Pane, "Shell Folder View", files),
+            new Node(Button, "Help"));
+        Assert.Equal(["Help", "Save", "Cancel"], DialogContent.DeepButtons(dialog, Kids));
+        // deeper than 4 levels: not searched
+        var deep = new Node(Pane, null, new Node(Pane, null, new Node(Pane, null, new Node(Pane, null, new Node(Pane, null, new Node(Button, "Too deep"))))));
+        Assert.Empty(DialogContent.DeepButtons(deep, Kids));
+        // node budget: 60 panes side by side, each with a button; at most 50 containers are queried
+        var wide = new Node(Pane, null, Enumerable.Range(0, 60).Select(i => new Node(Pane, null, new Node(Button, $"b{i}"))).ToArray());
+        int queried = 0;
+        var buttons = DialogContent.DeepButtons(wide, n => { queried++; return Kids(n); });
+        Assert.True(queried <= DialogContent.DeepMaxNodes, $"{queried} containers queried");
+        Assert.True(buttons.Count <= DesktopEvents.MaxDialogItems);
+    }
+
+    /// <summary>Save As (multi5): "Save Fields" name changes ~740 ms after dialog_open.</summary>
+    [Fact]
+    public void BuildUpWindowLastsUntilTheFirstInput()
+    {
+        var o = new DateTimeOffset(2026, 11, 21, 8, 0, 0, TimeSpan.Zero);
+        Assert.True(DialogNoise.IsBuilding(o, o.AddMilliseconds(740)));
+        Assert.True(DialogNoise.IsBuilding(o, o.AddMilliseconds(1400), lastInput: o.AddSeconds(-3)));   // input before the dialog
+        Assert.False(DialogNoise.IsBuilding(o, o.AddMilliseconds(900), lastInput: o.AddMilliseconds(600))); // the user acted: real changes
+        Assert.False(DialogNoise.IsBuilding(o, o.AddMilliseconds(1600)));
+    }
+}

@@ -25,8 +25,11 @@ public static class Program
           wintrail pause | resume     pause/resume the running recording (events are discarded while paused)
           wintrail view [<id>] [--since <seq>] [--budget <tokens>]
                                       print the timeline as text (what Claude sees through MCP)
-          wintrail export [<id>] --out <file> [--elements <file>]
-                                      write a recording's events as JSONL (and its element table as JSON)
+          wintrail export [<id>] --out <file> [--format jsonl|ocel|xes] [--elements <file>] [--case window|day] [--include-recorder]
+                                      export a recording: jsonl (default) writes its events as stored (--elements: also
+                                      its element table as JSON); ocel = OCEL 2.0 JSON and xes = IEEE 1849 XES for process
+                                      mining (--case: XES trace per window stint or day; --include-recorder: keep
+                                      recording_state / source_health). See docs/export.md.
           wintrail purge [<id>] --yes delete one recording, or everything incl. the data key and the hash key
           wintrail prune [--retain-days <n>] [--max-size-mb <n>]
                                       apply retention now
@@ -196,20 +199,30 @@ public static class Program
     {
         var id = ResolveId(store, a);
         var outPath = a.Option("--out") ?? throw new ArgumentException("export needs --out <file>");
-        // TODO: OCEL 2.0 / XES exporters.
+        var format = a.Option("--format") ?? "jsonl";
         var events = store.Reader.ReadEvents(id);
-        WriteJsonl(outPath, events.Lines);
-        Console.WriteLine($"exported {id} -> {outPath} ({events.Lines.Count} events)");
-        WarnUnreadable(events);
-        if (a.Option("--elements") is { } elementsPath)
+        if (format == "jsonl")
         {
-            if (store.Reader.ReadElementsJson(id) is { } json)
+            WriteJsonl(outPath, events.Lines);
+            if (a.Option("--elements") is { } elementsPath)
             {
-                File.WriteAllText(elementsPath, json);
-                Console.WriteLine($"element table -> {elementsPath}");
+                if (store.Reader.ReadElementsJson(id) is { } json)
+                {
+                    File.WriteAllText(elementsPath, json);
+                    Console.WriteLine($"element table -> {elementsPath}");
+                }
+                else Console.Error.WriteLine($"{id} has no element table");
             }
-            else Console.Error.WriteLine($"{id} has no element table");
         }
+        else
+        {
+            if (a.Option("--elements") != null) throw new ArgumentException("--elements applies to --format jsonl only (OCEL includes the element table)");
+            var text = Wintrail.Export.Exporter.Export(
+                events.Lines, store.Reader.ReadElementsJson(id), format, a.Option("--case") ?? "window", a.Flag("--include-recorder"));
+            File.WriteAllText(outPath, text, new UTF8Encoding(false));
+        }
+        Console.WriteLine($"exported {id} -> {outPath} ({format}, {events.Lines.Count} events)");
+        WarnUnreadable(events);
         return 0;
     }
 
@@ -290,7 +303,7 @@ public static class Program
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--no-paths", "--office-command-bars"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--no-paths", "--office-command-bars", "--include-recorder"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }

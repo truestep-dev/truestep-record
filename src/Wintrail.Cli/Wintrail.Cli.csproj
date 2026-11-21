@@ -12,6 +12,7 @@
   <ItemGroup>
     <ProjectReference Include="../Wintrail.Collector/Wintrail.Collector.csproj" />
     <ProjectReference Include="../Wintrail.Render/Wintrail.Render.fsproj" />
+    <ProjectReference Include="../Wintrail.Export/Wintrail.Export.fsproj" />
   </ItemGroup>
 
   <ItemGroup>

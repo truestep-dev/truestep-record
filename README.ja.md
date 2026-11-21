@@ -39,7 +39,7 @@ B3 が変わった」「Excel から 12 文字のテキストがクリップボ�
 +17.010 #19  file~   "orders.db" ~\AppData\Local\SampleOrderApp\orders.db (1.2MB) (SampleOrderApp.exe)  causedBy=#17
 ```
 
-同じ出来事は手元の暗号化された SQLite ストアに保存され、JSON Lines で書き出せます（[docs/event-schema.md](docs/event-schema.md)、
+同じ出来事は手元の暗号化された SQLite ストアに保存され、JSON Lines（または OCEL 2.0 / XES）で書き出せます（[docs/event-schema.md](docs/event-schema.md)、
 [schema/wintrail-event.schema.json](schema/wintrail-event.schema.json)）。テキスト表示の仕様は
 [docs/text-format.md](docs/text-format.md)、架空の記録例は [samples/](samples/) にあります。
 
@@ -61,6 +61,7 @@ wintrail status                       # 記録の一覧・容量・一時停止�
 wintrail pause | resume
 wintrail view [<記録>] [--since <seq>] [--budget <トークン数>]
 wintrail export [<記録>] --out events.jsonl [--elements elements.json]
+wintrail export [<記録>] --format ocel --out log.json   # OCEL 2.0 / --format xes: プロセスマイニング用 (docs/export.md)
 wintrail purge [<記録>] --yes
 wintrail prune [--retain-days 30] [--max-size-mb 1024]   # record は開始時と毎日これを適用
 wintrail migrate                      # 旧版の記録（events.jsonl）をストアに取り込む

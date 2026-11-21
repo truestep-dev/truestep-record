@@ -125,7 +125,8 @@ public sealed class InputSource(DesktopContext context) : ISource
     {
         long n = Interlocked.Read(ref _hookCalls);
         return $"events={Interlocked.Read(ref _emitted)} dropped={Interlocked.Read(ref _dropped)} " +
-               $"hook{{avgUs={(n == 0 ? 0 : (double)Interlocked.Read(ref _hookTotalUs) / n):F1} maxUs={Interlocked.Read(ref _hookMaxUs)}}} uia{{{w.Stats()}}}";
+               $"hook{{avgUs={(n == 0 ? 0 : (double)Interlocked.Read(ref _hookTotalUs) / n):F1} maxUs={Interlocked.Read(ref _hookMaxUs)} " +
+               $"deliveryMaxMs={Interlocked.Read(ref _deliveryMaxMs)} deliveredLate={Interlocked.Read(ref _deliveryLate)}}} uia{{{w.Stats()}}}";
     }
 
     // ------------------------------------------------------------------ hook callbacks: copy a few fields, enqueue, return
@@ -146,6 +147,7 @@ public sealed class InputSource(DesktopContext context) : ISource
                 long t0 = Stopwatch.GetTimestamp();
                 var s = (MSLLHOOKSTRUCT*)(nint)lParam;
                 Enqueue(new RawInput(true, msg, 0, s->pt.X, s->pt.Y, t0));
+                Delivery(s->time);
                 Measure(t0);
             }
         }
@@ -159,10 +161,22 @@ public sealed class InputSource(DesktopContext context) : ISource
             long t0 = Stopwatch.GetTimestamp();
             var s = (KBDLLHOOKSTRUCT*)(nint)lParam;
             Enqueue(new RawInput(false, (uint)(nuint)wParam, (int)s->vkCode, 0, 0, t0, PInvoke.GetForegroundWindow()));
+            Delivery(s->time);
             Measure(t0);
         }
         return PInvoke.CallNextHookEx(_keyHook, code, wParam, lParam);
     }
+
+    /// <summary>How late the system delivered the input to the hook (GetTickCount steps of 15.6 ms): a stalled hook
+    /// thread delays every keystroke of the desktop (up to LowLevelHooksTimeout), which this would show.</summary>
+    private void Delivery(uint osTime)
+    {
+        long ms = unchecked((int)(PInvoke.GetTickCount() - osTime));
+        if (ms > Interlocked.Read(ref _deliveryMaxMs)) Interlocked.Exchange(ref _deliveryMaxMs, ms);
+        if (ms >= 100) Interlocked.Increment(ref _deliveryLate);
+    }
+
+    private long _deliveryMaxMs, _deliveryLate;
 
     private void Measure(long t0)
     {
@@ -211,6 +225,7 @@ public sealed class InputSource(DesktopContext context) : ISource
                 try
                 {
                     var t = StampTime(r.Stamp);
+                    context.InputSeen(t);
                     if (r.Mouse)
                     {
                         Write(Slice(slicer.Interrupt()));
