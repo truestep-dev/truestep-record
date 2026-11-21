@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- `wintrail` command. Builds anywhere; `record` runs on Windows only. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>wintrail</AssemblyName>
+    <RootNamespace>Wintrail.Cli</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Wintrail.Collector/Wintrail.Collector.csproj" />
+    <ProjectReference Include="../Wintrail.Render/Wintrail.Render.fsproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="../../BannedSymbols.txt" />
+    <InternalsVisibleTo Include="Wintrail.Collector.Tests" />
+  </ItemGroup>
+
+</Project>

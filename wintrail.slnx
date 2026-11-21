@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Wintrail.Cli/Wintrail.Cli.csproj" />
     <Project Path="src/Wintrail.Collector/Wintrail.Collector.csproj" />
     <Project Path="src/Wintrail.Com/Wintrail.Com.csproj" />
     <Project Path="src/Wintrail.Mcp/Wintrail.Mcp.fsproj" />
