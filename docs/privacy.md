@@ -26,6 +26,8 @@ possible, and that you stay in control of it.
 | Clipboard text length and keyed hash | on (formats are always recorded) | `--no-clipboard-text` |
 | Values as text | **never** (masked) | `--allow-values <exe,...>` |
 | Password fields | always masked, never hashed | — |
+| How long events are kept | **30 days**, and at most **1 GB** (oldest events first) | `--retain-days <n>`, `--max-size-mb <n>` (0 = no limit) |
+| Encryption at rest | **on** (event and element JSON; see [Encryption at rest](#encryption-at-rest)) | — |
 
 ## Keyboard
 
@@ -59,6 +61,39 @@ file names, and values of value-allowlisted applications)
 goes through the same filter: e-mail addresses become `[email]`, runs of 7 or more digits (phone, account and card
 numbers) become `[number]`, and every string is capped at 200 characters.
 
+## Encryption at rest
+
+Values are already masked or hashed before they are stored, but window titles, dialog texts, element names and file
+paths are kept (redacted) and are sensitive. The store (`wintrail.db`) therefore encrypts every event and element-table
+entry with AES-256-GCM under a per-installation **data key**. On Windows the data key is kept in `data.key`, encrypted
+with DPAPI for the current Windows user (`CryptProtectData`, CurrentUser scope).
+
+What this protects against:
+
+* **Other users of the PC** who can read your profile's files (an administrator browsing it, a backup, a shared
+  disk): they get ciphertext; DPAPI will not unprotect your data key for another account.
+* **Copied files** — `wintrail.db` with or without `data.key` taken to another machine (a lost backup, a synced
+  folder, an image of the disk read elsewhere) cannot be decrypted without your Windows credentials.
+* **Tampering** — a modified, swapped or inserted row fails authentication and is left out (and counted) instead of
+  being shown as if it had been recorded.
+
+What it does **not** protect against:
+
+* **Anything running as you, while you are logged in.** DPAPI unprotects the key for any process of the same user —
+  that is how `wintrail view` and `wintrail-mcp` read the store. Malware in your session, or a person using your
+  unlocked session, can read the recording. Lock your screen; this is the same boundary as your other files. An
+  administrator who can act as you (run code in your session, or use domain DPAPI backup keys) is not stopped either.
+* **Metadata.** For queries and retention, these columns are stored in clear text: time, `seq`, verb, actor,
+  executable file name (`EXCEL.EXE`), the short refs (`e12`, `w3`) and `causedBy`. They show *when* and *in which
+  applications* you worked, not what was on the screen.
+* **Exports.** `wintrail export` writes plain JSONL; protect exported files yourself.
+* **The hash key** (`key.bin`, used for value hashes) is not encrypted: whoever can read your files can use it to test
+  guesses against hashed values, as before.
+
+On Linux and macOS (development and tests) there is no DPAPI: the store uses a **test key provider** that keeps the
+data key unprotected in `data.key.insecure-test`, and the recorder warns about it. It exercises the same code; it
+protects nothing.
+
 ## Paths, URLs, executables
 
 * Executables are recorded by file name only (`EXCEL.EXE`), never with their installation path.
@@ -69,15 +104,16 @@ numbers) become `[number]`, and every string is capped at 200 characters.
 
 | Action | Command |
 |---|---|
-| See exactly what was recorded | `wintrail view` (the same text Claude sees), or open `events.jsonl` |
+| See exactly what was recorded | `wintrail view` (the same text Claude sees), or `wintrail export --out events.jsonl` |
 | Pause immediately | `wintrail pause` — events are discarded, not buffered; `wintrail resume` to continue |
 | Delete one recording | `wintrail purge <recording> --yes` |
-| Delete everything | `wintrail purge --yes` (all recordings, the hash key and the pause flag) |
+| Delete everything | `wintrail purge --yes` (all recordings, the data key, the hash key and the pause flag; stop the recorder first) |
+| Delete old events now | `wintrail prune [--retain-days <n>] [--max-size-mb <n>]` (the recorder also does this at start and daily) |
 
 ## Local only
 
 * Recordings live in `%LOCALAPPDATA%\wintrail` (or `WINTRAIL_HOME`). wintrail has no network code and sends nothing.
-* `wintrail-mcp` answers only what the MCP client asks for, over stdio, from the local files. What you share with an AI
+* `wintrail-mcp` answers only what the MCP client asks for, over stdio, from the local store. What you share with an AI
   model is decided by you and by the client you run. Optional channel push sends one-line notices (dialog opened,
   application not responding, recording state) only when you start the server with `--channels`.
 * Strings from the screen are quoted and sanitized before they are shown to a model, and the server instructs the model
@@ -87,8 +123,7 @@ numbers) become `[number]`, and every string is capped at 200 characters.
 
 Planned, not in this repository yet — do not rely on them:
 
-* automatic stop at the end of the recording period and automatic deletion after a grace period;
-* encryption at rest (per-user DPAPI) and the SQLite store;
+* automatic stop at the end of the recording period;
 * a tray icon that is always visible while recording;
 * per-control rules that forbid reading specific controls known to react to reads (today: per application, plus the
   built-in control rules above);

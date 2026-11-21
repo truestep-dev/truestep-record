@@ -6,7 +6,7 @@ wintrail has two halves that never run in the same process:
                  ┌──────────────────────────── Windows session of the user ─────────────────────────────┐
  WinEvents ─────┐│                                                                                        │
  UI Automation ─┤│  ┌──────────────────────────────┐   append   ┌──────────────┐                          │
- MSAA ──────────┤│  │ Collector (C#, `wintrail      │──────────▶│ events.jsonl │◀── read ──┐              │
+ MSAA ──────────┤│  │ Collector (C#, `wintrail      │──────────▶│ wintrail.db  │◀── read ──┐              │
  Excel COM ─────┼┼─▶│   record`)                    │            └──────────────┘           │              │
  Clipboard ─────┤│  │  sources → Channel<RawEvent>  │                                 ┌──────┴───────────┐  │
  Files ─────────┤│  │  → fusion → privacy filter    │                                 │ wintrail-mcp (F#)│  │
@@ -20,7 +20,7 @@ wintrail has two halves that never run in the same process:
 * The **collector** runs in the user's interactive session (UI information is not reachable from a service in
   session 0). It keeps recording whether or not an AI client is connected.
 * **wintrail-mcp** is started by the MCP client over stdio, reads the recording and answers. It is read-only and
-  cross-platform (it only reads files), so analysis-side work can be developed and tested without Windows.
+  cross-platform (it only reads the store), so analysis-side work can be developed and tested without Windows.
 
 ## Projects
 
@@ -29,7 +29,8 @@ wintrail has two halves that never run in the same process:
 | `Wintrail.Schema` | F# | The contract: event record, payload union, element table, snapshot; JSON encoding. No Windows dependency. |
 | `Wintrail.Render` | F# | Text views for language models: timeline, snapshot, digest. Fixed by golden tests. |
 | `Wintrail.Mcp` | F# | MCP server (official C# SDK) with observation tools and optional channel push. |
-| `Wintrail.Collector` | C# | Sources, channel pipeline, fusion, privacy filter, encoder, JSONL writer, recording store. |
+| `Wintrail.Store` | C# | The local store (SQLite, encrypted rows, retention) and the one reader of recordings (CLI and MCP). Cross-platform. |
+| `Wintrail.Collector` | C# | Sources, channel pipeline, fusion, privacy filter, encoder, store sink and JSONL writer. |
 | `Wintrail.Com` | C# | COM reference ownership for the Windows sources (see below). |
 | `Wintrail.Cli` | C# | The `wintrail` command. |
 
@@ -39,7 +40,7 @@ C# is used where Windows APIs, COM and hooks are involved; F# where the work is 
 
 ```text
 ISource ─┐
-ISource ─┼─▶ Channel<RawEvent> (bounded, drops counted) ─▶ FusionStage ─▶ PrivacyFilter ─▶ EventEncoder ─▶ JsonlWriter
+ISource ─┼─▶ Channel<RawEvent> (bounded, drops counted) ─▶ FusionStage ─▶ PrivacyFilter ─▶ EventEncoder ─▶ StoreWriter
 ISource ─┘        many writers                              one consumer task, deterministic, driven by event time
 ```
 
@@ -61,7 +62,10 @@ ISource ─┘        many writers                              one consumer tas
   inputs are causes, so the shape is a star: the invoke, the dialog and the file write of one click all point at that
   click. It also derives `actor` (`user` / `app` / `system`) with `Wintrail.Schema.Actor.derive`. This is a heuristic:
   an unrelated event that happens to fall in the window is attributed too.
-* The writer appends one JSON object per line and flushes each line, so readers can tail the file.
+* The **sink** (`IEventSink`) is written from the consumer task only: `StoreWriter` buffers the encoded events and
+  commits them in one transaction per pipeline tick (≤ 250 ms) or per 512 events, so readers see new events within a
+  fraction of a second and no hook or UIA thread ever touches the database. `JsonlWriter` (the export format) is the
+  other sink.
 * `source_health` events are written at start, every minute and at stop, so a reader can tell "nothing happened"
   from "this source could not see".
 
@@ -216,15 +220,40 @@ closes it. `Wintrail.Com` makes ownership explicit and checks it at build time:
 
 ```text
 %LOCALAPPDATA%\wintrail\            (or $WINTRAIL_HOME)
-  key.bin                           per-installation hash key (32 random bytes)
+  wintrail.db (-wal, -shm)          the store (SQLite, WAL)
+  data.key                          data key of the store, protected with DPAPI (CurrentUser)
+  key.bin                           per-installation hash key for value hashes (32 random bytes)
   control.json                      {"paused": true|false}
-  recordings\<recordingId>\
-    events.jsonl                    events (docs/event-schema.md)
-    elements.json                   element table: descriptors of the element refs in events.jsonl (rewritten every minute and at stop)
+  recordings\<recordingId>\         recordings of older versions (still read; `wintrail migrate` imports them)
+    events.jsonl, elements.json
 ```
 
-JSONL keeps the pre-alpha simple and inspectable. Planned: an append-only SQLite store (WAL) with retention limits
-and optional per-user encryption (DPAPI).
+Tables of `wintrail.db` (`PRAGMA user_version` = 1):
+
+| Table | Columns | |
+|---|---|---|
+| `meta` | `key` PK, `value` | `key_provider` (`dpapi-currentuser` / `insecure-test`), `key_check` (verifies the data key) |
+| `recordings` | `id` PK, `started_at`, `stopped_at`, `origin` (`recorder` / `import`) | times in Unix ms UTC |
+| `events` | `recording_id`, `seq` (PK together), `t` (Unix ms UTC, indexed), `t_offset` (minutes), `verb`, `actor`, `app_exe`, `subject_ref`, `caused_by`, `body` | `body` = the event's JSON line, encrypted |
+| `elements` | `recording_id`, `ref` (PK together), `first_seq`, `last_seq`, `body` | `body` = the `ElementEntry` JSON, encrypted |
+
+* **Exact JSON.** `body` holds the JSON line exactly as the encoder produced it, so `wintrail export` writes the same
+  bytes a JSONL writer would have (tested), and the event schema stays the contract — the columns are an index.
+* **Encryption.** AES-256-GCM per row with a random nonce; the associated data is `event/<recording>/<seq>` (or
+  `element/<recording>/<ref>`), so a modified row, a row copied to another place and a row from another key all fail
+  authentication. Readers skip and count such rows ("N stored events could not be read"). The data key is created on
+  the first write; see [privacy.md](privacy.md#encryption-at-rest) for what it protects against.
+* **Readers.** `wintrail status / view / export` and `wintrail-mcp` all go through `IRecordingReader`
+  (`RecordingReader`: the store plus legacy JSONL directories; a recording in both is read from the store). A reader
+  opens the database per call and holds nothing between calls; `wait_for` and channel push read only events after
+  the last seq they saw.
+* **Retention.** `wintrail record --retain-days N` (default 30) and `--max-size-mb N` (default 1024; 0 = no limit)
+  are applied when the recorder starts and then daily, on the writer task: events older than N days, then the oldest
+  events until the pages in use are under 90 % of the cap; element entries and recordings whose events are all gone
+  (except the one being recorded) go with them, and freed pages are returned (incremental vacuum). Legacy JSONL
+  directories are deleted by file age. `wintrail prune` applies the same policy on demand.
+* **Failures.** While the database cannot be written (disk full, locked), events stay in memory (up to 100,000, then
+  the oldest are dropped and counted) and the write is retried on the next tick.
 
 ## Prototype measurements
 
@@ -256,8 +285,9 @@ Lessons that shaped the design:
 | Schema, JSON Schema, samples | implemented, tested |
 | Text views (timeline, snapshot, digest) | implemented, golden-tested |
 | MCP server, channel push | implemented, wire-tested (channel delivery into a live Claude Code session not yet verified) |
-| Pipeline: fusion, privacy filter, encoder, JSONL | implemented, tested |
+| Pipeline: fusion, privacy filter, encoder, store sink, JSONL export | implemented, tested |
 | Excel COM source | ported from the prototype |
 | WinEvent / UIA / MSAA / input / clipboard / file / session / responsiveness sources | ported from the prototype (see *Desktop sources*); platform-independent logic unit-tested, Windows runtime to be verified on Windows 11 |
-| Element table writer | implemented (elements.json) |
-| SQLite store, retention, encryption, tray UI, browser extension | planned |
+| Element table writer | implemented (`elements` table; `elements.json` on export) |
+| SQLite store, retention, encryption at rest (DPAPI data key, AES-GCM rows) | implemented, tested on Linux with the test key provider; DPAPI to be verified on Windows |
+| Tray UI, browser extension | planned |
