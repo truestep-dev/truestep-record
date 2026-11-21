@@ -79,15 +79,15 @@ internal sealed class InputForm : TrayDialog
 /// <summary>Allowed apps, value reading, retention and folders; written to tray-settings.json.</summary>
 internal sealed class SettingsForm : TrayDialog
 {
-    private readonly TextBox _apps, _valueApps, _folders;
-    private readonly CheckBox _readValues;
+    private readonly TextBox _apps, _valueApps, _folders, _domains;
+    private readonly CheckBox _readValues, _browserDialogs;
     private readonly NumericUpDown _retainDays, _maxSize;
     private readonly TraySettings _original;
 
     public SettingsForm(TrayText t, TraySettings s) : base(t.SettingsTitle)
     {
         _original = s;
-        ClientSize = new Size(600, 560);
+        ClientSize = new Size(600, 660);
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoScroll = true };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
@@ -102,6 +102,8 @@ internal sealed class SettingsForm : TrayDialog
         _retainDays = new NumericUpDown { Minimum = 0, Maximum = 3650, Value = Math.Clamp(s.RetainDays, 0, 3650), Width = 100 };
         _maxSize = new NumericUpDown { Minimum = 0, Maximum = 1024 * 1024, Value = Math.Clamp(s.MaxSizeMb, 0, 1024 * 1024), Width = 100, Increment = 100 };
         _folders = new TextBox { Multiline = true, Height = 70, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, Text = string.Join("\r\n", s.Folders) };
+        _domains = new TextBox { Multiline = true, Height = 50, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, Text = string.Join("\r\n", s.AllowedDomains) };
+        _browserDialogs = new CheckBox { Text = t.SettingsBrowserDialogs, AutoSize = true, Checked = s.BrowserDialogs, Margin = new Padding(0, 4, 0, 2) };
         var addFolder = new Button { Text = "…", AutoSize = true, Anchor = AnchorStyles.Right };
         addFolder.Click += (_, _) =>
         {
@@ -119,6 +121,9 @@ internal sealed class SettingsForm : TrayDialog
         grid.Controls.Add(L(t.SettingsMaxSize)); grid.Controls.Add(_maxSize);
         grid.Controls.Add(L(t.SettingsFolders)); grid.Controls.Add(addFolder);
         Row(_folders);
+        Row(L(t.SettingsAllowedDomains));
+        Row(_domains);
+        Row(_browserDialogs);
         Row(new Label { Text = t.SettingsListHint, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 10, 0, 0) });
 
         var ok = new Button { Text = t.Ok, DialogResult = DialogResult.OK };
@@ -137,5 +142,7 @@ internal sealed class SettingsForm : TrayDialog
         RetainDays = (int)_retainDays.Value,
         MaxSizeMb = (int)_maxSize.Value,
         Folders = _folders.Lines.Select(l => l.Trim()).Where(l => l.Length > 0).ToList(),
+        AllowedDomains = TraySettings.SplitList(_domains.Text),
+        BrowserDialogs = _browserDialogs.Checked,
     }).Normalize();
 }

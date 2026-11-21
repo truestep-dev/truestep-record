@@ -1,0 +1,63 @@
+// The policy the recorder sends through the native host (docs/browser.md#policy-domains-values-pause).
+
+export interface Policy {
+  recorder: boolean;
+  paused: boolean;
+  /** Normalized entries: "orders.example.com" (that host) or "*.intra.example" (it and every subdomain). */
+  domains: string[];
+  values: boolean;
+  /** End of the value window, Unix ms. */
+  valuesUntil: number | null;
+  dialogs: boolean;
+}
+
+export const OFF: Policy = { recorder: false, paused: false, domains: [], values: false, valuesUntil: null, dialogs: false };
+
+const HOST = /^(\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+
+/** Takes only the known, well-formed fields of a policy message. */
+export function sanitizePolicy(m: unknown): Policy {
+  if (typeof m !== 'object' || m === null) return OFF;
+  const o = m as Record<string, unknown>;
+  if (o.type !== 'policy') return OFF;
+  const domains = Array.isArray(o.domains)
+    ? o.domains.filter((d): d is string => typeof d === 'string' && HOST.test(d)).slice(0, 500)
+    : [];
+  const until = typeof o.valuesUntil === 'number' && Number.isFinite(o.valuesUntil) ? o.valuesUntil : null;
+  return {
+    recorder: o.recorder === true,
+    paused: o.paused === true,
+    domains,
+    values: o.values === true && until !== null,
+    valuesUntil: until,
+    dialogs: o.dialogs === true,
+  };
+}
+
+/** True when `host` is allowed by the policy's domain list (same rules as DomainList.cs). */
+export function allowsHost(p: Policy, host: string | null | undefined): boolean {
+  if (!host) return false;
+  const h = host.toLowerCase().replace(/\.$/, '');
+  return p.domains.some((d) => {
+    if (d.startsWith('*.')) {
+      const base = d.slice(2);
+      return h === base || h.endsWith('.' + base);
+    }
+    return h === d;
+  });
+}
+
+/** Whether anything is observed at all. */
+export function observing(p: Policy, localPause: boolean): boolean {
+  return p.recorder && !p.paused && !localPause && p.domains.length > 0;
+}
+
+/** Whether page text / values may be sent at `now` (Unix ms). */
+export function valuesActive(p: Policy, now: number): boolean {
+  return p.values && p.valuesUntil !== null && now < p.valuesUntil;
+}
+
+/** Match patterns for chrome.permissions / chrome.scripting ("*.example.com" also matches example.com itself). */
+export function matchPatterns(domains: string[]): string[] {
+  return domains.map((d) => `*://${d}/*`);
+}

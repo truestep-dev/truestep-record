@@ -57,7 +57,17 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
             focusReturned = _lastFocus.TryGetValue(fa.Pid, out var last) && last != e.Subject.Key;
             _lastFocus[fa.Pid] = e.Subject.Key;
         }
-        if (!e.IsCause && !focusReturned)
+        if (e.IsCause)
+        {
+            // one physical click seen by the input hook and by the page (browser probe): one event
+            var p = _pending.LastOrDefault(x => SameInputOtherSide(x, e));
+            if (p != null)
+            {
+                MergeBrowserInput(p, e);
+                return ready;
+            }
+        }
+        else if (!focusReturned)
         {
             var key = KeyOf(e);
             var p = _pending.LastOrDefault(x => !x.Merged.IsCause && KeyOf(x.Merged) == key && e.Time - x.FirstTime <= Window);
@@ -146,6 +156,39 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
             PartialReason = m.PartialReason ?? e.PartialReason,
             Payload = payload,
         };
+    }
+
+    /// <summary>An input reported by the browser probe and the same input reported by another source (the hook): same
+    /// verb, same process (the browser's main process owns the window under the pointer), within the window (either
+    /// side may come first), and neither already fused with its counterpart.</summary>
+    private bool SameInputOtherSide(Pending x, RawEvent e)
+    {
+        var m = x.Merged;
+        return m.IsCause && m.Verb == e.Verb && e.App != null && m.App?.Pid == e.App.Pid && x.Reporters.Count == 1
+            && x.Reporters.Contains(SourceNames.Browser) != (e.Source == SourceNames.Browser)
+            && (e.Time - x.FirstTime).Duration() <= Window;
+    }
+
+    /// <summary>The page's description of the element wins (it names the DOM element that was clicked); the other
+    /// side's ref is kept as an alias so its effects (UIA invoke) still count as <c>sameElement</c>; the hook's time is
+    /// kept (taken in the hook, before the application saw the click).</summary>
+    private static void MergeBrowserInput(Pending p, RawEvent e)
+    {
+        var (page, other) = e.Source == SourceNames.Browser ? (e, p.Merged) : (p.Merged, e);
+        p.Reporters.Add(e.Source);
+        p.Sources.Add(e.Source);
+        p.Sources.AddRange(e.AlsoFrom);
+        p.AnyComplete |= e.PartialReason == null;
+        IEnumerable<string> aliases = [.. page.Subject.AncestorRefs, .. other.Subject.Ref is { } r ? [r] : Array.Empty<string>(), .. other.Subject.AncestorRefs];
+        p.Merged = page with
+        {
+            Time = other.Time,
+            App = page.App is { } a ? a with { Title = a.Title ?? other.App?.Title } : other.App,
+            Subject = page.Subject with { AncestorRefs = aliases.Where(x => x != page.Subject.Ref).Distinct().ToList() },
+            Payload = page.Payload ?? other.Payload,
+            PartialReason = page.PartialReason ?? other.PartialReason,
+        };
+        if (p.Merged.Payload != null) p.PayloadRank = SourceNames.RankOf(SourceNames.Browser);
     }
 
     private static int BestRank(RawEvent e) => e.AlsoFrom.Count == 0 ? SourceNames.RankOf(e.Source) : e.AlsoFrom.Append(e.Source).Min(SourceNames.RankOf);

@@ -58,6 +58,8 @@ public sealed record TrayText
     public required string SettingsRetainDays { get; init; }
     public required string SettingsMaxSize { get; init; }
     public required string SettingsFolders { get; init; }
+    public required string SettingsAllowedDomains { get; init; }
+    public required string SettingsBrowserDialogs { get; init; }
     public required string SettingsListHint { get; init; }
     public required string SettingsRestartNow { get; init; }
 
@@ -140,6 +142,8 @@ public sealed record TrayText
         SettingsRetainDays = "Keep data for (days, 0 = no limit):",
         SettingsMaxSize = "Maximum size (MB, 0 = no limit):",
         SettingsFolders = "Folders for file events (one per line):",
+        SettingsAllowedDomains = "Web sites the browser extension records (e.g. orders.example.com, *.intra.example):",
+        SettingsBrowserDialogs = "Observe JS dialogs (alert / confirm) in those sites",
         SettingsListHint = "Separate with commas or new lines. Changes apply when recording restarts.",
         SettingsRestartNow = "Settings saved. Restart recording now to apply them?",
     };
@@ -209,6 +213,8 @@ public sealed record TrayText
         SettingsRetainDays = "保存期間（日、0 = 無制限）:",
         SettingsMaxSize = "最大サイズ（MB、0 = 無制限）:",
         SettingsFolders = "ファイル操作を記録するフォルダー（1 行に 1 つ）:",
+        SettingsAllowedDomains = "ブラウザー拡張で記録する Web サイト（例: orders.example.com、*.intra.example）:",
+        SettingsBrowserDialogs = "そのサイトの JS ダイアログ（alert / confirm）も記録する",
         SettingsListHint = "カンマか改行で区切ります。変更は記録の再開時に反映されます。",
         SettingsRestartNow = "設定を保存しました。今すぐ記録を再開して反映しますか？",
     };

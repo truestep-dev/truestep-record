@@ -1,0 +1,187 @@
+// Service worker: holds the native-messaging port, applies the recorder's policy (which origins get the content
+// script), filters, rate-limits and batches events. Nothing it receives from the host makes it act on a page.
+
+import { Batcher, RateLimiter } from './flow.ts';
+import { allowsHost, matchPatterns, observing, OFF, sanitizePolicy, valuesActive, type Policy } from './policy.ts';
+import type { ContentPolicy, PageEvent } from './protocol.ts';
+import { prepareEvent } from './relay.ts';
+import { redact } from './redact.ts';
+import { hostOf, reduceUrl } from './url.ts';
+
+const HOST = 'com.wintrail.browser';
+const CONTENT_ID = 'wintrail-content';
+const DIALOGS_ID = 'wintrail-dialogs';
+
+let port: chrome.runtime.Port | null = null;
+let policy: Policy = OFF;
+let localPause = false;
+let hostStatus: { recorder: boolean; dropped: number; host?: string } = { recorder: false, dropped: 0 };
+let lastError: string | null = null;
+let retryMs = 2000;
+let sent = 0;
+let noPort = 0;
+let granted: string[] = [];
+const limiter = new RateLimiter(Date.now());
+const batcher = new Batcher<PageEvent>((events) => {
+  if (port) {
+    port.postMessage({ type: 'events', events });
+    sent += events.length;
+  } else noPort += events.length;
+});
+
+const browserExe = () => (navigator.userAgent.includes(' Edg/') ? 'msedge.exe' : 'chrome.exe');
+
+function connect(): void {
+  if (port) return;
+  try {
+    port = chrome.runtime.connectNative(HOST);
+  } catch (e) {
+    lastError = String(e);
+    port = null;
+    setTimeout(connect, retryMs);
+    return;
+  }
+  port.onMessage.addListener(onHostMessage);
+  port.onDisconnect.addListener(() => {
+    lastError = chrome.runtime.lastError?.message ?? 'disconnected';
+    port = null;
+    hostStatus = { recorder: false, dropped: hostStatus.dropped };
+    void setPolicy(OFF);
+    setTimeout(connect, retryMs);
+    retryMs = Math.min(retryMs * 2, 60_000);
+  });
+  port.postMessage({ type: 'hello', version: chrome.runtime.getManifest().version, browser: browserExe() });
+}
+
+function onHostMessage(m: unknown): void {
+  if (typeof m !== 'object' || m === null) return;
+  const o = m as Record<string, unknown>;
+  if (o.type === 'policy') {
+    retryMs = 2000;
+    lastError = null;
+    void setPolicy(sanitizePolicy(o));
+  } else if (o.type === 'status') {
+    hostStatus = { recorder: o.recorder === true, dropped: typeof o.dropped === 'number' ? o.dropped : 0, host: typeof o.host === 'string' ? o.host : undefined };
+  }
+  // anything else is ignored: the host cannot command the extension
+}
+
+async function setPolicy(p: Policy): Promise<void> {
+  policy = p;
+  await apply();
+}
+
+/** Registers the content script for the allowed origins the user granted, injects it into open tabs, and tells every
+ * running copy what it may do. */
+async function apply(): Promise<void> {
+  const patterns = matchPatterns(policy.domains);
+  granted = [];
+  for (const pattern of patterns) {
+    if (await chrome.permissions.contains({ origins: [pattern] }).catch(() => false)) granted.push(pattern);
+  }
+  const on = observing(policy, localPause) && granted.length > 0;
+  await chrome.scripting.unregisterContentScripts({ ids: [CONTENT_ID, DIALOGS_ID] }).catch(() => {});
+  if (on) {
+    const scripts: chrome.scripting.RegisteredContentScript[] = [
+      { id: CONTENT_ID, matches: granted, js: ['content.js'], runAt: 'document_idle', allFrames: true, persistAcrossSessions: false },
+    ];
+    if (policy.dialogs) scripts.push({ id: DIALOGS_ID, matches: granted, js: ['dialogs-main.js'], runAt: 'document_start', allFrames: true, world: 'MAIN', persistAcrossSessions: false });
+    await chrome.scripting.registerContentScripts(scripts).catch((e) => (lastError = String(e)));
+    const tabs = await chrome.tabs.query({ url: granted }).catch(() => [] as chrome.tabs.Tab[]);
+    for (const tab of tabs) {
+      if (tab.id === undefined || tab.incognito) continue;
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['content.js'] }).catch(() => {});
+    }
+  }
+  const all = await chrome.tabs.query({}).catch(() => [] as chrome.tabs.Tab[]);
+  for (const tab of all) if (tab.id !== undefined) chrome.tabs.sendMessage(tab.id, contentPolicyFor(tab.url)).catch(() => {});
+  await chrome.storage.session.set({ status: status() }).catch(() => {});
+}
+
+function contentPolicyFor(url: string | undefined): ContentPolicy {
+  const observe = observing(policy, localPause) && allowsHost(policy, url ? hostOf(url) : null);
+  return { type: 'content-policy', observe, values: observe && valuesActive(policy, Date.now()), valuesUntil: observe ? policy.valuesUntil : null, dialogs: observe && policy.dialogs };
+}
+
+function status() {
+  return {
+    connected: port !== null,
+    recorder: hostStatus.recorder,
+    host: hostStatus.host ?? null,
+    policy,
+    granted,
+    missing: matchPatterns(policy.domains).filter((p) => !granted.includes(p)),
+    localPause,
+    sent,
+    dropped: { rateLimit: limiter.dropped, noHost: noPort, host: hostStatus.dropped },
+    lastError,
+  };
+}
+
+chrome.runtime.onMessage.addListener((m: unknown, sender, sendResponse) => {
+  const o = (typeof m === 'object' && m !== null ? m : {}) as Record<string, unknown>;
+  // messages from pages' content scripts
+  if (sender.tab) {
+    if (o.type === 'content-hello') {
+      sendResponse(contentPolicyFor(sender.url));
+      return false;
+    }
+    if (o.type === 'event') {
+      const tabId = sender.tab.id ?? -1;
+      const e = prepareEvent(o.event, { tabId, frameId: sender.frameId, url: sender.url, tabTitle: sender.tab.title }, policy, localPause, Date.now());
+      if (e && limiter.allow(tabId, Date.now())) batcher.push(e);
+    }
+    return false;
+  }
+  // messages from the extension's own options page
+  if (sender.id === chrome.runtime.id && sender.url?.startsWith(chrome.runtime.getURL(''))) {
+    if (o.type === 'status') {
+      sendResponse(status());
+    } else if (o.type === 'apply') {
+      void apply().then(() => sendResponse(status()));
+      return true;
+    }
+  }
+  return false;
+});
+
+async function tabActivated(tabId: number): Promise<void> {
+  if (!observing(policy, localPause)) return;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab?.url || tab.incognito || !allowsHost(policy, hostOf(tab.url))) return; // no url: no access to that origin
+  const url = reduceUrl(tab.url);
+  if (!url) return;
+  const e: PageEvent = { verb: 'tab_activate', t: Date.now(), doc: '', url, tab: tabId, frame: 0 };
+  if (tab.title) e.title = redact(tab.title, 300);
+  if (limiter.allow(tabId, Date.now())) batcher.push(e);
+}
+
+chrome.tabs.onActivated.addListener((info) => void tabActivated(info.tabId));
+chrome.tabs.onRemoved.addListener((tabId) => limiter.forget(tabId));
+chrome.windows.onFocusChanged.addListener(async (windowId) => {
+  if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+  const [tab] = await chrome.tabs.query({ active: true, windowId }).catch(() => [] as chrome.tabs.Tab[]);
+  if (tab?.id !== undefined) await tabActivated(tab.id);
+});
+chrome.permissions.onAdded.addListener(() => void apply());
+chrome.permissions.onRemoved.addListener(() => void apply());
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && 'paused' in changes) {
+    localPause = changes.paused.newValue === true;
+    void apply();
+  }
+});
+chrome.action.onClicked.addListener(() => void chrome.runtime.openOptionsPage());
+
+// The value window ends by itself: re-tell the content scripts when it does.
+setInterval(() => {
+  if (policy.valuesUntil !== null && policy.values && Date.now() >= policy.valuesUntil) {
+    policy = { ...policy, values: false };
+    void apply();
+  }
+}, 5000);
+
+void chrome.storage.local.get('paused').then((v) => {
+  localPause = v.paused === true;
+  connect();
+});

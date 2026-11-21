@@ -1,0 +1,97 @@
+// What the service worker does to every event before it leaves the browser: checks the sender's origin against the
+// policy, takes tab / frame / URL from the browser (not from the page), reduces the URL, redacts the title, drops page
+// text outside the value window, caps sizes.
+
+import type { ElementDesc, PageEvent, PathStep, Verb } from './protocol.ts';
+import { stripText } from './protocol.ts';
+import { allowsHost, observing, valuesActive, type Policy } from './policy.ts';
+import { clean, redact } from './redact.ts';
+import { hostOf, reduceUrl } from './url.ts';
+
+export const VERBS: ReadonlySet<Verb> = new Set<Verb>([
+  'navigate', 'tab_activate', 'title_change', 'click', 'invoke', 'submit', 'value_change', 'toggle_change', 'focus',
+  'itemstatus_change', 'alert_show', 'dialog_open', 'dialog_close',
+]);
+
+export interface SenderInfo {
+  tabId?: number;
+  frameId?: number;
+  /** The frame's URL as the browser reports it. */
+  url?: string;
+  /** The tab's title as the browser reports it. */
+  tabTitle?: string;
+}
+
+const str = (v: unknown, max: number): string | undefined => (typeof v === 'string' ? clean(v, max) : undefined);
+
+function step(v: unknown): PathStep | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  const role = str(o.role, 40);
+  if (!role) return null;
+  const s: PathStep = { role };
+  const name = str(o.name, 80);
+  if (name) s.name = redact(name);
+  const id = str(o.id, 64);
+  if (id) s.id = redact(id);
+  return s;
+}
+
+function element(v: unknown): ElementDesc | undefined {
+  if (typeof v !== 'object' || v === null) return undefined;
+  const o = v as Record<string, unknown>;
+  if (typeof o.key !== 'number' || !Number.isInteger(o.key)) return undefined;
+  const d: ElementDesc = {
+    key: o.key,
+    role: str(o.role, 40) ?? 'generic',
+    tag: str(o.tag, 20) ?? '',
+    path: Array.isArray(o.path) ? o.path.slice(0, 6).map(step).filter((s): s is PathStep => s !== null) : [],
+  };
+  const name = str(o.name, 80);
+  if (name) d.name = redact(name);
+  const type = str(o.type, 20);
+  if (type) d.type = type;
+  const id = str(o.id, 64);
+  if (id) d.id = redact(id);
+  if (o.sensitive === true) d.sensitive = true;
+  return d;
+}
+
+/** The event as it is sent to the host, or null when it must not leave the browser. */
+export function prepareEvent(raw: unknown, sender: SenderInfo, p: Policy, localPause: boolean, now: number): PageEvent | null {
+  if (!observing(p, localPause)) return null;
+  if (sender.tabId === undefined || sender.tabId < 0 || !sender.url || !allowsHost(p, hostOf(sender.url))) return null;
+  if (typeof raw !== 'object' || raw === null) return null;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.verb !== 'string' || !VERBS.has(o.verb as Verb) || typeof o.t !== 'number' || !Number.isFinite(o.t)) return null;
+  const url = reduceUrl(sender.url);
+  if (url === null) return null;
+  const title = str(sender.tabTitle ?? o.title, 300);
+  let e: PageEvent = {
+    verb: o.verb as Verb,
+    t: o.t,
+    doc: str(o.doc, 16) ?? '',
+    url,
+    tab: sender.tabId,
+    frame: sender.frameId ?? 0,
+  };
+  if (title) e.title = redact(title);
+  const el = element(o.el);
+  if (el) e.el = el;
+  if (typeof o.state === 'string' && ['on', 'off', 'invalid', ''].includes(o.state)) e.state = o.state;
+  const role = str(o.role, 20);
+  if (role) e.role = role;
+  if (typeof o.value === 'string' && !el?.sensitive) e = { ...e, value: o.value.slice(0, 1000) };
+  const text = str(o.text, 1000);
+  if (text) e.text = text;
+  if (typeof o.dialog === 'object' && o.dialog !== null) {
+    const d = o.dialog as Record<string, unknown>;
+    if (d.type === 'alert' || d.type === 'confirm' || d.type === 'prompt') {
+      e.dialog = { type: d.type };
+      if (typeof d.message === 'string') e.dialog.message = d.message.slice(0, 1000);
+      if (typeof d.result === 'boolean') e.dialog.result = d.result;
+    }
+  }
+  if (!valuesActive(p, now)) e = stripText(e);
+  return e;
+}

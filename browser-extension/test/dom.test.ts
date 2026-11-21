@@ -1,0 +1,95 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { accessibleName, actionable, describe, elementKeys, errorMessage, isSensitive, pathOf, roleOf, stableId } from '../src/describe.ts';
+
+const page = `<!doctype html><html><head><title>受注管理</title></head><body>
+<header><nav aria-label="Main"><a href="/orders" id="nav-orders">Orders</a></nav></header>
+<main>
+  <section aria-label="Order">
+    <form aria-label="Invoice" id="invoiceForm">
+      <label for="amount">Amount</label><input id="amount" name="amount" value="1200" aria-invalid="false" aria-describedby="amount-err">
+      <span id="amount-err">Amount must be greater than 0</span>
+      <input type="password" id="pw" name="password" value="hunter2">
+      <input id="cc" autocomplete="cc-number" value="4111111111111111">
+      <input id="pin" name="user_pin">
+      <input id="ship" name="shipping">
+      <select id="customer"><option>ACME</option><option selected>Contoso</option></select>
+      <button type="submit" id="issue"><span class="icon"></span><span>請求書発行</span></button>
+      <input type="submit" value="Save draft">
+      <div role="button" id=":r5:" aria-label="More">…</div>
+    </form>
+    <table aria-label="Lines"><tr><td>Customer secret 0312345678</td></tr></table>
+  </section>
+  <div role="alert" id="err"></div>
+</main></body></html>`;
+
+const dom = new JSDOM(page);
+const d = dom.window.document;
+const $ = (sel: string) => d.querySelector(sel)!;
+
+test('roles: explicit first, else implicit', () => {
+  assert.equal(roleOf($('#issue')), 'button');
+  assert.equal(roleOf($('#nav-orders')), 'link');
+  assert.equal(roleOf($('#amount')), 'textbox');
+  assert.equal(roleOf($('#customer')), 'combobox');
+  assert.equal(roleOf($('#err')), 'alert');
+  assert.equal(roleOf($('main')), 'main');
+  assert.equal(roleOf($('td')), 'cell');
+});
+
+test('names come from labels; content only for roles named from content', () => {
+  assert.equal(accessibleName($('#amount')), 'Amount');
+  assert.equal(accessibleName($('#issue')), '請求書発行');
+  assert.equal(accessibleName($('input[type=submit]')), 'Save draft');
+  assert.equal(accessibleName($('td')), undefined); // page content is not a name
+  assert.equal(accessibleName($('table')), 'Lines');
+});
+
+test('a click on the text inside a button is reported on the button', () => {
+  const span = $('#issue span:last-child');
+  assert.equal(actionable(span), $('#issue'));
+  assert.equal(actionable($('td')), $('td')); // nothing actionable above: the target itself
+});
+
+test('the path is landmarks and named structure, outermost first', () => {
+  assert.deepEqual(pathOf($('#issue')), [
+    { role: 'main' },
+    { role: 'region', name: 'Order' },
+    { role: 'form', name: 'Invoice', id: 'invoiceForm' },
+  ]);
+  assert.deepEqual(pathOf($('#nav-orders')), [{ role: 'banner' }, { role: 'navigation', name: 'Main' }]);
+});
+
+test('only stable ids are kept', () => {
+  assert.equal(stableId('invoiceForm'), 'invoiceForm');
+  assert.equal(stableId(':r5:'), undefined);
+  assert.equal(stableId('row-48213'), undefined);
+  assert.equal(stableId('ember1234'), undefined);
+  assert.equal(stableId('x-3f2b8c1e9d4a'), undefined);
+  assert.equal(describe($('[role=button]'), elementKeys()).id, undefined);
+});
+
+test('sensitive fields: password, cc-*, pin-like names; not "shipping"', () => {
+  assert.ok(isSensitive($('#pw')));
+  assert.ok(isSensitive($('#cc')));
+  assert.ok(isSensitive($('#pin')));
+  assert.ok(!isSensitive($('#ship')));
+  assert.ok(!isSensitive($('#amount')));
+});
+
+test('a description never carries a value', () => {
+  const keys = elementKeys();
+  const a = describe($('#amount'), keys);
+  assert.deepEqual(a, {
+    key: 1, role: 'textbox', tag: 'input', type: 'text', id: 'amount', name: 'Amount',
+    path: [{ role: 'main' }, { role: 'region', name: 'Order' }, { role: 'form', name: 'Invoice', id: 'invoiceForm' }],
+  });
+  assert.ok(!JSON.stringify(describe($('#pw'), keys)).includes('hunter2'));
+  assert.equal(describe($('#pw'), keys).sensitive, true);
+  assert.equal(describe($('#amount'), keys).key, 1); // stable per element
+});
+
+test('validation message from aria-describedby', () => {
+  assert.equal(errorMessage($('#amount')), 'Amount must be greater than 0');
+});

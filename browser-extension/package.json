@@ -1,0 +1,24 @@
+{
+  "name": "wintrail-browser-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "wintrail browser probe: Chrome / Edge (MV3) extension that feeds privacy-filtered page events to the local wintrail recorder",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "engines": {
+    "node": ">=23.6"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.1.24",
+    "@types/jsdom": "21.1.7",
+    "@types/node": "24.7.0",
+    "esbuild": "0.25.10",
+    "jsdom": "26.1.0",
+    "typescript": "5.9.3"
+  }
+}

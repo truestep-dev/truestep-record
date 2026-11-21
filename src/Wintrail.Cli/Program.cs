@@ -16,8 +16,9 @@ public static class Program
         Usage:
           wintrail record [--allow <exe,...>] [--allow-values <exe,...>] [--folder <dir>]... [--read-values] [--duration <s>]
                           [--value-deny <exe,...>] [--uia-structure <exe,...>] [--clipboard-text] [--no-paths] [--keep-chrome-changes]
-                          [--retain-days <n>] [--max-size-mb <n>]
+                          [--retain-days <n>] [--max-size-mb <n>] [--allow-domain <host,...>] [--browser-dialogs]
                                       start a recording (Windows). Nothing is recorded from an application unless allowed.
+                                      --allow-domain: web sites the browser extension records (docs/browser.md).
                                       Retention runs at start and daily: events older than --retain-days (default 30) and,
                                       beyond --max-size-mb (default 1024), the oldest events are deleted (0 = no limit).
           wintrail status             recordings, size, paused or not
@@ -34,6 +35,8 @@ public static class Program
                                       apply retention now
           wintrail migrate [--keep]   import recordings\<id>\events.jsonl (older versions) into the store, then delete them
           wintrail mcp [args]         run the MCP server (wintrail-mcp) on stdio
+          wintrail browser install|uninstall|status [--host <exe>] [--extension-id <id>]...
+                                      register the browser extension's native host for Chrome and Edge (current user)
 
         Options:
           --home <dir>                data directory (default: $WINTRAIL_HOME or %LOCALAPPDATA%\wintrail)
@@ -58,6 +61,7 @@ public static class Program
                 "prune" => Prune(store, a),
                 "migrate" => Migrate(store, a),
                 "mcp" => Mcp(a.Rest),
+                "browser" => BrowserCommand.Run(store, a),
                 null or "help" or "-h" or "--help" => Help(),
                 _ => throw new ArgumentException($"unknown command: {a.Command}"),
             };
@@ -115,6 +119,8 @@ public static class Program
             ElementPaths = !a.Flag("--no-paths"),
             KeepChromeChanges = a.Flag("--keep-chrome-changes") || a.Flag("--office-command-bars"), // old name kept as an alias
             Retention = Retention(a),
+            AllowedDomains = a.List("--allow-domain"),
+            BrowserDialogs = a.Flag("--browser-dialogs"),
         };
         void Log(string m) => Console.Error.WriteLine($"[wintrail] {m}");
         using var recorder = Recorder.TryOpen(store, config, Log);
@@ -303,7 +309,7 @@ public static class Program
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii", "--browser-dialogs"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }

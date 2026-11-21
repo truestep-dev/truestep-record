@@ -96,7 +96,7 @@ public class PrivacyFilterTests
     public void UrlsLoseQueryAndFragment()
     {
         var p = new PrivacyFilter(Opts("msedge.exe"));
-        var e = new RawEvent(SourceNames.Browser, T0, "navigate", new RawSubject("Element") { Url = "https://portal.example.com/orders?id=123&token=abc#top" })
+        var e = new RawEvent(SourceNames.Uia, T0, "value_change", new RawSubject("Element") { Url = "https://portal.example.com/orders?id=123&token=abc#top" })
         { App = new RawApp(1, "msedge.exe") };
         Assert.Equal("https://portal.example.com/orders", p.Apply(F(e))!.Event.Subject.Url);
     }
