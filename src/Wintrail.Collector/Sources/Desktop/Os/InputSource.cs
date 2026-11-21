@@ -36,7 +36,7 @@ public sealed class InputSource(DesktopContext context) : ISource
     /// else happens in the callback; the key code is classified (and dropped for typing) on the consumer thread.</summary>
     /// <remarks><c>Stamp</c> is a Stopwatch timestamp taken in the callback: the OS times in the hook structs come from
     /// GetTickCount (15.6 ms steps), too coarse to order a key before the dialog_close it caused a few ms later.</remarks>
-    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, long Stamp, nint Foreground = 0);
+    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, long Stamp, nint Foreground = 0, bool Extended = false);
 
     /// <summary>Wall-clock time of a Stopwatch timestamp taken earlier (<paramref name="stamp"/>), given the wall clock
     /// <paramref name="now"/> read at Stopwatch time <paramref name="nowStamp"/>. Sub-millisecond resolution.</summary>
@@ -160,7 +160,7 @@ public sealed class InputSource(DesktopContext context) : ISource
         {
             long t0 = Stopwatch.GetTimestamp();
             var s = (KBDLLHOOKSTRUCT*)(nint)lParam;
-            Enqueue(new RawInput(false, (uint)(nuint)wParam, (int)s->vkCode, 0, 0, t0, PInvoke.GetForegroundWindow()));
+            Enqueue(new RawInput(false, (uint)(nuint)wParam, (int)s->vkCode, 0, 0, t0, PInvoke.GetForegroundWindow(), ((uint)s->flags & 0x01) != 0 /* LLKHF_EXTENDED */));
             Delivery(s->time);
             Measure(t0);
         }
@@ -196,6 +196,8 @@ public sealed class InputSource(DesktopContext context) : ISource
     private void Consume(ChannelWriter<RawEvent> output, UiaWorker worker, CancellationToken stop)
     {
         var keys = new KeyClassifier();
+        long resets = context.InputResets;
+        static bool IsDownNow(int vk) => (PInvoke.GetAsyncKeyState(vk) & 0x8000) != 0;
         var slicer = new KeySlicer<KeyContext>();
         var clicks = new ClickClassifier(Win.DoubleClickTime(), Win.Metric(SYSTEM_METRICS_INDEX.SM_CXDOUBLECLK), Win.Metric(SYSTEM_METRICS_INDEX.SM_CYDOUBLECLK));
         var deferred = new Queue<(DateTimeOffset t, KeyFact fact, KeyContext ctx)>();
@@ -235,7 +237,8 @@ public sealed class InputSource(DesktopContext context) : ISource
                     }
                     bool down = r.Message is WM_KEYDOWN or WM_SYSKEYDOWN;
                     if (!down && r.Message is not (WM_KEYUP or WM_SYSKEYUP)) continue;
-                    var fact = keys.OnKey(r.Vk, down); // the key code goes no further than this
+                    if (context.InputResets != resets) { resets = context.InputResets; keys.Reset(); }
+                    var fact = keys.OnKey(r.Vk, down, t, IsDownNow, r.Extended); // the key code goes no further than this
                     if (fact.Kind == KeyKind.None) continue;
                     var ctx = Capture(r.Foreground != 0 ? r.Foreground : Win.Foreground());
                     if (fact.Kind == KeyKind.Typing) Write(Slice(slicer.Key(t, ctx)));

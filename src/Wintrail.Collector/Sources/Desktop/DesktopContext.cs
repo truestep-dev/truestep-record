@@ -45,6 +45,12 @@ public sealed class DesktopContext
     public DateTimeOffset? LastInput => Interlocked.Read(ref _lastInputTicks) is var t && t != 0 ? new DateTimeOffset(t, TimeSpan.Zero) : null;
     internal void InputSeen(DateTimeOffset t) => Interlocked.Exchange(ref _lastInputTicks, t.UtcTicks);
 
+    private long _inputResets;
+    /// <summary>Incremented on session lock / unlock / connect and desktop switches: the input source resets its
+    /// modifier state (key-ups on another desktop are not seen by the hook).</summary>
+    public long InputResets => Interlocked.Read(ref _inputResets);
+    public void RequestInputReset() => Interlocked.Increment(ref _inputResets);
+
     private long _copyInputs;
     /// <summary>Copy / cut inputs seen so far (the clipboard source uses it to tell a re-copy from a delayed render).</summary>
     public long CopyInputs => Interlocked.Read(ref _copyInputs);

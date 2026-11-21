@@ -72,6 +72,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         try
         {
             Interlocked.Increment(ref _raw);
+            if (ev == WinEventMap.EVENT_SYSTEM_DESKTOPSWITCH) { context.RequestInputReset(); return; }
             nint hwnd = hwndH;
             if (hwnd == 0 && ev != WinEventMap.EVENT_SYSTEM_FOREGROUND) { Interlocked.Increment(ref _filtered); return; }
             // the callback time (out of context: always after the event), not dwmsEventTime: GetTickCount has 15.6 ms

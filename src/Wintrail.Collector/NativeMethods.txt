@@ -58,3 +58,4 @@ KBDLLHOOKSTRUCT
 GetRoleText
 GetWindowLong
 GetDesktopWindow
+GetAsyncKeyState

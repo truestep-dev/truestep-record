@@ -154,6 +154,7 @@ public sealed class SessionSource(DesktopContext context) : ISource
             };
             if (verb != null)
             {
+                if (msg == SessionMap.WM_WTSSESSION_CHANGE) context.RequestInputReset(); // lock, unlock, connect: key-ups were missed
                 var t = context.Clock();
                 Health.LastEventAt = t;
                 int? sessionId = msg == SessionMap.WM_WTSSESSION_CHANGE ? (int)lParam : null;
