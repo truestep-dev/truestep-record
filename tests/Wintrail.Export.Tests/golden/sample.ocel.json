@@ -1,6 +1,10 @@
 {
   "objectTypes": [
     {
+      "name": "recording",
+      "attributes": []
+    },
+    {
       "name": "application",
       "attributes": [
         {
@@ -996,6 +1000,12 @@
           "qualifier": "app"
         }
       ]
+    },
+    {
+      "id": "recording:rec-20261201-090000-7f3a",
+      "type": "recording",
+      "attributes": [],
+      "relationships": []
     },
     {
       "id": "workbook:invoice-2026-12.xlsx",
@@ -2022,6 +2032,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "application:EXCEL.EXE",
           "qualifier": "app"
         }
@@ -2053,6 +2067,10 @@
         {
           "objectId": "workbook:invoice-2026-12.xlsx",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "application:EXCEL.EXE",
@@ -2115,6 +2133,10 @@
         }
       ],
       "relationships": [
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
         {
           "objectId": "application:EXCEL.EXE",
           "qualifier": "app"
@@ -2189,6 +2211,10 @@
       ],
       "relationships": [
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "application:EXCEL.EXE",
           "qualifier": "app"
         },
@@ -2254,6 +2280,10 @@
       ],
       "relationships": [
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "application:EXCEL.EXE",
           "qualifier": "app"
         },
@@ -2297,6 +2327,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:e4",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "rec-20261201-090000-7f3a:w3",
@@ -2348,6 +2382,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "application:EXCEL.EXE",
           "qualifier": "app"
         },
@@ -2385,6 +2423,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "application:SampleOrderApp.exe",
           "qualifier": "app"
         }
@@ -2416,6 +2458,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:e12",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "rec-20261201-090000-7f3a:w7",
@@ -2457,6 +2503,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:e12",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "rec-20261201-090000-7f3a:w7",
@@ -2532,6 +2582,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "rec-20261201-090000-7f3a:w7",
           "qualifier": "in"
         },
@@ -2593,6 +2647,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "rec-20261201-090000-7f3a:w7",
           "qualifier": "in"
         },
@@ -2628,6 +2686,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:e6",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "rec-20261201-090000-7f3a:w7",
@@ -2679,6 +2741,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "application:SampleOrderApp.exe",
           "qualifier": "app"
         },
@@ -2714,6 +2780,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:e89",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "rec-20261201-090000-7f3a:d1",
@@ -2765,6 +2835,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "application:SampleOrderApp.exe",
           "qualifier": "app"
         },
@@ -2812,6 +2886,10 @@
         {
           "objectId": "file:~\\AppData\\Local\\SampleOrderApp\\orders.db",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "application:SampleOrderApp.exe",
@@ -2879,6 +2957,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "rec-20261201-090000-7f3a:w7",
           "qualifier": "in"
         },
@@ -2918,6 +3000,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:w9",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "application:msedge.exe",
@@ -2961,6 +3047,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "application:msedge.exe",
           "qualifier": "app"
         }
@@ -3000,6 +3090,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:e20",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "rec-20261201-090000-7f3a:w9",
@@ -3047,6 +3141,10 @@
       ],
       "relationships": [
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "application:msedge.exe",
           "qualifier": "app"
         }
@@ -3078,7 +3176,12 @@
           "value": "invoice 1 done"
         }
       ],
-      "relationships": []
+      "relationships": [
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        }
+      ]
     },
     {
       "id": "rec-20261201-090000-7f3a#26",
@@ -3106,6 +3209,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:w3",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "application:EXCEL.EXE",
@@ -3143,6 +3250,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:e4",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "rec-20261201-090000-7f3a:w3",
@@ -3198,6 +3309,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "application:EXCEL.EXE",
           "qualifier": "app"
         },
@@ -3245,6 +3360,10 @@
         {
           "objectId": "workbook:invoice-2026-12.xlsx",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "application:EXCEL.EXE",
@@ -3296,6 +3415,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "application:EXCEL.EXE",
           "qualifier": "app"
         },
@@ -3331,7 +3454,12 @@
           "value": 1
         }
       ],
-      "relationships": []
+      "relationships": [
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        }
+      ]
     },
     {
       "id": "rec-20261201-090000-7f3a#32",
@@ -3359,7 +3487,12 @@
           "value": 1
         }
       ],
-      "relationships": []
+      "relationships": [
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        }
+      ]
     },
     {
       "id": "rec-20261201-090000-7f3a#35",
@@ -3387,6 +3520,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:w7",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "application:SampleOrderApp.exe",
@@ -3420,6 +3557,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:e13",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "rec-20261201-090000-7f3a:w7",
@@ -3457,6 +3598,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:e13",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "rec-20261201-090000-7f3a:w7",
@@ -3544,6 +3689,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "rec-20261201-090000-7f3a:w7",
           "qualifier": "in"
         },
@@ -3601,6 +3750,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "rec-20261201-090000-7f3a:w7",
           "qualifier": "in"
         },
@@ -3654,6 +3807,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "rec-20261201-090000-7f3a:w7",
           "qualifier": "in"
         },
@@ -3689,6 +3846,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:e17",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "rec-20261201-090000-7f3a:w7",
@@ -3738,6 +3899,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:e17",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "rec-20261201-090000-7f3a:w7",
@@ -3805,6 +3970,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "rec-20261201-090000-7f3a:w7",
           "qualifier": "in"
         },
@@ -3844,6 +4013,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:w20",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "application:StockLookup.exe",
@@ -3899,6 +4072,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "rec-20261201-090000-7f3a:w20",
           "qualifier": "in"
         },
@@ -3934,6 +4111,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:e31",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "rec-20261201-090000-7f3a:w20",
@@ -3985,6 +4166,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "rec-20261201-090000-7f3a:w20",
           "qualifier": "in"
         },
@@ -4034,6 +4219,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "application:StockLookup.exe",
           "qualifier": "app"
         },
@@ -4069,6 +4258,10 @@
         {
           "objectId": "rec-20261201-090000-7f3a:e32",
           "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
         },
         {
           "objectId": "rec-20261201-090000-7f3a:d2",
@@ -4120,6 +4313,10 @@
           "qualifier": "subject"
         },
         {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        },
+        {
           "objectId": "application:StockLookup.exe",
           "qualifier": "app"
         },
@@ -4155,7 +4352,12 @@
           "value": 1
         }
       ],
-      "relationships": []
+      "relationships": [
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        }
+      ]
     },
     {
       "id": "rec-20261201-090000-7f3a#52",
@@ -4183,7 +4385,12 @@
           "value": 1
         }
       ],
-      "relationships": []
+      "relationships": [
+        {
+          "objectId": "recording:rec-20261201-090000-7f3a",
+          "qualifier": "recording"
+        }
+      ]
     }
   ]
 }

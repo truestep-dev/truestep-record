@@ -94,10 +94,16 @@ module ObjectType =
     [<Literal>]
     let Interaction = "interaction"
 
+    /// The recording itself: every event relates to it, so events without any other object (mark, session_lock,
+    /// power_suspend, ...) are not dropped by tools that discard object-less events.
+    [<Literal>]
+    let Recording = "recording"
+
     let private str names = names |> List.map (fun n -> n, "string")
 
     let all: TypeDecl list =
-        [ { name = Application; attributes = str [ "exe"; "tech" ] }
+        [ { name = Recording; attributes = [] }
+          { name = Application; attributes = str [ "exe"; "tech" ] }
           { name = Window; attributes = str [ "title"; "className" ] }
           { name = Dialog
             attributes = str [ "title"; "className"; "buttons"; "text" ] @ [ "modal", "boolean" ] }
@@ -389,6 +395,7 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                   | SubjectKind.Clipboard, _ -> Some(clipboard e)
                   | _ -> None
               subjectObject |> Option.iter (fun o -> relate o "subject")
+              relate (get ObjectType.Recording ("recording:" + e.session)) "recording"
               match s.kind, s.topLevelRef with
               | (SubjectKind.Window | SubjectKind.Dialog), _ -> ()
               | _, Some tl ->
