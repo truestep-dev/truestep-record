@@ -88,12 +88,17 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     /// Null = no browser.</summary>
     public Func<RawEvent, bool>? WaitForPage { get; init; }
 
+    /// <summary>True for a hook copy in a browser whose current page has a working AI-chat adapter: held like a click
+    /// for the page's copy (which names the answer's turn). Null = as <see cref="WaitForPage"/>.</summary>
+    public Func<RawEvent, bool>? WaitForPageCopy { get; init; }
+
     /// <summary>How long a hook click waits for its page counterpart (see <see cref="WaitForPage"/>).</summary>
     public TimeSpan PageWait { get; init; } = TimeSpan.FromSeconds(3);
 
     private TimeSpan HoldOf(Pending p) =>
-        WaitForPage != null && p.Reporters.Count == 1 && !p.Reporters.Contains(SourceNames.Browser) && (MouseClicks.Contains(p.Merged.Verb) || p.Merged.Verb == "copy")
-        && WaitForPage(p.Merged) && PageWait > Hold
+        WaitForPage != null && p.Reporters.Count == 1 && !p.Reporters.Contains(SourceNames.Browser)
+        && (MouseClicks.Contains(p.Merged.Verb) && WaitForPage(p.Merged) || p.Merged.Verb == "copy" && (WaitForPageCopy ?? WaitForPage)(p.Merged))
+        && PageWait > Hold
             ? PageWait : Hold;
 
     /// <summary>Emits, in event-time order, the held events whose hold has passed at <paramref name="now"/> — up to the

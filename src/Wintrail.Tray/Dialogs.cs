@@ -80,7 +80,7 @@ internal sealed class InputForm : TrayDialog
 internal sealed class SettingsForm : TrayDialog
 {
     private readonly TextBox _apps, _valueApps, _folders, _domains;
-    private readonly CheckBox _readValues, _browserDialogs;
+    private readonly CheckBox _readValues, _browserDialogs, _captureLineage;
     private readonly NumericUpDown _retainDays, _maxSize;
     private readonly TraySettings _original;
 
@@ -104,6 +104,7 @@ internal sealed class SettingsForm : TrayDialog
         _folders = new TextBox { Multiline = true, Height = 70, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, Text = string.Join("\r\n", s.Folders) };
         _domains = new TextBox { Multiline = true, Height = 50, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, Text = string.Join("\r\n", s.AllowedDomains) };
         _browserDialogs = new CheckBox { Text = t.SettingsBrowserDialogs, AutoSize = true, Checked = s.BrowserDialogs, Margin = new Padding(0, 4, 0, 2) };
+        _captureLineage = new CheckBox { Text = t.SettingsCaptureLineage, AutoSize = true, Checked = s.CaptureLineage, Margin = new Padding(0, 4, 0, 2) };
         var addFolder = new Button { Text = "…", AutoSize = true, Anchor = AnchorStyles.Right };
         addFolder.Click += (_, _) =>
         {
@@ -124,6 +125,7 @@ internal sealed class SettingsForm : TrayDialog
         Row(L(t.SettingsAllowedDomains));
         Row(_domains);
         Row(_browserDialogs);
+        Row(_captureLineage);
         Row(new Label { Text = t.SettingsListHint, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 10, 0, 0) });
 
         var ok = new Button { Text = t.Ok, DialogResult = DialogResult.OK };
@@ -144,5 +146,6 @@ internal sealed class SettingsForm : TrayDialog
         Folders = _folders.Lines.Select(l => l.Trim()).Where(l => l.Length > 0).ToList(),
         AllowedDomains = TraySettings.SplitList(_domains.Text),
         BrowserDialogs = _browserDialogs.Checked,
+        CaptureLineage = _captureLineage.Checked,
     }).Normalize();
 }

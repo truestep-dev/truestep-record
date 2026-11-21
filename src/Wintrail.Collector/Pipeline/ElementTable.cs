@@ -80,11 +80,17 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
         var d = catalog.Describe(r);
         if (d == null) return null;
         var exe = Path.GetFileName(d.TopLevelExe.Replace('\\', '/'));
+        // AI chat apps: message names and the conversation's title are content; the table keeps labels and the app name
+        var ai = Sources.Lineage.ToolCatalog.Of(exe) is { Role: "ai_chat" } tool ? tool : null;
+        var name = ai != null ? PrivacyFilter.AiAppName(d.ControlType, d.Name) : d.Name;
+        var title = ai != null ? ai.Name
+            : Sources.Desktop.ValuePolicy.IsBrowser(exe) && privacy.AiSiteOfTitle(exe, d.TopLevelTitle) is { } site ? site // an AI chat page's window
+            : d.TopLevelTitle;
         var descriptor = new ElementDescriptor(
-            Opt(privacy.Text(PrivacyFilter.DomId(exe, d.AutomationId))), Opt(privacy.Text(d.Name)), Opt(d.ControlType), Opt(privacy.Text(d.ClassName)), Opt(d.FrameworkId),
+            Opt(privacy.Text(PrivacyFilter.DomId(exe, d.AutomationId))), Opt(privacy.Text(name)), Opt(d.ControlType), Opt(privacy.Text(d.ClassName)), Opt(d.FrameworkId),
             d.Path == null ? FSharpOption<FSharpList<PathStep>>.None
-                : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select(p => privacy.RedactStep(p, exe).ToSchema()))),
-            new TopLevel(exe, Opt(d.TopLevelClassName), Opt(privacy.Text(d.TopLevelTitle))));
+                : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select(p => privacy.RedactAiStep(p, exe).ToSchema()))),
+            new TopLevel(exe, Opt(d.TopLevelClassName), Opt(privacy.Text(title))));
         return new ElementEntry(r, DurableRefModule.create(recordingId, r), descriptor, first, last);
     }
 

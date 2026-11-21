@@ -20,6 +20,9 @@ public sealed record BrowserClient(string Exe, int Pid);
 /// </summary>
 public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<DateTimeOffset> clock, IValuePermission? values = null, IReadOnlySet<string>? valueDenyApps = null, bool hashKeyed = false)
 {
+    /// <summary>Where the raw titles of AI-chat tabs go (in memory only; see <see cref="Lineage.AiTabTitles"/>).</summary>
+    public Lineage.AiTabTitles? AiTitles { get; init; }
+
     public static readonly IReadOnlySet<string> Verbs = new HashSet<string>
     {
         "navigate", "tab_activate", "title_change", "click", "double_click", "invoke", "submit", "value_change", "toggle_change", "focus",
@@ -68,6 +71,11 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         var now = clock();
         var (time, late) = TimeOf(ev["t"], now);
         var tabRef = TabRef(client, tab);
+        // an AI chat page's title is the conversation's title (content): outside the value window only the site's name.
+        // The raw title is remembered in memory, so the browser's own window showing it is recognised (privacy filter)
+        if (title != null && verb is "tab_activate" or "navigate" or "title_change" && Lineage.ToolCatalog.OfUrl(url) is { Role: "ai_chat" } aiSite)
+            AiTitles?.Add(client.Exe, title, aiSite.Name);
+        title = AiChatTitle(url, title, values?.IsActive(time) == true && valueDenyApps?.Contains(client.Exe) != true);
         var app = new RawApp(client.Pid, client.Exe, title, "Chromium");
 
         RawEvent E(RawSubject subject) => new(SourceNames.Browser, time, verb, subject)
@@ -186,6 +194,11 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
     }
 
     /// <summary>The chat site: scheme + host (+ port) of the reduced URL.</summary>
+    /// <summary>The title of a page as recorded: on an AI chat site (shared/tool-catalog.json) it is the conversation's
+    /// title, kept only inside the value window; otherwise the site's name ("ChatGPT").</summary>
+    internal static string? AiChatTitle(string url, string? title, bool valueWindow) =>
+        title != null && !valueWindow && Lineage.ToolCatalog.OfUrl(url) is { Role: "ai_chat" } site ? site.Name : title;
+
     internal static string SiteOf(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Authority) : url;
 

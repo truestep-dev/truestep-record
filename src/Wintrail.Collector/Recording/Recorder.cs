@@ -30,6 +30,9 @@ public sealed record RecorderConfig
     public IReadOnlyList<string> AllowedDomains { get; init; } = [];
     /// <summary>Observe JS dialogs in allowed pages through the extension's main-world wrapper (<c>--browser-dialogs</c>).</summary>
     public bool BrowserDialogs { get; init; }
+    /// <summary>Observe screen captures, capture / OCR tools and the clipboard history for lineage (docs/lineage.md).
+    /// On by default; <c>--no-capture-lineage</c> turns it off.</summary>
+    public bool CaptureLineage { get; init; } = true;
     /// <summary>The time-boxed value permission (the tray's "record input values for n minutes"). Null = the data
     /// directory's own (<see cref="RecordingStore.Values"/>, <c>values.json</c>, which <c>wintrail values</c> reaches):
     /// the desktop, Excel and browser sources and the privacy filter all use it.</summary>
@@ -78,6 +81,7 @@ public sealed class Recorder : IDisposable
         {
             IValuePermission permission = config.ValuePermission ?? store.Values;
             var denyValues = new HashSet<string>(["OUTLOOK.EXE", .. config.ValueDenyApps], StringComparer.OrdinalIgnoreCase);
+            var aiTitles = new Sources.Lineage.AiTabTitles(); // in memory only (docs/lineage.md)
             var privacy = new PrivacyOptions
             {
                 ValueDenyApps = denyValues,
@@ -87,6 +91,7 @@ public sealed class Recorder : IDisposable
                 HashKey = store.GetOrCreateHashKey(),
                 AllowedDomains = new DomainList(config.AllowedDomains),
                 ValuePermission = permission,
+                AiTabTitles = aiTitles,
             };
             var id = RecordingStore.NewRecordingId(DateTimeOffset.Now);
             var privacyFilter = new PrivacyFilter(privacy); // the keyed HMAC for clipboard text
@@ -102,6 +107,8 @@ public sealed class Recorder : IDisposable
                 KeepChromeChanges = config.KeepChromeChanges,
                 Folders = privacy.AllowedFolders,
                 Hash = privacyFilter.Hash,
+                AiHashKey = privacy.HashKey is { } aiKey ? AiHash.DeriveKey(aiKey) : null,
+                ObserveCaptures = config.CaptureLineage,
                 IsPaused = store.IsPaused,
                 Log = log,
             });
@@ -120,6 +127,7 @@ public sealed class Recorder : IDisposable
                 ValueDenyApps = denyValues,
                 Dialogs = config.BrowserDialogs,
                 AiHashKey = privacy.HashKey is { } installKey ? AiHash.DeriveKey(installKey) : null,
+                AiTitles = aiTitles,
                 IsPaused = store.IsPaused,
                 Refs = desktop.Refs,
                 Listener = new PipeBrowserListener(BrowserPipe.NameForCurrentUser()),
@@ -154,6 +162,8 @@ public sealed class Recorder : IDisposable
                 SaveElements = sink.SaveElements,
                 // a hook click in a browser with a connected host waits for the page's report of the same click
                 WaitForPage = e => e.App is { Pid: > 0 } a && browser.HasConnection(a.Pid),
+                // a hook copy waits for the page's copy only on an AI chat page with a working adapter
+                WaitForPageCopy = e => e.App is { Pid: > 0 } a && browser.HasActiveAiPage(a.Pid),
                 Log = log,
             };
             var recorder = new Recorder(@lock, () => store.OpenWriter(id, new StoreWriterOptions { Retention = config.Retention with { AllowValuesApps = string.Join(",", config.ValueApps) }, Log = log }), Options, id, store, sources);

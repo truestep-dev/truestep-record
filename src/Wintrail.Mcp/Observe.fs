@@ -93,6 +93,20 @@ let context (store: Store) (recording: string) (goal: string) (template: string)
                             idKey = idKey store }
                 pack.markdown.TrimEnd())
 
+/// Lineage of one target (docs/lineage.md), from the recording only.
+let lineage (store: Store) (recording: string) (excel: string) (seq: int64) (ref: string) (lang: string) =
+    let lang =
+        if String.IsNullOrWhiteSpace lang then Context.Lang.code (Context.Lang.ofCulture Globalization.CultureInfo.CurrentUICulture)
+        else lang
+    let seq = if seq > 0L then Nullable seq else Nullable()
+    let given = [ not (String.IsNullOrWhiteSpace excel); seq.HasValue; not (String.IsNullOrWhiteSpace ref) ] |> List.filter id |> List.length
+    if given <> 1 then "LINEAGE needs exactly one target: excel ('Book!Sheet!B3'), seq or ref."
+    else
+        withRecording store recording (fun id evs _ ->
+            let lines = evs |> List.map Json.toJsonLine
+            let r = Lineage.LineageQuery.Run(lines, excel, seq, ref, lang, false)
+            if r.Ok then $"recording {id}\n" + r.Text.TrimEnd() else "NOT FOUND: " + r.Text)
+
 let recordings (store: Store) =
     match store.Recordings() with
     | [] -> noRecording store

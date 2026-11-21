@@ -44,6 +44,18 @@ public class TraySettingsTests
     }
 
     [Fact]
+    public void CaptureLineageIsOnByDefaultAndCanBeTurnedOff()
+    {
+        using var dir = new TempDir();
+        var store = new TraySettingsStore(dir.Path);
+        Assert.True(store.Load().CaptureLineage);
+        Assert.True(store.Load().ToRecorderConfig().CaptureLineage);
+        store.Save(new TraySettings { CaptureLineage = false });
+        Assert.False(store.Load().CaptureLineage);
+        Assert.False(store.Load().ToRecorderConfig().CaptureLineage);
+    }
+
+    [Fact]
     public void SaveAndLoadRoundTrip()
     {
         using var dir = new TempDir();

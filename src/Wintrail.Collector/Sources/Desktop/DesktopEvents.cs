@@ -174,6 +174,18 @@ public static class DesktopEvents
     public static JsonObject InputPayload(string? keys) =>
         keys == null ? new JsonObject { ["kind"] = "Input" } : new JsonObject { ["kind"] = "Input", ["keys"] = keys };
 
+    /// <summary>An <c>Input</c> payload with the lineage fields of a copy / cut / paste (in the schema's field order:
+    /// keys, aiTurn, clipSeq, via, range).</summary>
+    public static JsonObject InputPayload(string? keys, long? clipSeq, string? via, string? aiTurn, Lineage.ExcelRange? range)
+    {
+        var o = InputPayload(keys);
+        if (aiTurn != null) o["aiTurn"] = aiTurn;
+        if (clipSeq != null) o["clipSeq"] = clipSeq.Value;
+        if (via != null) o["via"] = via;
+        if (range != null) o["range"] = range.ToJson();
+        return o;
+    }
+
     public static JsonObject SessionPayload(int? sessionId) =>
         sessionId == null ? new JsonObject { ["kind"] = "Session" } : new JsonObject { ["kind"] = "Session", ["sessionId"] = sessionId.Value };
 
@@ -220,6 +232,17 @@ public static class DesktopEvents
         if (textLen != null) o["textLen"] = textLen.Value;
         if (textHash != null) o["textHash"] = textHash;
         if (ownerExe != null) o["ownerExe"] = Path.GetFileName(ownerExe.Replace('\\', '/'));
+        return o;
+    }
+
+    /// <summary>The clipboard payload with the lineage fields: the clipboard number, put back from the history, the
+    /// Excel range copied.</summary>
+    public static JsonObject ClipboardPayload(IEnumerable<string> formats, int? textLen, string? textHash, string? ownerExe, long? clipSeq, bool history, Lineage.ExcelRange? range)
+    {
+        var o = ClipboardPayload(formats, textLen, textHash, ownerExe);
+        if (clipSeq != null) o["clipSeq"] = clipSeq.Value;
+        if (history) o["history"] = true;
+        if (range != null) o["range"] = range.ToJson();
         return o;
     }
 }

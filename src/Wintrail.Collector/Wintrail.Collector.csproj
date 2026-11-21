@@ -26,6 +26,9 @@
     <!-- UI Automation (UIA3 COM). RCWs are left to the GC; explicit release APIs stay banned (BannedSymbols.txt). -->
     <PackageReference Include="Interop.UIAutomationClient" />
     <AdditionalFiles Include="../../BannedSymbols.txt" />
+    <!-- shared with the browser extension and the lineage builder (docs/lineage.md) -->
+    <EmbeddedResource Include="../../shared/prompt-kinds.json" LogicalName="prompt-kinds.json" />
+    <EmbeddedResource Include="../../shared/tool-catalog.json" LogicalName="tool-catalog.json" />
     <InternalsVisibleTo Include="Wintrail.Collector.Tests" />
     <InternalsVisibleTo Include="Wintrail.Com.Tests" />
   </ItemGroup>

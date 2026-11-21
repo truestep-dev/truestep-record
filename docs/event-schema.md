@@ -94,12 +94,13 @@ verbs written or reserved today, by family:
 
 | Family | Verbs | Payload `kind` and fields |
 |---|---|---|
-| **Input facts** (the user did something) | `click` `double_click` `right_click` `key` `shortcut` `paste` `copy` `cut` | `Input`: `keys?` — never typed text, see *Keyboard facts* below; `aiTurn?` — on a `copy` out of an AI chat answer, the turn's `a…` ref. The verb carries the kind. |
+| **Input facts** (the user did something) | `click` `double_click` `right_click` `key` `shortcut` `paste` `copy` `cut` | `Input`: `keys?` — never typed text, see *Keyboard facts* below. The verb carries the kind. `copy` / `cut` / `paste` also: `clipSeq?`, `via?`, `aiTurn?`, `range?` (see [Lineage fields](#lineage-fields)) |
 | **Element** (UI Automation / WinEvent) | `focus` `value_change` `name_change` `toggle_change` `selection_change` `expand_change` `invoke` `itemstatus_change` `enabled_change` `structure_change` `text_change` | `Element`: `property?`, `frameworkId?` |
 | **Window** | `window_show` `window_hide` `window_destroy` `foreground` `title_change` `window_flash` | `Window`: `hwnd?`, `ownerRef?`, `modal?` |
 | **Dialog** | `dialog_open` `dialog_close` | `Dialog`: `title?`, `className?`, `buttons[]`, `text[]`, `owner?` (`{pid, exe, title?}`), `modal?` |
 | **Session** | `session_lock` `session_unlock` `remote_connect` `remote_disconnect` `console_connect` `console_disconnect` `logoff` `power_suspend` `power_resume` | `Session`: `sessionId?` |
-| **Clipboard** | `clipboard_update` | `Clipboard`: `formats[]`, `textLen?`, `textHash?`, `ownerExe?` |
+| **Clipboard** | `clipboard_update` | `Clipboard`: `formats[]`, `textLen?`, `textHash?`, `ownerExe?`, `clipSeq?`, `history?`, `range?` |
+| **Screen capture** (subject `Process` named after the tool) | `screen_capture` | `ScreenCapture`: `tool` `mode` `rect?` `captured[]` `clipSeq?` `imageWidth?` `imageHeight?` |
 | **File** (allowlisted folders only) | `file_created` `file_changed` `file_deleted` `file_renamed` | `File`: `oldPath?`, `size?` |
 | **Excel** (COM AppEvents, snake_case) | `sheet_change` `sheet_activate` `workbook_open` `new_workbook` `workbook_activate` `workbook_before_save` `workbook_after_save` `workbook_before_close` … | `Excel`: `book?` `sheet?` `address?` `cells?` `areas?` `values?` `hasFormula?` `saveAsUI?` `success?` |
 | **IME** | `ime_show` `ime_hide` `ime_change` | `Ime`: `keyboardLayout`, `imeOpen`, `conversionMode?` |
@@ -133,7 +134,7 @@ What the collector writes for key presses (`Input` payload `keys`):
 | Key press | Verb | `keys` | `count` |
 |---|---|---|---|
 | characters (incl. Shift+letter, AltGr), Space, Backspace, arrows, Home / End / PageUp / PageDown | `key` | absent | keys in the burst (coalesced; a burst ends after 0.5 s without typing, after 1 s, or on another input) |
-| Enter, Escape, Delete, Tab (optionally with Shift: `"Shift+Tab"`) | `key` | `"Enter"` `"Escape"` `"Delete"` `"Tab"` | absent (one event each) |
+| Enter, Escape, Delete, Tab, PrintScreen (optionally with Shift: `"Shift+Tab"`) | `key` | `"Enter"` `"Escape"` `"Delete"` `"Tab"` `"PrintScreen"` | absent (one event each) |
 | F1–F24, with or without modifiers | `shortcut` | `"F5"`, `"Shift+F12"` | absent |
 | Ctrl / Alt / Win + key | `shortcut` | `"Ctrl+S"`, `"Alt+F4"`, `"Ctrl+Shift+Z"` | absent |
 | Ctrl+C, Ctrl+Insert / Ctrl+X, Shift+Delete / Ctrl+V, Shift+Insert | `copy` / `cut` / `paste` | the combination | absent |
@@ -145,6 +146,37 @@ What the collector writes for key presses (`Input` payload `keys`):
   typing). Plain typing never reveals which keys were pressed — only how many.
 * Mouse: `click` / `double_click` (a second left press within the system double-click time and rectangle) /
   `right_click`; the middle button is not recorded.
+
+#### Lineage fields
+
+Fields that let a reader answer "where did this value come from?" ([lineage.md](lineage.md)). All optional; older
+recordings have none of them.
+
+| Field | On | Meaning |
+|---|---|---|
+| `clipSeq` | `Input` (copy / cut / paste), `Clipboard`, `ScreenCapture`, an `AiPrompt` attachment | The window station's clipboard sequence number (`GetClipboardSequenceNumber`, read without opening the clipboard). On a `clipboard_update`: the number of that content. On a `paste`: the number current when the paste key / command happened — **equal to a `clipboard_update`'s `clipSeq` = that content was pasted** (certain). On `copy` / `cut`: the number *before* the copy; the content it produced is the first `clipboard_update` with a larger `clipSeq` owned by the same process. On a capture or a pasted image: the bitmap's update. |
+| `via` | `Input` | `"command"`: the paste / copy / cut was a command invoked through UI Automation (Paste / 貼り付け in a menu, the ribbon, a context menu or a button), not keys. |
+| `aiTurn` | `Input` (copy / cut) | The `a…` ref of the AI chat turn whose answer the copy was made in. |
+| `range` | `Input` (copy / cut / paste), `Clipboard` | `{book?, sheet?, address?}`: the Excel range copied (Excel's selection when the copy happened) or pasted into. |
+| `history` | `Clipboard` | `true`: the content was put back from the clipboard history (Win+V), not copied; what it came from is not known unless an earlier update has the same `textHash`. |
+
+A paste from the Office Clipboard pane or the Win+V history pastes content whose `clipboard_update` may be older or
+missing; a paste whose `clipSeq` matches no update is "unknown" for lineage.
+
+**AI chat turns** (`ai_prompt` / `ai_answer`, subject `AiTurn`, see *AiTurn subjects* above) come from the browser
+probe and from the recorder's desktop AI-app observer (ChatGPT, Claude and Microsoft Copilot apps; `site` is then the
+app's executable). The recorder sets `clipSeq` on a `clipboard_image` attachment: the clipboard number of the image
+pasted into the prompt, which links it to its `clipboard_update` (and, through that, to a `screen_capture`).
+
+**Screen captures** (`screen_capture`): `tool` is the capture tool's executable (`ScreenClippingHost.exe`,
+`SnippingTool.exe`, `ShareX.exe`, `Greenshot.exe`, `Lightshot.exe`, `PowerToys.TextExtractor.exe`) or `"PrintScreen"`;
+`mode` `region` / `window` / `fullscreen` / `unknown`; `rect` the region in screen pixels (rounded to 8); `captured`
+the top-level windows under it at capture time (`{exe, windowRef?, title?, elementRef?}`, largest overlap first, at
+most 3; an application that is not recorded is `{"exe": "(not recorded app)"}`); `clipSeq` the bitmap's clipboard
+update; `imageWidth` / `imageHeight` from the bitmap header (never pixels).
+
+Keyed hashes (`promptHash`, `conversationHash`, `nameHash`) are 32 lowercase hex characters without a prefix
+(`AiHash` in `Wintrail.Browser`; docs/browser.md#ai-chats); they are not the `hmac:` value hashes.
 
 ### Element paths
 
@@ -179,7 +211,7 @@ What the collector writes for key presses (`Input` payload `keys`):
   looked at, e.g. the Button around a clicked Text), `sameProcess` (same process), `timeWindowOnly` (only the time matched; the process
   of the input or of the effect is unknown).
 * **`actor`** is derived by `Wintrail.Schema.Actor.derive` (one pure function, used by the collector), in this order:
-  1. input-family events, and `mark` (a bookmark the user placed) → `user`;
+  1. input-family events, `mark` (a bookmark the user placed), `ai_prompt` and `screen_capture` → `user`;
   2. effects with `causeConfidence` `sameElement` / `sameProcess` → `user`;
   3. session verbs, `recording_state`, `source_health`, and Session / Recording / Source / File subjects → `system`;
   4. any other event of an application process → `app`;
@@ -419,10 +451,15 @@ last responsiveness. The fold is pure and deterministic: the same events always 
   fields `conversationHash` / `turnIndex`; verbs `ai_prompt` / `ai_answer` with the payloads `AiPrompt` / `AiAnswer`;
   the optional `Input` field `aiTurn`.
 
-* Additive within the 0.2 draft: `HealthState` `Disabled`
- — a source turned off by the user's settings (no folder for
+* Additive within the 0.2 draft: `HealthState` `Disabled` — a source turned off by the user's settings (no folder for
   file events, Excel not allowed, the responsiveness ping disabled). Unlike `Unavailable` (the source cannot see), it
   is not a problem.
+
+* Additive within the 0.2 draft (lineage, [lineage.md](lineage.md)): the verb `screen_capture` with the payload
+  `ScreenCapture`; optional fields `clipSeq`, `via`, `range` on `Input` and `clipSeq`, `history`, `range` on
+  `Clipboard` ([Lineage fields](#lineage-fields)). `ai_prompt` and `screen_capture` are `Verbs.userActs`: their `actor` is always
+  `user` (rule 1 of `Actor.derive`), while they can still carry a `causedBy` (the Enter / click that sent the prompt).
+  For F# consumers the `Input` and `Clipboard` cases gained fields (match them by name: `Payload.Input(keys = k)`; field order of `Input`: `keys`, `aiTurn`, `clipSeq`, `via`, `range`).
 
 ### Stability promises
 

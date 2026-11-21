@@ -50,15 +50,20 @@ let everyPayload: Payload list =
     [ Payload.Window(Some "0x1A2B", Some "w1", Some true)
       Payload.Dialog(Some "Done", Some "#32770", [ "OK" ], [ "Done" ], Some { pid = 1; exe = "app.exe"; title = Some "App" }, Some true)
       Payload.Element(Some "Value", Some "Win32")
-      Payload.Input(Some "Ctrl+S", None)
-      Payload.Input(None, Some "a3")
+      Payload.Input(Some "Ctrl+S", None, None, None, None)
+      Payload.Input(None, Some "a3", Some 4711L, Some "command", Some { book = Some "b.xlsx"; sheet = Some "S"; address = Some "$B$3" })
       Payload.AiPrompt("https://chatgpt.com", "ocr", Some "0123456789abcdef0123456789abcdef", ValueRepr.NotRead,
                        [ { kind = "image"; nameHash = Some "0123456789abcdef0123456789abcdef"; size = Some 1024L
                            mtime = Some(DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours 9.)); clipSeq = None }
                          { kind = "clipboard_image"; nameHash = None; size = None; mtime = None; clipSeq = Some 7L } ])
       Payload.AiPrompt("https://claude.ai", "other", None, ValueRepr.Text "hi", [])
       Payload.AiAnswer 3
-      Payload.Clipboard([ "CF_UNICODETEXT" ], Some 3, Some "hmac:0123456789abcdef", None)
+      Payload.Clipboard([ "CF_UNICODETEXT" ], Some 3, Some "hmac:0123456789abcdef", None, None, None, None)
+      Payload.Clipboard([ "CF_DIB" ], None, None, Some "EXCEL.EXE", Some 4712L, Some true, Some { book = Some "b.xlsx"; sheet = None; address = Some "$A$1:$B$2" })
+      Payload.ScreenCapture("ScreenClippingHost.exe", "region", Some { x = 80; y = 120; width = 640; height = 200 },
+                            [ { exe = "OrderApp.exe"; windowRef = Some "w4"; title = Some "Orders"; elementRef = Some "e9" }
+                              { exe = "(not recorded app)"; windowRef = None; title = None; elementRef = None } ],
+                            Some 4713L, Some 640, Some 200)
       Payload.File(Some @"~\old.txt", Some 10L)
       Payload.Excel(Some "b.xlsx", Some "S", Some "$A$1:$B$2", Some 4L, Some 1,
                     Some [ ValueRepr.Empty; ValueRepr.NotRead; ValueRepr.Text "x"; ValueRepr.Masked("number", 1, None) ],
@@ -141,6 +146,9 @@ let ``sample actors are exactly what Actor.derive gives`` () =
 let ``actor derivation`` () =
     let d verb kind hasApp cause = Actor.derive verb kind hasApp cause
     Assert.Equal(Some Actor.User, d "click" SubjectKind.Element true None)
+    Assert.Equal(Some Actor.User, d "ai_prompt" SubjectKind.AiTurn true None)
+    Assert.Equal(Some Actor.User, d "screen_capture" SubjectKind.Process false None)
+    Assert.Equal(Some Actor.App, d "ai_answer" SubjectKind.AiTurn true None)
     Assert.Equal(Some Actor.User, d "shortcut" SubjectKind.Element false None)
     Assert.Equal(Some Actor.User, d "mark" SubjectKind.Recording false None)
     Assert.Equal(Some Actor.User, d "dialog_open" SubjectKind.Dialog true (Some CauseConfidence.SameProcess))
@@ -229,3 +237,23 @@ let ``browser sample round-trips, validates, and its causes and actors are consi
             match e.subject.path |> Option.filter (fun _ -> e.subject.kind = SubjectKind.Element) with
             | Some p -> Assert.True((ElementPath.tryParse p).IsSome, $"#{e.seq} path {p}")
             | None -> ()
+
+/// samples/lineage-sample.jsonl: a capture → AI prompt (OCR) → answer → copy → paste into Excel chain (docs/lineage.md).
+[<Fact>]
+let ``lineage sample round-trips, validates, and its causes, actors and clipSeqs are consistent`` () =
+    let lines = File.ReadAllLines(Paths.file "samples/lineage-sample.jsonl") |> Array.filter (fun l -> not (String.IsNullOrWhiteSpace l))
+    for line in lines do
+        Assert.Equal(line, Json.serialize (Json.deserialize<Event> line))
+        match SchemaValidation.validate "event" line with
+        | [] -> ()
+        | errs -> failwithf "invalid lineage sample event:\n%s\n%s" line (String.Join("\n", errs))
+    let evs = lines |> Json.parseJsonl
+    Assert.Equal<int64 list>([ 1L .. int64 evs.Length ], evs |> List.map (fun e -> e.seq))
+    let bySeq s = evs |> List.find (fun e -> e.seq = s)
+    for e in evs do
+        Assert.True((Actor.ofEvent e = e.actor), $"#{e.seq} {e.verb}: written {e.actor}, derived {Actor.ofEvent e}")
+        match e.causedBy with
+        | Some c -> Assert.True(c < e.seq && Verbs.isInput (bySeq c).verb, $"#{e.seq} causedBy #{c}")
+        | None -> ()
+    Assert.Contains(evs, fun e -> e.subject.kind = SubjectKind.AiTurn && e.subject.ref = Some "a1")
+    Assert.Contains(evs, fun e -> match e.payload with Some(Payload.ScreenCapture(clipSeq = Some 120L)) -> true | _ -> false)

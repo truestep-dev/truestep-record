@@ -74,7 +74,9 @@ internal sealed class ExcelAttachment
                 AppEventIds.WorkbookBeforeSave, AppEventIds.WorkbookAfterSave, AppEventIds.WorkbookBeforeClose,
                 AppEventIds.WorkbookActivate,
             };
-            if (_opt.Selection) wanted.Add(AppEventIds.SheetSelectionChange);
+            // always: the selection is kept (book, sheet, address only) so copies and pastes in Excel know their range
+            // (docs/lineage.md); written as events only with --selection
+            wanted.Add(AppEventIds.SheetSelectionChange);
             if (_opt.AllEvents) foreach (var k in AppEventIds.Names.Keys) wanted.Add(k);
 
             // Fail fast: verify our DISPIDs against Excel's own type library BEFORE subscribing.
@@ -121,6 +123,12 @@ internal sealed class ExcelAttachment
         }
     }
 
+    /// <summary>Selection changes are coalesced: the latest one is read at most this often (lineage only needs the
+    /// selection at the moment of a copy or paste).</summary>
+    private static readonly TimeSpan SelectionInterval = TimeSpan.FromMilliseconds(250);
+    private QueuedEvent? _pendingSelection;
+    private long _lastSelection;
+
     /// <summary>Message loop that also wakes on Excel process exit and on Ctrl+C.</summary>
     private void Loop(Microsoft.Win32.SafeHandles.SafeFileHandle? hProcess, ExcelEventSink sink)
     {
@@ -128,26 +136,49 @@ internal sealed class ExcelAttachment
             ? new[] { _stop.SafeWaitHandle.DangerousGetHandle(), hProcess.DangerousGetHandle() }
             : new[] { _stop.SafeWaitHandle.DangerousGetHandle() };
         long hiddenSince = 0;
-        while (true)
+        try
         {
-            uint r = Win32.WaitForMessageOr(handles, 1000);
-            if (r == Win32.WAIT_OBJECT_0) return;                     // Ctrl+C
-            if (handles.Length > 1 && r == Win32.WAIT_OBJECT_0 + 1) return; // Excel process exited
-            if (!Win32.PumpPending()) return;   // Excel's event calls arrive here and land in sink.OnInvoke
             while (true)
             {
-                using var ev = sink.Dequeue();  // the event owns its COM args; released right after processing
-                if (ev == null) break;
-                Process(ev);
-            }
+                uint r = Win32.WaitForMessageOr(handles, _pendingSelection != null ? (uint)SelectionInterval.TotalMilliseconds : 1000);
+                if (r == Win32.WAIT_OBJECT_0) return;                     // Ctrl+C
+                if (handles.Length > 1 && r == Win32.WAIT_OBJECT_0 + 1) return; // Excel process exited
+                if (!Win32.PumpPending()) return;   // Excel's event calls arrive here and land in sink.OnInvoke
+                while (true)
+                {
+                    var next = sink.Dequeue();  // the event owns its COM args; released right after processing
+                    if (next == null) break;
+                    if (next.DispId == AppEventIds.SheetSelectionChange && !_opt.Selection)
+                    {
+                        // the selection is only kept for lineage: the latest one, at most every SelectionInterval
+                        _pendingSelection?.Dispose();
+                        _pendingSelection = next;
+                        continue;
+                    }
+                    using var ev = next;
+                    Process(ev);
+                }
+                if (_pendingSelection != null && Stopwatch.GetElapsedTime(_lastSelection) >= SelectionInterval)
+                {
+                    using var sel = _pendingSelection;
+                    _pendingSelection = null;
+                    _lastSelection = Stopwatch.GetTimestamp();
+                    Process(sel);
+                }
 
-            // The user closed Excel but our references keep it alive (hidden). Detach so it can exit.
-            if (!Win32.IsWindow(XlMainHwnd) || !Win32.IsWindowVisible(XlMainHwnd))
-            {
-                if (hiddenSince == 0) hiddenSince = Stopwatch.GetTimestamp();
-                else if (Stopwatch.GetElapsedTime(hiddenSince).TotalSeconds > 2) return;
+                // The user closed Excel but our references keep it alive (hidden). Detach so it can exit.
+                if (!Win32.IsWindow(XlMainHwnd) || !Win32.IsWindowVisible(XlMainHwnd))
+                {
+                    if (hiddenSince == 0) hiddenSince = Stopwatch.GetTimestamp();
+                    else if (Stopwatch.GetElapsedTime(hiddenSince).TotalSeconds > 2) return;
+                }
+                else hiddenSince = 0;
             }
-            else hiddenSince = 0;
+        }
+        finally
+        {
+            _pendingSelection?.Dispose();
+            _pendingSelection = null;
         }
     }
 
@@ -157,6 +188,11 @@ internal sealed class ExcelAttachment
     private void Process(QueuedEvent ev)
     {
         if (_opt.IsPaused()) { Interlocked.Increment(ref _pausedSkipped); return; } // paused: no calls into Excel, nothing read
+        if (ev.DispId == AppEventIds.SheetSelectionChange && !_opt.Selection)
+        {
+            KeepSelection(ev);
+            return;
+        }
         var sw = Stopwatch.StartNew();
         string name = AppEventIds.Names.GetValueOrDefault(ev.DispId, $"0x{ev.DispId:X}");
         var info = new ExcelInfo();
@@ -231,6 +267,8 @@ internal sealed class ExcelAttachment
         ComTotalMs += sw.ElapsedMilliseconds;
         // Excel rejects calls while it is busy (RPC_E_CALL_REJECTED, e.g. "Save your changes?" during BeforeClose): keep
         // the event and name the workbook from the last one seen in this instance
+        if (ev.DispId == AppEventIds.SheetSelectionChange && partial == null)
+            Lineage.ExcelSelections.Set((int)Pid, new Lineage.ExcelRange(info.Book, info.Sheet, info.Address), ev.T);
         _books.Remember(info.Book, info.Path);
         if (partial != null && subjectKind is "Workbook" or "Sheet" or "Range") (info.Book, info.Path) = _books.Fill(info.Book, info.Path);
 
@@ -295,6 +333,21 @@ internal sealed class ExcelAttachment
             sb.Append(char.ToLowerInvariant(c));
         }
         return sb.ToString();
+    }
+
+    /// <summary>SheetSelectionChange without --selection: only the book, sheet and address of the new selection are
+    /// kept in memory (<see cref="Lineage.ExcelSelections"/>); nothing is written, no value is read.</summary>
+    private void KeepSelection(QueuedEvent ev)
+    {
+        try
+        {
+            var info = new ExcelInfo();
+            SheetAndBook(ev.Obj(0), info);
+            var target = ev.Obj(1);
+            if (!target.IsNull) info.Address = Dispatch.GetValue(target, "Range", "Address") as string;
+            Lineage.ExcelSelections.Set((int)Pid, new Lineage.ExcelRange(info.Book, info.Sheet, info.Address), ev.T);
+        }
+        catch (COMException) { Lineage.ExcelSelections.Forget((int)Pid); } // busy: better no range than a stale one
     }
 
     private static void SheetAndBook(ComBorrowed<object> sh, ExcelInfo info)

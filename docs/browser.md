@@ -371,7 +371,9 @@ reports still fuse and nothing is written ahead of the click.
   code path that clicks, types, focuses, navigates, submits or modifies the DOM; a test greps the content script's
   sources for such calls.
 * **The AI hash key:** the policy carries a purpose-bound hash key for AI chats (`hashKey`, see [AI chats](#ai-chats)),
-  only to content scripts of allowed pages, imported as a non-extractable WebCrypto key. It is derived from the
+  only to the top frame of a page on an AI chat site with an adapter (no other page or frame), imported there as a
+  non-extractable WebCrypto key right away; the base64 text is not kept in the page, and it is never part of the
+  extension's status (options page, `storage.session`). The service worker holds it in memory only. It is derived from the
   installation key and cannot reproduce the installation's value hashes.
 * **No remote code:** everything is bundled; the extension's CSP is the MV3 default (`script-src 'self'`), and it
   makes no network requests.

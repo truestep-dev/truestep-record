@@ -1,0 +1,2788 @@
+{
+  "objectTypes": [
+    {
+      "name": "recording",
+      "attributes": []
+    },
+    {
+      "name": "application",
+      "attributes": [
+        {
+          "name": "exe",
+          "type": "string"
+        },
+        {
+          "name": "tech",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "window",
+      "attributes": [
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "className",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "type": "string"
+        },
+        {
+          "name": "automationId",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "controlType",
+          "type": "string"
+        },
+        {
+          "name": "className",
+          "type": "string"
+        },
+        {
+          "name": "frameworkId",
+          "type": "string"
+        },
+        {
+          "name": "path",
+          "type": "string"
+        },
+        {
+          "name": "topLevelExe",
+          "type": "string"
+        },
+        {
+          "name": "topLevelClassName",
+          "type": "string"
+        },
+        {
+          "name": "topLevelTitle",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "workbook",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "path",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "sheet",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "workbook",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "clipboard_item",
+      "attributes": [
+        {
+          "name": "textHash",
+          "type": "string"
+        },
+        {
+          "name": "textLen",
+          "type": "integer"
+        },
+        {
+          "name": "formats",
+          "type": "string"
+        },
+        {
+          "name": "ownerExe",
+          "type": "string"
+        },
+        {
+          "name": "clipSeq",
+          "type": "integer"
+        },
+        {
+          "name": "history",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "name": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "ai_turn",
+      "attributes": [
+        {
+          "name": "site",
+          "type": "string"
+        },
+        {
+          "name": "app",
+          "type": "string"
+        },
+        {
+          "name": "promptKind",
+          "type": "string"
+        },
+        {
+          "name": "conversationHash",
+          "type": "string"
+        },
+        {
+          "name": "turnIndex",
+          "type": "integer"
+        }
+      ]
+    }
+  ],
+  "eventTypes": [
+    {
+      "name": "foreground",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "shortcut",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "keys",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "screen_capture",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "tool",
+          "type": "string"
+        },
+        {
+          "name": "mode",
+          "type": "string"
+        },
+        {
+          "name": "rectX",
+          "type": "integer"
+        },
+        {
+          "name": "rectY",
+          "type": "integer"
+        },
+        {
+          "name": "rectWidth",
+          "type": "integer"
+        },
+        {
+          "name": "rectHeight",
+          "type": "integer"
+        },
+        {
+          "name": "clipSeq",
+          "type": "integer"
+        },
+        {
+          "name": "imageWidth",
+          "type": "integer"
+        },
+        {
+          "name": "imageHeight",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "name": "clipboard_update",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "clipSeq",
+          "type": "integer"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "tab_activate",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "paste",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "keys",
+          "type": "string"
+        },
+        {
+          "name": "clipSeq",
+          "type": "integer"
+        },
+        {
+          "name": "book",
+          "type": "string"
+        },
+        {
+          "name": "sheet",
+          "type": "string"
+        },
+        {
+          "name": "address",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "key",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "count",
+          "type": "integer"
+        },
+        {
+          "name": "keys",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "ai_prompt",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        },
+        {
+          "name": "site",
+          "type": "string"
+        },
+        {
+          "name": "promptKind",
+          "type": "string"
+        },
+        {
+          "name": "promptHash",
+          "type": "string"
+        },
+        {
+          "name": "attachments",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "name": "ai_answer",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "turnIndex",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "name": "copy",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "clipSeq",
+          "type": "integer"
+        },
+        {
+          "name": "via",
+          "type": "string"
+        },
+        {
+          "name": "aiTurn",
+          "type": "string"
+        },
+        {
+          "name": "keys",
+          "type": "string"
+        },
+        {
+          "name": "book",
+          "type": "string"
+        },
+        {
+          "name": "sheet",
+          "type": "string"
+        },
+        {
+          "name": "address",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "sheet_change",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        },
+        {
+          "name": "afterKind",
+          "type": "string"
+        },
+        {
+          "name": "afterValueType",
+          "type": "string"
+        },
+        {
+          "name": "afterLen",
+          "type": "integer"
+        },
+        {
+          "name": "afterHash",
+          "type": "string"
+        },
+        {
+          "name": "address",
+          "type": "string"
+        },
+        {
+          "name": "cells",
+          "type": "integer"
+        },
+        {
+          "name": "areas",
+          "type": "integer"
+        },
+        {
+          "name": "hasFormula",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "name": "value_change",
+      "attributes": [
+        {
+          "name": "seq",
+          "type": "integer"
+        },
+        {
+          "name": "actor",
+          "type": "string"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
+          "name": "subjectKind",
+          "type": "string"
+        },
+        {
+          "name": "causedBy",
+          "type": "string"
+        },
+        {
+          "name": "causeConfidence",
+          "type": "string"
+        },
+        {
+          "name": "afterKind",
+          "type": "string"
+        },
+        {
+          "name": "afterValueType",
+          "type": "string"
+        },
+        {
+          "name": "afterLen",
+          "type": "integer"
+        },
+        {
+          "name": "property",
+          "type": "string"
+        }
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "id": "application:OrderApp.exe",
+      "type": "application",
+      "attributes": [
+        {
+          "name": "exe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "OrderApp.exe"
+        },
+        {
+          "name": "tech",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Wpf"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-140000-5d2e:w1",
+      "type": "window",
+      "attributes": [
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "HwndWrapper[OrderApp;;1]"
+        },
+        {
+          "name": "title",
+          "time": "2026-12-01T14:00:02.1+09:00",
+          "value": "受注入力 - 受注管理"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:OrderApp.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "recording:rec-20261201-140000-5d2e",
+      "type": "recording",
+      "attributes": [],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-140000-5d2e:e5",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-140000-5d2e:e5"
+        },
+        {
+          "name": "automationId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "txtInvoiceNo"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Edit"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:w1",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-140000-5d2e#3",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "shortcut"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "application:ScreenClippingHost.exe",
+      "type": "application",
+      "attributes": [
+        {
+          "name": "exe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "ScreenClippingHost.exe"
+        },
+        {
+          "name": "tech",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Uwp"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "clipboard:rec-20261201-140000-5d2e#clip120",
+      "type": "clipboard_item",
+      "attributes": [
+        {
+          "name": "formats",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "CF_DIB,CF_BITMAP,PNG"
+        },
+        {
+          "name": "ownerExe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "ScreenClippingHost.exe"
+        },
+        {
+          "name": "clipSeq",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": 120
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:ScreenClippingHost.exe",
+          "qualifier": "owner"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:w1",
+          "qualifier": "captured_from"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:e10",
+          "qualifier": "pasted_to"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:a1",
+          "qualifier": "attached_to"
+        }
+      ]
+    },
+    {
+      "id": "application:msedge.exe",
+      "type": "application",
+      "attributes": [
+        {
+          "name": "exe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "msedge.exe"
+        },
+        {
+          "name": "tech",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Chromium"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-140000-5d2e:t1",
+      "type": "window",
+      "attributes": [
+        {
+          "name": "title",
+          "time": "2026-12-01T14:00:15.4+09:00",
+          "value": "ChatGPT"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e:e10",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-140000-5d2e:e10"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "ChatGPT にメッセージを送る"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Edit"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:t1",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-140000-5d2e#7",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "paste"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "interaction:rec-20261201-140000-5d2e#8",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "key"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "interaction:rec-20261201-140000-5d2e#9",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "key"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-140000-5d2e:a1",
+      "type": "ai_turn",
+      "attributes": [
+        {
+          "name": "site",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "https://chatgpt.com"
+        },
+        {
+          "name": "promptKind",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "ocr"
+        },
+        {
+          "name": "app",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "msedge.exe"
+        },
+        {
+          "name": "conversationHash",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "6c1f0e9a2b3d4c5e6f708192a3b4c5d6"
+        },
+        {
+          "name": "turnIndex",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": 3
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "answered_by"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e:e11",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-140000-5d2e:e11"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "コピーする"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Button"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:t1",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "clipboard:rec-20261201-140000-5d2e#clip125",
+      "type": "clipboard_item",
+      "attributes": [
+        {
+          "name": "textHash",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "hmac:5f1c09a2b7e4d3c1"
+        },
+        {
+          "name": "textLen",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": 12
+        },
+        {
+          "name": "formats",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "CF_UNICODETEXT,HTML Format"
+        },
+        {
+          "name": "ownerExe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "msedge.exe"
+        },
+        {
+          "name": "clipSeq",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": 125
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "owner"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:a1",
+          "qualifier": "copied_from"
+        },
+        {
+          "objectId": "sheet:請求書管理.xlsx!請求一覧",
+          "qualifier": "pasted_to"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-140000-5d2e#12",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "copy"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "application:EXCEL.EXE",
+      "type": "application",
+      "attributes": [
+        {
+          "name": "exe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "EXCEL.EXE"
+        },
+        {
+          "name": "tech",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Office"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-140000-5d2e:w2",
+      "type": "window",
+      "attributes": [
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "XLMAIN"
+        },
+        {
+          "name": "title",
+          "time": "2026-12-01T14:01:06.3+09:00",
+          "value": "請求書管理.xlsx - Excel"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e:e20",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-140000-5d2e:e20"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "B3"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "DataItem"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:w2",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "sheet:請求書管理.xlsx!請求一覧",
+      "type": "sheet",
+      "attributes": [
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "請求一覧"
+        },
+        {
+          "name": "workbook",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "請求書管理.xlsx"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "workbook:請求書管理.xlsx",
+          "qualifier": "workbook"
+        }
+      ]
+    },
+    {
+      "id": "workbook:請求書管理.xlsx",
+      "type": "workbook",
+      "attributes": [
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "請求書管理.xlsx"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "interaction:rec-20261201-140000-5d2e#15",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "paste"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "clipboard:rec-20261201-140000-5d2e#clip128",
+      "type": "clipboard_item",
+      "attributes": [
+        {
+          "name": "formats",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "CF_UNICODETEXT,Biff12,XML Spreadsheet"
+        },
+        {
+          "name": "ownerExe",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "EXCEL.EXE"
+        },
+        {
+          "name": "clipSeq",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": 128
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "owner"
+        },
+        {
+          "objectId": "sheet:請求書管理.xlsx!請求一覧",
+          "qualifier": "copied_from"
+        },
+        {
+          "objectId": "sheet:集計.xlsx!集計",
+          "qualifier": "pasted_to"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-140000-5d2e#17",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "copy"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-140000-5d2e:w3",
+      "type": "window",
+      "attributes": [
+        {
+          "name": "className",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "XLMAIN"
+        },
+        {
+          "name": "title",
+          "time": "2026-12-01T14:04:25.1+09:00",
+          "value": "集計.xlsx - Excel"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e:e21",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-140000-5d2e:e21"
+        },
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "C5"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "DataItem"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:w3",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "sheet:集計.xlsx!集計",
+      "type": "sheet",
+      "attributes": [
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "集計"
+        },
+        {
+          "name": "workbook",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "集計.xlsx"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "workbook:集計.xlsx",
+          "qualifier": "workbook"
+        }
+      ]
+    },
+    {
+      "id": "workbook:集計.xlsx",
+      "type": "workbook",
+      "attributes": [
+        {
+          "name": "name",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "集計.xlsx"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "interaction:rec-20261201-140000-5d2e#20",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "paste"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-140000-5d2e:e6",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-140000-5d2e:e6"
+        },
+        {
+          "name": "automationId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "txtCustomer"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Edit"
+        },
+        {
+          "name": "frameworkId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WPF"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:w1",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-140000-5d2e#23",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "paste"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "rec-20261201-140000-5d2e:e7",
+      "type": "element",
+      "attributes": [
+        {
+          "name": "durableRef",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "rec-20261201-140000-5d2e:e7"
+        },
+        {
+          "name": "automationId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "txtAmount"
+        },
+        {
+          "name": "controlType",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "Edit"
+        },
+        {
+          "name": "frameworkId",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "WPF"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:w1",
+          "qualifier": "in"
+        }
+      ]
+    },
+    {
+      "id": "interaction:rec-20261201-140000-5d2e#25",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "key"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "id": "interaction:rec-20261201-140000-5d2e#26",
+      "type": "interaction",
+      "attributes": [
+        {
+          "name": "verb",
+          "time": "1970-01-01T00:00:00+00:00",
+          "value": "key"
+        }
+      ],
+      "relationships": []
+    }
+  ],
+  "events": [
+    {
+      "id": "rec-20261201-140000-5d2e#2",
+      "type": "foreground",
+      "time": "2026-12-01T14:00:02.1+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 2
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Window"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:w1",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "application:OrderApp.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#3",
+      "type": "shortcut",
+      "time": "2026-12-01T14:00:05.3+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 3
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "keys",
+          "value": "Shift+Win+S"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:e5",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:w1",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:OrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#3",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#4",
+      "type": "screen_capture",
+      "time": "2026-12-01T14:00:09.82+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 4
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input,WinEvent"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Process"
+        },
+        {
+          "name": "tool",
+          "value": "ScreenClippingHost.exe"
+        },
+        {
+          "name": "mode",
+          "value": "region"
+        },
+        {
+          "name": "rectX",
+          "value": 480
+        },
+        {
+          "name": "rectY",
+          "value": 216
+        },
+        {
+          "name": "rectWidth",
+          "value": 640
+        },
+        {
+          "name": "rectHeight",
+          "value": 200
+        },
+        {
+          "name": "clipSeq",
+          "value": 120
+        },
+        {
+          "name": "imageWidth",
+          "value": 640
+        },
+        {
+          "name": "imageHeight",
+          "value": 200
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "application:ScreenClippingHost.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:w1",
+          "qualifier": "captured_from"
+        },
+        {
+          "objectId": "clipboard:rec-20261201-140000-5d2e#clip120",
+          "qualifier": "clipboard"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#5",
+      "type": "clipboard_update",
+      "time": "2026-12-01T14:00:09.9+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 5
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Clipboard"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Clipboard"
+        },
+        {
+          "name": "clipSeq",
+          "value": 120
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "clipboard:rec-20261201-140000-5d2e#clip120",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "application:ScreenClippingHost.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#6",
+      "type": "tab_activate",
+      "time": "2026-12-01T14:00:15.4+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 6
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Browser"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Window"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:t1",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#7",
+      "type": "paste",
+      "time": "2026-12-01T14:00:18.25+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 7
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Browser,Input"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "keys",
+          "value": "Ctrl+V"
+        },
+        {
+          "name": "clipSeq",
+          "value": 120
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:e10",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:t1",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "clipboard:rec-20261201-140000-5d2e#clip120",
+          "qualifier": "clipboard"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#7",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#8",
+      "type": "key",
+      "time": "2026-12-01T14:00:19.6+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 8
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "count",
+          "value": 18
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:e10",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:t1",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#8",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#9",
+      "type": "key",
+      "time": "2026-12-01T14:00:24.02+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 9
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "keys",
+          "value": "Enter"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:e10",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:t1",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#9",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#10",
+      "type": "ai_prompt",
+      "time": "2026-12-01T14:00:24.31+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 10
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Browser"
+        },
+        {
+          "name": "subjectKind",
+          "value": "AiTurn"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-140000-5d2e#9"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        },
+        {
+          "name": "site",
+          "value": "https://chatgpt.com"
+        },
+        {
+          "name": "promptKind",
+          "value": "ocr"
+        },
+        {
+          "name": "promptHash",
+          "value": "9d2c41f07a6be3185c0d27f4ae91b3c6"
+        },
+        {
+          "name": "attachments",
+          "value": 1
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:a1",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:t1",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "clipboard:rec-20261201-140000-5d2e#clip120",
+          "qualifier": "attachment"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#9",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#11",
+      "type": "ai_answer",
+      "time": "2026-12-01T14:00:41.7+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 11
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "Browser"
+        },
+        {
+          "name": "subjectKind",
+          "value": "AiTurn"
+        },
+        {
+          "name": "turnIndex",
+          "value": 3
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:a1",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:t1",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#12",
+      "type": "copy",
+      "time": "2026-12-01T14:01:02.5+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 12
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Browser,Input"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "clipSeq",
+          "value": 121
+        },
+        {
+          "name": "via",
+          "value": "command"
+        },
+        {
+          "name": "aiTurn",
+          "value": "a1"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:e11",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:t1",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "clipboard:rec-20261201-140000-5d2e#clip125",
+          "qualifier": "clipboard"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#12",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#13",
+      "type": "clipboard_update",
+      "time": "2026-12-01T14:01:02.61+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 13
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Clipboard"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Clipboard"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-140000-5d2e#12"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        },
+        {
+          "name": "clipSeq",
+          "value": 125
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "clipboard:rec-20261201-140000-5d2e#clip125",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "application:msedge.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#12",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#14",
+      "type": "foreground",
+      "time": "2026-12-01T14:01:06.3+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 14
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Window"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:w2",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#15",
+      "type": "paste",
+      "time": "2026-12-01T14:03:11.08+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 15
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input,Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "keys",
+          "value": "Ctrl+V"
+        },
+        {
+          "name": "clipSeq",
+          "value": 125
+        },
+        {
+          "name": "book",
+          "value": "請求書管理.xlsx"
+        },
+        {
+          "name": "sheet",
+          "value": "請求一覧"
+        },
+        {
+          "name": "address",
+          "value": "$B$3"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:e20",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:w2",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "clipboard:rec-20261201-140000-5d2e#clip125",
+          "qualifier": "clipboard"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#15",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#16",
+      "type": "sheet_change",
+      "time": "2026-12-01T14:03:11.32+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 16
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Com"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Range"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-140000-5d2e#15"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        },
+        {
+          "name": "afterKind",
+          "value": "Masked"
+        },
+        {
+          "name": "afterValueType",
+          "value": "string"
+        },
+        {
+          "name": "afterLen",
+          "value": 12
+        },
+        {
+          "name": "afterHash",
+          "value": "hmac:5f1c09a2b7e4d3c1"
+        },
+        {
+          "name": "address",
+          "value": "$B$3"
+        },
+        {
+          "name": "cells",
+          "value": 1
+        },
+        {
+          "name": "areas",
+          "value": 1
+        },
+        {
+          "name": "hasFormula",
+          "value": false
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "workbook:請求書管理.xlsx",
+          "qualifier": "workbook"
+        },
+        {
+          "objectId": "sheet:請求書管理.xlsx!請求一覧",
+          "qualifier": "sheet"
+        },
+        {
+          "objectId": "clipboard:rec-20261201-140000-5d2e#clip125",
+          "qualifier": "value after"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#15",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#17",
+      "type": "copy",
+      "time": "2026-12-01T14:04:20.4+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 17
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input,Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "keys",
+          "value": "Ctrl+C"
+        },
+        {
+          "name": "clipSeq",
+          "value": 125
+        },
+        {
+          "name": "book",
+          "value": "請求書管理.xlsx"
+        },
+        {
+          "name": "sheet",
+          "value": "請求一覧"
+        },
+        {
+          "name": "address",
+          "value": "$B$3"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:e20",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:w2",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "clipboard:rec-20261201-140000-5d2e#clip128",
+          "qualifier": "clipboard"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#17",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#18",
+      "type": "clipboard_update",
+      "time": "2026-12-01T14:04:20.55+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 18
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Clipboard"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Clipboard"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-140000-5d2e#17"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        },
+        {
+          "name": "clipSeq",
+          "value": 128
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "clipboard:rec-20261201-140000-5d2e#clip128",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#17",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#19",
+      "type": "foreground",
+      "time": "2026-12-01T14:04:25.1+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 19
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Window"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:w3",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#20",
+      "type": "paste",
+      "time": "2026-12-01T14:04:31.77+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 20
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input,Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "keys",
+          "value": "Ctrl+V"
+        },
+        {
+          "name": "clipSeq",
+          "value": 128
+        },
+        {
+          "name": "book",
+          "value": "集計.xlsx"
+        },
+        {
+          "name": "sheet",
+          "value": "集計"
+        },
+        {
+          "name": "address",
+          "value": "$C$5"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:e21",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:w3",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "clipboard:rec-20261201-140000-5d2e#clip128",
+          "qualifier": "clipboard"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#20",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#21",
+      "type": "sheet_change",
+      "time": "2026-12-01T14:04:31.95+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 21
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Com"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Range"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-140000-5d2e#20"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameProcess"
+        },
+        {
+          "name": "afterKind",
+          "value": "NotRead"
+        },
+        {
+          "name": "address",
+          "value": "$C$5"
+        },
+        {
+          "name": "cells",
+          "value": 1
+        },
+        {
+          "name": "areas",
+          "value": 1
+        },
+        {
+          "name": "hasFormula",
+          "value": false
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "application:EXCEL.EXE",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "workbook:集計.xlsx",
+          "qualifier": "workbook"
+        },
+        {
+          "objectId": "sheet:集計.xlsx!集計",
+          "qualifier": "sheet"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#20",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#22",
+      "type": "foreground",
+      "time": "2026-12-01T14:05:02+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 22
+        },
+        {
+          "name": "actor",
+          "value": "app"
+        },
+        {
+          "name": "source",
+          "value": "WinEvent"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Window"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:w1",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "application:OrderApp.exe",
+          "qualifier": "app"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#23",
+      "type": "paste",
+      "time": "2026-12-01T14:05:04.2+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 23
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input,Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "keys",
+          "value": "Ctrl+V"
+        },
+        {
+          "name": "clipSeq",
+          "value": 99
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:e6",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:w1",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:OrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#23",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#24",
+      "type": "value_change",
+      "time": "2026-12-01T14:05:04.31+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 24
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-140000-5d2e#23"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameElement"
+        },
+        {
+          "name": "afterKind",
+          "value": "Masked"
+        },
+        {
+          "name": "afterValueType",
+          "value": "string"
+        },
+        {
+          "name": "afterLen",
+          "value": 8
+        },
+        {
+          "name": "property",
+          "value": "Value"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:e6",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:w1",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:OrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#23",
+          "qualifier": "effect"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#25",
+      "type": "key",
+      "time": "2026-12-01T14:05:09+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 25
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "count",
+          "value": 6
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:e7",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:w1",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:OrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#25",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#26",
+      "type": "key",
+      "time": "2026-12-01T14:05:10.4+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 26
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Input"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "keys",
+          "value": "Enter"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:e7",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:w1",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:OrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#26",
+          "qualifier": "input"
+        }
+      ]
+    },
+    {
+      "id": "rec-20261201-140000-5d2e#27",
+      "type": "value_change",
+      "time": "2026-12-01T14:05:10.52+09:00",
+      "attributes": [
+        {
+          "name": "seq",
+          "value": 27
+        },
+        {
+          "name": "actor",
+          "value": "user"
+        },
+        {
+          "name": "source",
+          "value": "Uia"
+        },
+        {
+          "name": "subjectKind",
+          "value": "Element"
+        },
+        {
+          "name": "causedBy",
+          "value": "rec-20261201-140000-5d2e#26"
+        },
+        {
+          "name": "causeConfidence",
+          "value": "sameElement"
+        },
+        {
+          "name": "afterKind",
+          "value": "Masked"
+        },
+        {
+          "name": "afterValueType",
+          "value": "string"
+        },
+        {
+          "name": "afterLen",
+          "value": 6
+        },
+        {
+          "name": "property",
+          "value": "Value"
+        }
+      ],
+      "relationships": [
+        {
+          "objectId": "rec-20261201-140000-5d2e:e7",
+          "qualifier": "subject"
+        },
+        {
+          "objectId": "recording:rec-20261201-140000-5d2e",
+          "qualifier": "recording"
+        },
+        {
+          "objectId": "rec-20261201-140000-5d2e:w1",
+          "qualifier": "in"
+        },
+        {
+          "objectId": "application:OrderApp.exe",
+          "qualifier": "app"
+        },
+        {
+          "objectId": "interaction:rec-20261201-140000-5d2e#26",
+          "qualifier": "effect"
+        }
+      ]
+    }
+  ]
+}

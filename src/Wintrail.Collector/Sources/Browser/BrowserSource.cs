@@ -57,6 +57,9 @@ public sealed class BrowserSourceOptions
     /// <summary>The key for the AI-chat hashes (<see cref="AiHash.DeriveKey"/> of the installation key), sent to the
     /// extension in the policy. Null: no hashes (prompt, conversation and attachment-name hashes are left out).</summary>
     public byte[]? AiHashKey { get; init; }
+    /// <summary>Raw titles of AI-chat tabs, in memory only (the privacy filter recognises browser windows showing them;
+    /// docs/lineage.md). Cleared when no extension is connected. Null = not kept.</summary>
+    public Lineage.AiTabTitles? AiTitles { get; init; }
     public Func<bool> IsPaused { get; init; } = static () => false;
     public required RefRegistry Refs { get; init; }
     public required IBrowserListener Listener { get; init; }
@@ -83,7 +86,7 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
     public string Name => SourceNames.Browser;
     public SourceHealth Health { get; } = new();
 
-    private readonly BrowserEventMap _map = new(options.Refs, options.Domains, options.Clock, options.Values, options.ValueDenyApps, hashKeyed: options.AiHashKey != null);
+    private readonly BrowserEventMap _map = new(options.Refs, options.Domains, options.Clock, options.Values, options.ValueDenyApps, hashKeyed: options.AiHashKey != null) { AiTitles = options.AiTitles };
     /// <summary>AI-chat adapter health per site, as the extensions last reported it ("ok", "unrecognised", "partial").</summary>
     private readonly ConcurrentDictionary<string, string> _ai = new();
     private readonly ConcurrentDictionary<Connection, byte> _connections = new();
@@ -219,6 +222,8 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
                             {
                                 Health.LastEventAt = raw.Time;
                                 Interlocked.Increment(ref _events);
+                                if (raw.App is { } pa && raw.Subject.Url is { } pu && Uri.TryCreate(pu, UriKind.Absolute, out var pageUri))
+                                    _lastHost[pa.Pid] = pageUri.Host.ToLowerInvariant(); // the page the user last acted in
                                 if (!output.TryWrite(raw)) Interlocked.Increment(ref _channelFull);
                             }
                         break;
@@ -242,6 +247,7 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
         finally
         {
             if (c != null) _connections.TryRemove(c, out _);
+            if (_connections.IsEmpty) options.AiTitles?.Clear(); // the extension is gone: nothing it reported is kept
             await s.DisposeAsync().ConfigureAwait(false);
             UpdateHealth();
         }
@@ -257,6 +263,13 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
 
     /// <summary>A browser host of this browser process is connected (its page reports can still arrive).</summary>
     public bool HasConnection(int pid) => pid > 0 && _connections.Keys.Any(c => c.Client.Pid == pid);
+
+    private readonly ConcurrentDictionary<int, string> _lastHost = new();
+
+    /// <summary>True when the page last reported by browser <paramref name="pid"/> is on a site whose AI-chat adapter
+    /// works ("ok"): only then a hook copy waits for the page's copy (which names the answer's turn).</summary>
+    public bool HasActiveAiPage(int pid) =>
+        HasConnection(pid) && _lastHost.TryGetValue(pid, out var host) && _ai.TryGetValue(host, out var state) && state == "ok";
 
     private static BrowserClient ClientOf(JsonObject hello)
     {

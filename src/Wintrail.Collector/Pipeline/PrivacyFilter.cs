@@ -45,6 +45,10 @@ public sealed class PrivacyOptions
     /// (<see cref="ValueText"/>; never for password fields). Null = never.</summary>
     public IValuePermission? ValuePermission { get; init; }
 
+    /// <summary>Raw titles of AI-chat tabs (in memory, from the browser probe): a browser window showing one is
+    /// recorded with the site's name outside the value window. Null = only the title markers.</summary>
+    public Sources.Lineage.AiTabTitles? AiTabTitles { get; init; }
+
     /// <summary>Applications whose values are never kept, even in the value window (OUTLOOK.EXE by default; also
     /// browsers: a browser here gets no page text from the probe).</summary>
     public HashSet<string> ValueDenyApps { get; init; } = new(StringComparer.OrdinalIgnoreCase) { "OUTLOOK.EXE" };
@@ -84,7 +88,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             if (!allowed) { Dropped++; return null; }
             app = e.App with { Exe = exe, Title = Text(e.App.Title) };
         }
-        else if (e.Source is not (SourceNames.Recorder or SourceNames.Session) && !IsFileAllowed(e))
+        else if (e.Source is not (SourceNames.Recorder or SourceNames.Session) && !IsLineageFact(e) && !IsFileAllowed(e))
         {
             // app-less events are system facts (session, recording); file events need an allowed folder
             Dropped++;
@@ -103,6 +107,33 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         // names the browser probe took from page content while the window was on, but the window is not on at the
         // event's time (it ended in between): the subject without them
         if (browser && s.HasContentNames && !pageText) s = s with { Name = s.LabelOnlyName, Path = s.LabelOnlyPath };
+        // AI chats (docs/lineage.md): the conversation's title and the messages shown are content. A desktop AI app's
+        // title is always its name; an AI site's title, and the names of message elements, only inside the value window
+        var aiTool = browser ? Sources.Lineage.ToolCatalog.OfUrl(e.Subject.Url) : Sources.Lineage.ToolCatalog.Of(app?.Exe);
+        if (aiTool?.Role != "ai_chat") aiTool = null;
+        // a desktop event in a browser window whose title is an AI chat tab's (the extension reported it) or names an AI
+        // chat product: the title is the conversation's
+        bool browserWindow = !browser && app != null && Sources.Desktop.ValuePolicy.IsBrowser(app.Exe);
+        if (browserWindow && aiTool == null && AiSiteOfTitle(e.App!.Exe, e.App.Title ?? e.Subject.Name) is { } siteName)
+            aiTool = new Sources.Lineage.ToolCatalog.Tool("", "ai_chat", siteName, false);
+        bool aiWindow = browser ? pageText
+            : app != null && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
+        bool gateAiNames = aiTool != null && !browser && !browserWindow && !aiWindow;
+        var after = e.After;
+        var before = e.Before;
+        if (aiTool != null && (!browser && !browserWindow || !aiWindow))
+        {
+            if (app != null) app = app with { Title = aiTool.Name };
+            if (s.Kind is "Window" or "Dialog") s = s with { Name = aiTool.Name };
+            if (e.Verb == "title_change" && after is RawValue.Label) after = new RawValue.Label(aiTool.Name);
+        }
+        if (gateAiNames && s.Kind == "Element")
+        {
+            s = s with { Name = AiAppName(s.ControlType, s.Name) };
+            // a name change of a message element: its new name is content too
+            if (e.Verb == "name_change" && after is RawValue.Label && AiAppName(s.ControlType, "x") == null) after = RawValue.NotReadValue;
+            if (e.Verb == "name_change" && e.Before is RawValue.Label && AiAppName(s.ControlType, "x") == null) before = RawValue.NotReadValue;
+        }
         var filtered = e with
         {
             App = app,
@@ -111,18 +142,63 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             Subject = s with
             {
                 Name = Text(s.Name), AutomationId = Text(DomId(app?.Exe, s.AutomationId)), ClassName = Text(s.ClassName),
-                Path = s.Kind == "Element" ? ElementPathOf(s.Path, app?.Exe) : PathOf(s.Path), Url = browser ? PageUrl(s.Url) : UrlOf(s.Url),
+                Path = s.Kind == "Element" ? ElementPathOf(s.Path, app?.Exe, gateAiNames) : PathOf(s.Path), Url = browser ? PageUrl(s.Url) : UrlOf(s.Url),
                 ConversationHash = AiHash.IsHash(s.ConversationHash) ? s.ConversationHash : null,
             },
-            Before = browser ? PageValue(e.Before, pageText) : Value(e.Before, values),
-            After = browser ? PageValue(e.After, pageText) : Value(e.After, values),
-            Payload = AiPromptPayload(e.Payload, browser && pageText) ?? Payload(e.Payload),
+            Before = browser ? PageValue(before, pageText) : Value(before, values),
+            After = browser ? PageValue(after, pageText) : Value(after, values),
+            Payload = AiPromptPayload(e.Payload, browser ? pageText : window, browser ? null : app?.Exe) ?? CaptureTitles(Payload(e.Payload), e.Time),
         };
         // a browser event mapped with content names is flagged even when they were dropped here: the element table
         // entry the probe registered may hold them
         LastHadWindowData = browser ? pageText || e.Subject.HasContentNames
-            : values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain);
+            : (values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain)) || filtered.Payload?["promptText"] is JsonObject
+              || (aiTool != null && aiWindow && s.Kind == "Element") // message names of an AI app kept in the window
+              || (browserWindow && aiTool != null && aiWindow); // an AI chat tab's title kept in the window
         return f with { Event = filtered };
+    }
+
+    /// <summary>The site's name when a browser window title shows an AI chat: a tab title the extension reported
+    /// (<see cref="PrivacyOptions.AiTabTitles"/>), else a product named in the title.</summary>
+    internal string? AiSiteOfTitle(string? browserExe, string? title) =>
+        Options.AiTabTitles?.SiteOf(browserExe, title) ?? AiTitleMarker(title);
+
+    /// <summary>AI chat products named in window titles ("… - ChatGPT", "Claude", "Gemini", "Copilot"): without the
+    /// browser extension, the only way to recognise an AI chat page's window (a site whose title has none of them is not
+    /// recognised).</summary>
+    private static readonly string[] AiTitleMarkers = ["ChatGPT", "Claude", "Gemini", "Copilot"];
+
+    internal static string? AiTitleMarker(string? title) =>
+        title == null ? null : AiTitleMarkers.FirstOrDefault(m => title.Contains(m, StringComparison.Ordinal));
+
+    /// <summary>A screen capture's windows: a browser window whose title names an AI chat, or an AI app, shows its
+    /// conversation's title: outside the value window only the product's name.</summary>
+    private JsonObject? CaptureTitles(JsonObject? payload, DateTimeOffset t)
+    {
+        if (payload?["kind"] is not JsonValue k || (string?)k != "ScreenCapture" || payload["captured"] is not JsonArray captured) return payload;
+        if (Options.ValuePermission?.IsActive(t) == true) return payload;
+        foreach (var c in captured.OfType<JsonObject>())
+        {
+            var exe = (string?)c["exe"];
+            var title = (string?)c["title"];
+            if (title == null || exe == null) continue;
+            if (Sources.Lineage.ToolCatalog.Of(exe) is { Role: "ai_chat" } app) c["title"] = app.Name;
+            else if (Sources.Desktop.ValuePolicy.IsBrowser(exe) && AiSiteOfTitle(exe, title) is { } site) c["title"] = site;
+        }
+        return payload;
+    }
+
+    /// <summary>App-less lineage facts (docs/lineage.md): a screen capture, and the clipboard change of a capture / OCR
+    /// tool or the clipboard history (or an image without an owner, after PrintScreen). Their sources leave out the
+    /// application (it need not be allowed); they hold formats, a clipboard number and the capture's windows only.</summary>
+    internal static bool IsLineageFact(RawEvent e)
+    {
+        if (e.Verb == "screen_capture") return true;
+        if (e.Verb != "clipboard_update" || e.Payload is not { } p) return false;
+        var owner = p["ownerExe"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        if (owner != null) return Sources.Lineage.ClipboardLineage.IsLineageTool(owner);
+        return p["formats"] is JsonArray formats
+            && Sources.Lineage.LineageState.IsBitmapFormats(formats.Select(x => x is JsonValue f && f.TryGetValue<string>(out var str) ? str : ""));
     }
 
     private bool IsFileAllowed(RawEvent e)
@@ -155,16 +231,31 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// <summary>An element path ("/Pane[@AutomationId='form']/Edit[@Name='…']"): each step's Name goes through
     /// <see cref="Text"/>, exactly as in the element table (<see cref="RedactStep(PathStepInfo)"/>). A path that does not
     /// parse is redacted as a whole.</summary>
-    internal string? ElementPathOf(string? p, string? exe = null)
+    internal string? ElementPathOf(string? p, string? exe = null, bool gateAiNames = false)
     {
         if (p == null) return null;
         var steps = ElementPath.tryParse(p);
         if (steps == null) return Text(p);
-        return Cap(ElementPath.render(ListModule.OfSeq(steps.Value.Select(st => RedactSchemaStep(st, exe)))));
+        return Cap(ElementPath.render(ListModule.OfSeq(steps.Value.Select(st => RedactSchemaStep(gateAiNames ? new PathStep(st.controlType, st.automationId, AiAppName(st.controlType, st.name?.Value) is { } n ? FSharpOption<string>.Some(n) : null, st.className, st.index) : st, exe)))));
     }
 
     /// <summary>A path step as recorded: its Name, AutomationId and class name redacted and capped like any label
     /// (in Chromium browsers, a data-like DOM id dropped: <see cref="DomId"/>).</summary>
+    /// <summary>Control types whose names are UI labels in an AI chat app (buttons, menus, tabs); every other element's
+    /// name there may be a message (text, list items, groups of the conversation) and is dropped outside the value window.</summary>
+    private static readonly HashSet<string> AiLabelTypes = new(StringComparer.Ordinal)
+    {
+        "Button", "SplitButton", "MenuItem", "Menu", "MenuBar", "TabItem", "Tab", "ToolBar", "TitleBar", "CheckBox", "RadioButton", "ComboBox", "Window",
+    };
+
+    /// <summary>The name of an element of an AI chat app as recorded outside the value window: labels only.</summary>
+    internal static string? AiAppName(string? controlType, string? name) => controlType != null && AiLabelTypes.Contains(controlType) ? name : null;
+
+    /// <summary>An element-table path step of <paramref name="exe"/>: in an AI chat app, the names of message elements are
+    /// dropped (the table is not time-boxed; docs/lineage.md).</summary>
+    internal PathStepInfo RedactAiStep(PathStepInfo s, string exe) =>
+        Sources.Lineage.ToolCatalog.IsAiChatApp(exe) ? RedactStep(s with { Name = AiAppName(s.ControlType, s.Name) }, exe) : RedactStep(s, exe);
+
     internal PathStepInfo RedactStep(PathStepInfo s, string? exe = null) =>
         s with { Name = Text(s.Name), AutomationId = Text(DomId(exe, s.AutomationId)), ClassName = Text(s.ClassName) };
 
@@ -348,7 +439,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// only inside the value window at the event's time (by the value rule), else <c>NotRead</c>; a hash only when it
     /// has the shape of a keyed one; attachments with kind, name hash, size, modification time and clipboard sequence
     /// number only — never a name.</summary>
-    internal JsonObject? AiPromptPayload(JsonObject? payload, bool pageText)
+    internal JsonObject? AiPromptPayload(JsonObject? payload, bool pageText, string? desktopApp = null)
     {
         if (payload == null || payload["kind"] is not JsonValue k || !k.TryGetValue<string>(out var kind) || kind != "AiPrompt") return null;
         static string? S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
@@ -359,7 +450,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         var o = new JsonObject
         {
             ["kind"] = "AiPrompt",
-            ["site"] = Uri.TryCreate(S(payload["site"]), UriKind.Absolute, out var site) ? site.GetLeftPart(UriPartial.Authority) : "",
+            ["site"] = desktopApp ?? (Uri.TryCreate(S(payload["site"]), UriKind.Absolute, out var site) ? site.GetLeftPart(UriPartial.Authority) : ""),
             ["promptKind"] = promptKind != null && Sources.Browser.BrowserEventMap.PromptKinds.Contains(promptKind) ? promptKind : "other",
         };
         if (S(payload["promptHash"]) is { } h && AiHash.IsHash(h)) o["promptHash"] = h;
@@ -420,7 +511,8 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// moniker names) lose anything path-like, and every other string is treated as a label.</summary>
     internal string? PayloadString(string key, string s) => key switch
     {
-        "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" or "since" or "aiTurn" => s,
+        "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" or "since" or "aiTurn" or "windowRef" or "elementRef" or "via" => s,
+        "tool" => s == "PrintScreen" ? s : Path.GetFileName(s.Replace('\\', '/')),
         "exe" or "ownerExe" => Path.GetFileName(s.Replace('\\', '/')),
         "oldPath" => PathOf(s),
         "detail" or "error" => Diagnostic(ScrubPaths(s)),
