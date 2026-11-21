@@ -146,3 +146,27 @@ let ``channel push survives failing iterations and stops only when cancelled`` (
         do! loop.WaitAsync(TimeSpan.FromSeconds 10.0)               // ends quietly on cancellation
         Assert.True(loop.IsCompletedSuccessfully)
     }
+
+[<Fact>]
+let ``context pack from the recording, with exclusions and a budget`` () =
+    use home = new StoreHome()
+    let text = Observe.context home.Store "" "fix this error" "error" 120 "apps" 0 "en"
+    Assert.StartsWith("# Work context", text)
+    Assert.Contains("[user] fix this error", text)
+    Assert.Contains("## Request to the AI", text)
+    Assert.DoesNotContain("EXCEL.EXE — in front", text) // section excluded
+    Assert.Contains("The user left out", text)
+    // never a capture of the screen
+    Assert.DoesNotContain("foreground window", text.ToLowerInvariant().Replace("foreground application", ""))
+    let small = Observe.context home.Store "" "x" "howto" 120 "" 400 "ja"
+    Assert.Contains("分量の上限", small)
+    Assert.StartsWith("UNKNOWN TEMPLATE", Observe.context home.Store "" "" "nope" 15 "" 0 "en")
+
+[<Fact>]
+let ``the context tool cannot capture: its description says so and it has no capture parameter`` () =
+    let m = typeof<Server.Tools>.GetMethod "context"
+    let desc = (m.GetCustomAttributes(typeof<System.ComponentModel.DescriptionAttribute>, false).[0] :?> System.ComponentModel.DescriptionAttribute).Description
+    Assert.Contains("can never", desc)
+    for p in m.GetParameters() do
+        Assert.DoesNotContain("capture", p.Name.ToLowerInvariant())
+        Assert.DoesNotContain("value", p.Name.ToLowerInvariant())
