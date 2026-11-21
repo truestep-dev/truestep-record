@@ -28,6 +28,7 @@ wintrail has two halves that never run in the same process:
 |---|---|---|
 | `Wintrail.Schema` | F# | The contract: event record, payload union, element table, snapshot; JSON encoding. No Windows dependency. |
 | `Wintrail.Render` | F# | Text views for language models: timeline, snapshot, digest. Fixed by golden tests. |
+| `Wintrail.Export` | F# | Process-mining export: OCEL 2.0 JSON and IEEE 1849 XES ([export.md](export.md)). Fixed by golden tests. |
 | `Wintrail.Mcp` | F# | MCP server (official C# SDK) with observation tools and optional channel push. |
 | `Wintrail.Collector` | C# | Sources, channel pipeline, fusion, privacy filter, encoder, JSONL writer, recording store. |
 | `Wintrail.Com` | C# | COM reference ownership for the Windows sources (see below). |

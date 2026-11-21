@@ -61,6 +61,7 @@ wintrail status                       # 記録の一覧・容量・一時停止�
 wintrail pause | resume
 wintrail view [<記録>] [--since <seq>] [--budget <トークン数>]
 wintrail export [<記録>] --out events.jsonl
+wintrail export [<記録>] --format ocel --out log.json   # OCEL 2.0 / --format xes: プロセスマイニング用 (docs/export.md)
 wintrail purge [<記録>] --yes
 wintrail mcp [--channels]             # stdio の MCP サーバ
 ```
