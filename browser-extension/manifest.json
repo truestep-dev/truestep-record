@@ -6,7 +6,7 @@
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtofM1ED4FiOPVNTI5L02Az2H39E/GKnRVd7jj2R1zi6YPrjUgqVS6vKE5Hcu/bvaTraDiIr39ZrZ8cmsVfXPNfF+g4M/fyGJyZEjuLLCtlWBW6cycU6BvJGwgde+sp32M6/NPmRniROydaDyURCBOmiJS7WMzsDSZ7XzAQ6nlaqgMqT9/Nc8sl/VKKtPWhaa+oqbUbtx1n4rlKfhqI0Mtn4I8MH+n7cY9CSa36Jutiq36wRZjljlT7rwGWhKFelBYIwJeBjDgPlzq2OL5hWiluvXi4g10bdRmqQSrLoSltEe5ZCm3rRFBEUoVjbBn95+FlzF7t+aJzAU8BmIN24gCQIDAQAB",
   "minimum_chrome_version": "111",
   "permissions": ["nativeMessaging", "scripting", "storage"],
-  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "optional_host_permissions": ["*://*/*"],
   "background": { "service_worker": "background.js" },
   "options_ui": { "page": "options.html", "open_in_tab": true },
   "action": { "default_title": "wintrail browser probe" },

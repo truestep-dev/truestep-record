@@ -139,6 +139,25 @@ test('a frame never gets the title of a tab whose own origin is not allowed', ()
   assert.equal(tabTitleFor(allowed, { title: 'no url: no access' }), undefined);
 });
 
+/** Chromium grants an optional host permission only when the requested pattern lies within ONE pattern the manifest
+ * lists (`http://*\/*` + `https://*\/*` do not together cover `*://localhost/*`). */
+function within(outer: string, inner: string): boolean {
+  const p = (s: string) => /^(\*|https?):\/\/([^/]+)(\/.*)$/.exec(s);
+  const o = p(outer), i = p(inner);
+  if (!o || !i) return false;
+  const scheme = o[1] === '*' || o[1] === i[1];
+  const host = o[2] === '*' || o[2] === i[2] || (o[2].startsWith('*.') && (i[2] === o[2].slice(2) || i[2].endsWith(o[2].slice(1))));
+  const path = o[3] === '/*' || o[3] === i[3];
+  return scheme && host && path;
+}
+
+test('every host pattern the extension requests lies within one optional_host_permissions pattern', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')) as { optional_host_permissions: string[] };
+  const requested = matchPatterns(['localhost', 'orders.example.com', '*.intra.example', 'xn--uor469c.example']);
+  for (const r of requested) assert.ok(manifest.optional_host_permissions.some((m) => within(m, r)), `${r} is not within one of ${manifest.optional_host_permissions}`);
+  assert.ok(!within('http://*/*', '*://localhost/*')); // the bug this guards against
+});
+
 test('host permissions are given back only for domains a recorder dropped', () => {
   assert.deepEqual(revokedPatterns(['*://a.example/*', '*://b.example/*'], ['*://a.example/*'], ['*://a.example/*', '*://b.example/*']), ['*://b.example/*']);
   assert.deepEqual(revokedPatterns(['*://b.example/*'], [], []), []); // not granted: nothing to give back
