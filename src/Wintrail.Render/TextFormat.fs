@@ -82,6 +82,10 @@ let marker (e: Event) =
     | ("ime_show" | "ime_hide" | "ime_change"), _ -> "ime"
     | "app_responsiveness", _ -> "ping"
     | "mark", _ -> "mark"
+    | "navigate", _ -> "nav"
+    | "tab_activate", _ -> "tab"
+    | "submit", _ -> "submit"
+    | "alert_show", _ -> "alert"
     | "recording_state", _ -> "rec"
     | "source_health", _ -> "health"
     | v, _ -> v
@@ -162,6 +166,8 @@ let private details (e: Event) =
           if dropped > 0L then yield $"dropped={dropped}"
           if errors > 0L then yield $"errors={errors}"
           yield! Option.toList (Text.quoteOpt detail) ]
+    // the browser probe's alerts name their live role (alert, status, …)
+    | Some(Payload.Element(Some role, _)) when e.verb = "alert_show" -> [ Text.token role ]
     | Some(Payload.Window _)
     | Some(Payload.Element _)
     | Some(Payload.Input None)
@@ -180,6 +186,7 @@ let private change (e: Event) =
 let private path (e: Event) =
     match e.subject.kind, e.subject.path, e.subject.url with
     | SubjectKind.Element, Some _, _ when e.subject.name.IsSome || e.subject.automationId.IsSome -> []
+    | (SubjectKind.Element | SubjectKind.Dialog), None, Some _ -> [] // the page's URL: shown on its nav / tab lines
     | _, Some p, _ -> [ Text.quotePath p ]
     | _, None, Some u -> [ Text.quotePath u ]
     | _, None, None -> []

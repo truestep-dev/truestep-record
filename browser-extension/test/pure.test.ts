@@ -1,0 +1,145 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { reduceUrl } from '../src/url.ts';
+import { allowsHost, matchPatterns, observing, OFF, sanitizePolicy, valuesActive } from '../src/policy.ts';
+import { redact } from '../src/redact.ts';
+import { Batcher, RateLimiter, TokenBucket } from '../src/flow.ts';
+import { prepareEvent, revokedPatterns, senderKind, tabTitleFor } from '../src/relay.ts';
+import { clickVerb, cooldownDelay } from '../src/protocol.ts';
+
+const vectors = JSON.parse(readFileSync(new URL('./vectors/url.json', import.meta.url), 'utf8')) as { in: string; out: string | null }[];
+
+test('URL reduction: shared vectors (the recorder runs the same ones)', () => {
+  for (const v of vectors) assert.equal(reduceUrl(v.in), v.out, v.in);
+});
+
+test('URL reduction is idempotent', () => {
+  for (const v of vectors) {
+    const once = reduceUrl(v.in);
+    if (once !== null) assert.equal(reduceUrl(once), once);
+  }
+});
+
+test('policy: only well-formed fields, values need an end time', () => {
+  const p = sanitizePolicy({ type: 'policy', recorder: true, domains: ['a.example', '*.b.example', '*', 'x y', 3], values: true, dialogs: true, act: 'click' });
+  assert.deepEqual(p.domains, ['a.example', '*.b.example']);
+  assert.equal(p.values, false);
+  assert.equal((p as unknown as Record<string, unknown>).act, undefined);
+  assert.deepEqual(sanitizePolicy({ type: 'command' }), OFF);
+  assert.deepEqual(sanitizePolicy(null), OFF);
+});
+
+test('domain matching mirrors DomainList.cs', () => {
+  const p = sanitizePolicy({ type: 'policy', recorder: true, domains: ['orders.example.com', '*.intra.example'] });
+  assert.ok(allowsHost(p, 'orders.example.com'));
+  assert.ok(allowsHost(p, 'ORDERS.example.com.'));
+  assert.ok(!allowsHost(p, 'www.orders.example.com'));
+  assert.ok(allowsHost(p, 'intra.example'));
+  assert.ok(allowsHost(p, 'a.b.intra.example'));
+  assert.ok(!allowsHost(p, 'evilintra.example'));
+  assert.ok(!allowsHost(p, null));
+  assert.deepEqual(matchPatterns(p.domains), ['*://orders.example.com/*', '*://*.intra.example/*']);
+});
+
+test('nothing is observed without a recorder, while paused, or without domains', () => {
+  const p = sanitizePolicy({ type: 'policy', recorder: true, domains: ['a.example'] });
+  assert.ok(observing(p, false));
+  assert.ok(!observing(p, true));
+  assert.ok(!observing({ ...p, paused: true }, false));
+  assert.ok(!observing({ ...p, recorder: false }, false));
+  assert.ok(!observing({ ...p, domains: [] }, false));
+});
+
+test('the value window ends by itself', () => {
+  const p = sanitizePolicy({ type: 'policy', recorder: true, domains: ['a.example'], values: true, valuesUntil: 1000 });
+  assert.ok(valuesActive(p, 999));
+  assert.ok(!valuesActive(p, 1000));
+});
+
+test('redaction matches the recorder', () => {
+  assert.equal(redact('Order 0312345678 for bob@example.com'), 'Order [number] for [email]');
+  assert.equal(redact('x'.repeat(250)).length, 201);
+});
+
+test('token bucket and rate limiter', () => {
+  const b = new TokenBucket(2, 2, 0);
+  assert.ok(b.take(0) && b.take(0));
+  assert.ok(!b.take(0));
+  assert.ok(b.take(500));
+  const r = new RateLimiter(0);
+  let ok = 0;
+  for (let i = 0; i < 100; i++) if (r.allow(1, 0)) ok++;
+  assert.equal(ok, 40); // per-tab burst
+  assert.equal(r.dropped, 60);
+});
+
+test('batcher flushes at the size limit and after the delay', async () => {
+  const out: number[][] = [];
+  const b = new Batcher<number>((xs) => out.push(xs), 20, 3);
+  b.push(1); b.push(2); b.push(3); b.push(4);
+  assert.deepEqual(out, [[1, 2, 3]]);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(out, [[1, 2, 3], [4]]);
+});
+
+test('click verbs follow the press count like the input hook', () => {
+  assert.deepEqual([0, 1, 2, 3, 4].map(clickVerb), ['invoke', 'click', 'double_click', 'click', 'double_click']);
+});
+
+test('cooldown', () => {
+  assert.equal(cooldownDelay(1000, undefined, 500), 0);
+  assert.equal(cooldownDelay(1000, 800, 500), 300);
+  assert.equal(cooldownDelay(1000, 500, 500), 0);
+});
+
+const allowed = sanitizePolicy({ type: 'policy', recorder: true, domains: ['orders.example.com'], values: false });
+const sender = { tabId: 7, frameId: 0, url: 'https://orders.example.com/orders/48213?x=1', tabTitle: 'Order 48213456 - bob@example.com' };
+
+test('relay: tab, frame, URL and title come from the browser and are reduced', () => {
+  const e = prepareEvent({ verb: 'click', t: 5, doc: 'd1', url: 'https://evil.example/', tab: 99, el: { key: 1, role: 'button', tag: 'button', name: '請求書発行', path: [] } }, sender, allowed, false, 0)!;
+  assert.equal(e.url, 'https://orders.example.com/orders/:id');
+  assert.equal(e.tab, 7);
+  assert.equal(e.title, 'Order [number] - [email]');
+  assert.equal(e.el?.name, '請求書発行');
+  assert.equal(e.el?.nameSource, 'content'); // no source given: treated as page data
+});
+
+test('relay: other origins, unknown verbs and no-recorder are dropped', () => {
+  assert.equal(prepareEvent({ verb: 'click', t: 1 }, { ...sender, url: 'https://other.example/' }, allowed, false, 0), null);
+  assert.equal(prepareEvent({ verb: 'type_text', t: 1 }, sender, allowed, false, 0), null);
+  assert.equal(prepareEvent({ verb: 'click', t: 1 }, sender, OFF, false, 0), null);
+  assert.equal(prepareEvent({ verb: 'click', t: 1 }, sender, allowed, true, 0), null);
+});
+
+test('relay: page text only inside the value window, never for sensitive fields', () => {
+  const raw = { verb: 'value_change', t: 1, el: { key: 1, role: 'textbox', tag: 'input', path: [] }, value: 'ACME', text: 'x' };
+  assert.equal(prepareEvent(raw, sender, allowed, false, 0)!.value, undefined);
+  const withValues = { ...allowed, values: true, valuesUntil: 10_000 };
+  assert.equal(prepareEvent(raw, sender, withValues, false, 0)!.value, 'ACME');
+  assert.equal(prepareEvent(raw, sender, withValues, false, 10_000)!.value, undefined); // expired
+  const pw = { ...raw, el: { ...raw.el, sensitive: true } };
+  assert.equal(prepareEvent(pw, sender, withValues, false, 0)!.value, undefined);
+  const dlg = { verb: 'dialog_open', t: 1, dialog: { type: 'confirm', message: 'Delete order?' } };
+  assert.equal(prepareEvent(dlg, sender, allowed, false, 0)!.dialog!.message, undefined);
+  assert.equal(prepareEvent(dlg, sender, withValues, false, 0)!.dialog!.message, 'Delete order?');
+});
+
+test('the options page open in a tab is the extension, not a content script', () => {
+  const base = 'chrome-extension://abc/';
+  assert.equal(senderKind({ id: 'abc', url: base + 'options.html', tab: { id: 3 } }, 'abc', base), 'extension');
+  assert.equal(senderKind({ id: 'abc', url: base + 'options.html' }, 'abc', base), 'extension');
+  assert.equal(senderKind({ id: 'abc', url: 'https://orders.example.com/', tab: { id: 3 } }, 'abc', base), 'content');
+  assert.equal(senderKind({ id: 'other', url: base, tab: { id: 3 } }, 'abc', base), 'other');
+});
+
+test('a frame never gets the title of a tab whose own origin is not allowed', () => {
+  assert.equal(tabTitleFor(allowed, { url: 'https://orders.example.com/x', title: 'T' }), 'T');
+  assert.equal(tabTitleFor(allowed, { url: 'https://mail.example.net/', title: 'Inbox (3) - bob' }), undefined);
+  assert.equal(tabTitleFor(allowed, { title: 'no url: no access' }), undefined);
+});
+
+test('host permissions are given back only for domains a recorder dropped', () => {
+  assert.deepEqual(revokedPatterns(['*://a.example/*', '*://b.example/*'], ['*://a.example/*'], ['*://a.example/*', '*://b.example/*']), ['*://b.example/*']);
+  assert.deepEqual(revokedPatterns(['*://b.example/*'], [], []), []); // not granted: nothing to give back
+});

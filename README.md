@@ -69,6 +69,7 @@ wintrail migrate                      # import recordings of older versions (eve
 wintrail mcp [--channels]             # MCP server on stdio
 wintrail context --goal "fix this error" --template error [--minutes 15] [--copy] [--capture-foreground]
 wintrail values --for 15 | --stop     # record typed values as text for a limited time (the running recorder)
+wintrail browser install|uninstall|status   # native host for the browser extension (Chrome / Edge)
 ```
 
 `--home <dir>` (or `WINTRAIL_HOME`) changes the data directory.
@@ -119,6 +120,23 @@ events (`[#123]`).
 Typed values are not included unless you turn on **value recording for a limited time** (tray: *Record typed values* →
 5 / 15 / 30 minutes; `wintrail values --for 15`): it ends by itself and on pause or screen lock, shows in the tray
 icon, and never covers password fields or Outlook. See [docs/context.md](docs/context.md).
+
+## Browser extension (Chrome / Edge)
+
+Web applications are seen from the inside by a Manifest V3 extension (`browser-extension/`) that reports
+privacy-filtered page facts — the page (title and reduced URL, `/orders/:id`), clicks on named controls, submits,
+validation errors (`aria-invalid`), alerts — into the same recording, through a small native host and a per-user pipe
+to the running recorder. Nothing is observed until you allow web sites (`wintrail record --allow-domain
+orders.example.com`, or the tray settings) and grant the extension access to them; values and page text only during
+the time-boxed value window, never passwords or card numbers; the extension never acts on a page.
+
+```text
+cd browser-extension && npm ci && npm run build     # then load browser-extension/dist unpacked
+wintrail browser install --dev                      # register wintrail-browser-host.exe for Chrome and Edge
+wintrail record --allow-domain orders.example.com
+```
+
+Details: [docs/browser.md](docs/browser.md).
 
 ## Using it from Claude (MCP)
 
@@ -173,9 +191,12 @@ src/Wintrail.Com         C#  COM reference ownership used by the Windows sources
 src/Wintrail.Cli         C#  the `wintrail` command
 src/Wintrail.Tray        C#  wintrail-tray: the notification-area app (WinForms; records in-process)
 src/Wintrail.Tray.Core   C#  the tray app's logic without a desktop: settings, consent, menu state, icons, Run key
+src/Wintrail.Browser     C#  browser probe shared code: framing, policy, domains, URL reduction, pipe, host relay, install
+src/Wintrail.BrowserHost C#  wintrail-browser-host: the native-messaging host Chrome / Edge start
+browser-extension/       TS  the Chrome / Edge (MV3) extension (npm run build / npm test)
 schema/                      JSON Schema (draft 2020-12)
 samples/                     synthetic recording
-docs/                        architecture, event schema, text format, privacy
+docs/                        architecture, event schema, text format, privacy, browser extension
 tests/                       xUnit tests (schema round-trip + JSON Schema validation, IID manifest, golden files, MCP wire tests)
 ```
 
@@ -186,6 +207,7 @@ tests/                       xUnit tests (schema round-trip + JSON Schema valida
 - [Text format](docs/text-format.md)
 - [Privacy](docs/privacy.md)
 - [Context pack ("ask an AI") and value recording](docs/context.md)
+- [Browser extension](docs/browser.md)
 
 ## License
 

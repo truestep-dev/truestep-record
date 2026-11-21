@@ -36,6 +36,9 @@ wintrail has two halves that never run in the same process:
 | `Wintrail.Cli` | C# | The `wintrail` command. |
 | `Wintrail.Tray.Core` | C# | The tray app without a desktop: settings, consent, menu/icon state, texts, icon pixels, recorder lifecycle, Run key. Tested on any OS. |
 | `Wintrail.Tray` | C# | `wintrail-tray`, the notification-area app (WinForms). Records in-process. |
+| `Wintrail.Browser` | C# | Browser probe shared code: native-messaging framing, policy, domain list, URL reduction, the per-user pipe, the host relay, host install ([browser.md](browser.md)). Cross-platform. |
+| `Wintrail.BrowserHost` | C# | `wintrail-browser-host`, the native-messaging host the browser starts; relays to the recorder's `BrowserSource`. |
+| `browser-extension/` | TypeScript | The Chrome / Edge (MV3) extension. |
 
 C# is used where Windows APIs, COM and hooks are involved; F# where the work is transforming event sequences.
 
@@ -137,6 +140,7 @@ interop FlaUI also builds on).
 | `Session` | `WTSRegisterSessionNotification`, `WM_POWERBROADCAST` | message loop (hidden top-level window) | `session_lock` `session_unlock` `remote_connect` `remote_disconnect` `console_connect` `console_disconnect` `logoff` `power_suspend` `power_resume` |
 | `Win32` | `SendMessageTimeout(WM_NULL, SMTO_ABORTIFHUNG, 200 ms)` to the foreground window every second | own task | `app_responsiveness` (state changes only) |
 | `FileSystem` | `FileSystemWatcher` on the `--folder`s | thread pool | `file_created` `file_changed` `file_deleted` `file_renamed` |
+| `Browser` | the browser extension through the native host and the pipe `wintrail-browser-<SID>` ([browser.md](browser.md)) | one task per connection | `navigate` `tab_activate` `title_change` `click` `invoke` `submit` `focus` `value_change` `toggle_change` `itemstatus_change` `alert_show` `dialog_open` `dialog_close` |
 
 * **Refs and `topLevelRef`.** Every source takes refs from one registry, so the click (Input), the invoke (Uia) and the
   focus (WinEvent) of one button share `subject.ref` — which is what `causeConfidence: sameElement` compares. Elements
@@ -378,6 +382,6 @@ Lessons that shaped the design:
 | WinEvent / UIA / MSAA / input / clipboard / file / session / responsiveness sources | ported from the prototype (see *Desktop sources*); platform-independent logic unit-tested, Windows runtime to be verified on Windows 11 |
 | Element table writer | implemented (`elements` table; `elements.json` on export) |
 | SQLite store, retention, encryption at rest (DPAPI data key, AES-GCM rows) | implemented, tested on Linux with the test key provider; DPAPI to be verified on Windows |
-| Tray UI | implemented; Linux-tested logic in Tray.Core, WinForms to be verified on Windows |
 | Context pack (`Wintrail.Render.Context`), MCP `context`, `wintrail context`, time-boxed value recording | implemented, golden / unit tested; foreground capture and tray dialog to be verified on Windows |
-| Browser extension | planned |
+| Tray UI | implemented ([Tray app](#tray-app)) |
+| Browser extension (Chrome / Edge), native host, `BrowserSource` | implemented, tested on Linux (pipe, framing, mapping, filtering; extension logic with jsdom); to be verified in Edge / Chrome on Windows |

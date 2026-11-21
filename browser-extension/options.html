@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>wintrail browser probe</title>
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; margin: 24px; max-width: 720px; color: #222; background: #fff; }
+    h1 { font-size: 18px; }
+    dt { font-weight: 600; margin-top: 10px; }
+    dd { margin-left: 0; }
+    button { margin-top: 8px; }
+    .note { color: #666; font-size: 12px; margin-top: 24px; }
+    @media (prefers-color-scheme: dark) { body { color: #ddd; background: #1e1e1e; } .note { color: #aaa; } }
+  </style>
+</head>
+<body>
+  <h1>wintrail browser probe</h1>
+  <dl>
+    <dt>Native host</dt><dd id="host">…</dd>
+    <dt>Recorder</dt><dd id="recorder">…</dd>
+    <dt>Web sites allowed by the recorder</dt>
+    <dd><ul id="domains"></ul><button id="grant" disabled>Grant access</button></dd>
+    <dt>Values (time-boxed in the tray)</dt><dd id="values">…</dd>
+    <dt>JS dialogs</dt><dd id="dialogs">…</dd>
+    <dt>This browser</dt><dd><label><input type="checkbox" id="pause"> Pause in this browser</label></dd>
+    <dt>Events</dt><dd id="counts">…</dd>
+  </dl>
+  <p class="note">The probe records facts (page, clicks, submits, validation errors, alerts) on the allowed web sites only,
+    never what you type unless the value window is on, never passwords or card numbers. It never acts on a page.
+    See docs/browser.md.</p>
+  <script src="options.js"></script>
+</body>
+</html>

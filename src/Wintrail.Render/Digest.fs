@@ -31,6 +31,25 @@ let render (events: Event list) =
                     | None, Some n -> Text.quote n
                     | None, None -> String.Empty
                 add $"  {TextFormat.marker f} {shown}"
+        // browser probe: which pages of which web applications, and what the pages complained about
+        let pages =
+            events
+            |> List.filter (fun e -> (e.verb = "navigate" || e.verb = "tab_activate") && e.subject.url.IsSome)
+            |> List.distinctBy (fun e -> e.subject.url)
+        if not pages.IsEmpty then
+            add $"web pages: {pages.Length}"
+            for p in pages |> List.truncate 10 do
+                let title = p.subject.name |> Option.map (fun n -> " " + Text.quote n) |> Option.defaultValue ""
+                add $"  {Text.quotePath p.subject.url.Value}{title}"
+        let pageAlerts =
+            events
+            |> List.filter (fun e ->
+                e.source |> List.contains Source.Browser
+                && (e.verb = "alert_show" || (e.verb = "itemstatus_change" && e.after <> Some ValueRepr.Empty)))
+        if not pageAlerts.IsEmpty then
+            add $"page alerts / validation errors: {pageAlerts.Length}"
+            for a in pageAlerts |> List.truncate 5 do
+                add ("  " + TextFormat.line first.t a)
         let saves = pick "workbook_after_save"
         if not saves.IsEmpty then
             add $"workbook saves: {saves.Length}"

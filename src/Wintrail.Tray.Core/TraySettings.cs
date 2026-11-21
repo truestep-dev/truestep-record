@@ -33,6 +33,10 @@ public sealed record TraySettings
     /// <summary>Days to keep values recorded during a time-boxed value permission (0 = as long as other events).</summary>
     public int ValueRetainDays { get; init; } = RetentionPolicy.Default.ValueRetainDays;
     public IReadOnlyList<string> Folders { get; init; } = [];
+    /// <summary>Web sites the browser extension records (docs/browser.md). None by default.</summary>
+    public IReadOnlyList<string> AllowedDomains { get; init; } = [];
+    /// <summary>Observe JS dialogs in those sites (the extension's main-world wrapper). Off by default.</summary>
+    public bool BrowserDialogs { get; init; }
 
     public bool MayRecord => Consent == Consent.Accepted;
 
@@ -42,6 +46,7 @@ public sealed record TraySettings
         AllowedApps = Apps(AllowedApps),
         ValueApps = Apps(ValueApps),
         Folders = Folders.Select(f => f.Trim()).Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+        AllowedDomains = AllowedDomains.Select(Wintrail.Browser.DomainList.Normalize).OfType<string>().Distinct(StringComparer.Ordinal).ToList(),
         RetainDays = Math.Clamp(RetainDays, 0, 3650),
         MaxSizeMb = Math.Clamp(MaxSizeMb, 0, 1024 * 1024),
         ValueRetainDays = Math.Clamp(ValueRetainDays, 0, 3650),
@@ -66,6 +71,8 @@ public sealed record TraySettings
         Folders = Folders.Select(Environment.ExpandEnvironmentVariables).ToList(),
         ReadValues = ReadValues,
         Retention = new RetentionPolicy(RetainDays, (long)MaxSizeMb * 1024 * 1024, ValueRetainDays),
+        AllowedDomains = AllowedDomains,
+        BrowserDialogs = BrowserDialogs,
         ResumeOnStart = false, // a pause survives a restart of the tray app (sign-out, reboot)
     };
 }
@@ -154,6 +161,8 @@ public sealed class TraySettingsStore(string root)
             MaxSizeMb = Int("maxSizeMb", d.MaxSizeMb),
             ValueRetainDays = Int("valueRetainDays", d.ValueRetainDays),
             Folders = List("folders", d.Folders),
+            AllowedDomains = List("allowedDomains", d.AllowedDomains),
+            BrowserDialogs = o["browserDialogs"] is JsonValue bd && bd.TryGetValue<bool>(out var dialogs) && dialogs,
         };
     }
 
@@ -169,6 +178,8 @@ public sealed class TraySettingsStore(string root)
         ["maxSizeMb"] = s.MaxSizeMb,
         ["valueRetainDays"] = s.ValueRetainDays,
         ["folders"] = new JsonArray(s.Folders.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
+        ["allowedDomains"] = new JsonArray(s.AllowedDomains.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
+        ["browserDialogs"] = s.BrowserDialogs,
     };
 
     /// <summary>Writes the settings (normalized) atomically: a crash never leaves a half-written file.</summary>

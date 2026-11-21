@@ -65,3 +65,4 @@ ToUnicodeEx
 DwmGetWindowAttribute
 DWMWINDOWATTRIBUTE
 GetWindowRect
+GetNamedPipeClientProcessId

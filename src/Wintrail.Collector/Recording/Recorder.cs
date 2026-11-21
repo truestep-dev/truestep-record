@@ -1,4 +1,6 @@
+using Wintrail.Browser;
 using Wintrail.Collector.Pipeline;
+using Wintrail.Collector.Sources.Browser;
 using Wintrail.Collector.Sources.Desktop;
 using Wintrail.Collector.Sources.Excel;
 using Wintrail.Store;
@@ -24,8 +26,13 @@ public sealed record RecorderConfig
     /// <summary>Keep value/name changes of application chrome (status bars, ribbons) that are filtered as noise (<c>--keep-chrome-changes</c>).</summary>
     public bool KeepChromeChanges { get; init; }
     public RetentionPolicy Retention { get; init; } = RetentionPolicy.Default;
+    /// <summary>Web sites the browser probe records (<c>--allow-domain</c>; docs/browser.md). Empty = none.</summary>
+    public IReadOnlyList<string> AllowedDomains { get; init; } = [];
+    /// <summary>Observe JS dialogs in allowed pages through the extension's main-world wrapper (<c>--browser-dialogs</c>).</summary>
+    public bool BrowserDialogs { get; init; }
     /// <summary>The time-boxed value permission (the tray's "record input values for n minutes"). Null = the data
-    /// directory's own (<see cref="RecordingStore.Values"/>, <c>values.json</c>, which <c>wintrail values</c> reaches).</summary>
+    /// directory's own (<see cref="RecordingStore.Values"/>, <c>values.json</c>, which <c>wintrail values</c> reaches):
+    /// the desktop, Excel and browser sources and the privacy filter all use it.</summary>
     public IValuePermission? ValuePermission { get; init; }
     /// <summary>Open the value permission for this many minutes when recording starts (<c>--values-for</c>; 0 = off,
     /// the default). A window left from before is always ended first.</summary>
@@ -76,6 +83,7 @@ public sealed class Recorder : IDisposable
                 ValueApps = new(config.ValueApps, StringComparer.OrdinalIgnoreCase),
                 AllowedFolders = config.Folders.Select(Path.GetFullPath).ToList(),
                 HashKey = store.GetOrCreateHashKey(),
+                AllowedDomains = new DomainList(config.AllowedDomains),
                 ValuePermission = permission,
             };
             var id = RecordingStore.NewRecordingId(DateTimeOffset.Now);
@@ -101,6 +109,23 @@ public sealed class Recorder : IDisposable
                 new ExcelSource(ExcelSourceOptions.ForPrivacy(privacy.AllowsApp, config.ReadValues, denyValues, log, () => desktop.IsPaused, () => permission.IsActive(DateTimeOffset.Now))),
             };
             sources.AddRange(DesktopSources.Create(desktop));
+            // the host and the extension ids `wintrail browser install` registered: the manifest the browsers' registry
+            // keys point at (what the browser actually starts), else the one in this data directory
+            InstalledHost? Installed() => HostInstall.FindInstalled(OperatingSystem.IsWindows() ? new CurrentUserHostRegistry() : null, store.Root);
+            sources.Add(new BrowserSource(new BrowserSourceOptions
+            {
+                Domains = privacy.AllowedDomains,
+                Values = permission,
+                Dialogs = config.BrowserDialogs,
+                IsPaused = store.IsPaused,
+                Refs = desktop.Refs,
+                Listener = new PipeBrowserListener(BrowserPipe.NameForCurrentUser())
+                {
+                    VerifyClientImage = image => Installed()?.HostPaths.Any(p => HostInstall.IsSameFile(image, p)) == true,
+                },
+                Installed = Installed,
+                Log = log,
+            }));
 
             store.Log ??= log;
             // the lists captures for context packs follow (docs/context.md): the same as this recording's

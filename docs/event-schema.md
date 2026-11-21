@@ -49,8 +49,11 @@ Enumerations (fieldless unions):
 * `AppTech`: `Win32` `Wpf` `WinForms` `Vb6` `Delphi` `Java` `Chromium` `Office` `Uwp` `Unknown`
 * `SubjectKind`: `Window` `Dialog` `Element` `Clipboard` `File` `Workbook` `Sheet` `Range` `Session` `Process` `Ime` `Recording` `Source`
 
-`subject.ref` is a short, recording-local reference: `w…` window, `e…` element, `d…` dialog. `subject.url` never
-contains a query string or fragment.
+`subject.ref` is a short, recording-local reference: `w…` window, `e…` element, `d…` dialog, `t…` browser tab
+(browser probe). `subject.url` never contains a query string or fragment; browser-probe URLs are also reduced to
+origin + path with identifier- and name-like segments written as `:id` / `:email` / `:name` / `:q`; the one exception
+to "no fragment" is a single-page application's hash route (`#/orders/:id`), reduced the same way
+([browser.md](browser.md#urls-and-titles)).
 
 `subject.topLevelRef` is the ref of the top-level window (`w…`) or dialog (`d…`) the subject lives in. For a dialog it
 is the same ref as the subject of that dialog's `dialog_open` / `dialog_close`, so a click inside a dialog can be tied
@@ -97,6 +100,7 @@ verbs written or reserved today, by family:
 | **IME** | `ime_show` `ime_hide` `ime_change` | `Ime`: `keyboardLayout`, `imeOpen`, `conversionMode?` |
 | **Process** | `app_responsiveness` | `Responsiveness`: `state` (`Responsive` `Slow` `NotResponding`), `pingMs` |
 | | `process_start` `process_exit` | `Process`: `exitCode?` |
+| **Browser page** (browser probe, [browser.md](browser.md)) | `navigate` `tab_activate` (subject: the tab, `Window` `t…`), `submit` `alert_show` (subject: a DOM element); also `click` `invoke` `focus` `value_change` `toggle_change` `itemstatus_change` `title_change` `dialog_open` `dialog_close` | none (`navigate`, `tab_activate`); `Element` with `frameworkId` `DOM` (`property`: `value`, `checked`, `aria-invalid`, or the live role for `alert_show`); `Input`; `Dialog` |
 | **Recorder** | `mark` | `Mark`: `label` |
 | | `recording_state` | `Recording`: `state` (`Started` `Paused` `Resumed` `Stopped`), `reason?` |
 | | `values_on` `values_off` | `Recording`: `state` (`Started` for on, `Stopped` for off), `reason?` (on: `"15 min, until 10:20:00"`; off: `expired` `stopped` `restarted` `paused` `session` `recording stopped`). Edges of the user's time-boxed value recording ([context.md](context.md#value-recording)). `subject.ref` = `"v-<id>"` pairs the on and off of one window (a renewal writes the old window's off after the new window's on); `t` = the window's own start and end. Values of events between them (by time) may be `Text`. `actor`: `system` |
@@ -401,6 +405,9 @@ last responsiveness. The fold is pure and deterministic: the same events always 
 
 * Additive within the 0.2 draft: verbs `values_on` / `values_off` (with the existing `Recording` payload; verbs are an
   open set) mark the user's time-boxed value recording.
+* Additive within the 0.2 draft (no shape change): the browser probe's verbs `navigate`, `tab_activate`, `submit`,
+  `alert_show` and the `t…` ref prefix for browser tabs; the `Browser` source was already in the enumeration.
+
 * Additive within the 0.2 draft: `HealthState` `Disabled` — a source turned off by the user's settings (no folder for
   file events, Excel not allowed, the responsiveness ping disabled). Unlike `Unavailable` (the source cannot see), it
   is not a problem.
@@ -462,3 +469,7 @@ for e in events do
    `before`/`after` says "this event carries no value". Consumers should treat both as "no value information".
 7. **Snapshot `values`:** the snapshot had no value fields in 0.1; `values` (last `ValueRepr` per element, from
    `value_change`) was added so that the snapshot speaks the same value vocabulary as events.
+8. **Browser pages:** a tab is written as a `Window` subject with a `t…` ref, the page title as `subject.name` /
+   `app.title` and the reduced URL as `subject.url`; DOM elements have `topLevelRef` = the tab. A dedicated
+   `SubjectKind` `Page` (or a `subject.page` object `{origin, pathTemplate, title}`) would make this explicit; not
+   added, pending agreement with downstream consumers.

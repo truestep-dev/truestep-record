@@ -68,6 +68,7 @@ wintrail migrate                      # 旧版の記録（events.jsonl）をス�
 wintrail mcp [--channels]             # stdio の MCP サーバ
 wintrail context --goal "このエラーを解決したい" --template error [--minutes 15] [--copy] [--capture-foreground]
 wintrail values --for 15 | --stop     # 入力値を期間限定で文字のまま記録（実行中の記録に対して）
+wintrail browser install|uninstall|status   # ブラウザー拡張のネイティブホスト（Chrome / Edge）
 ```
 
 `--home <dir>`（または環境変数 `WINTRAIL_HOME`）でデータの置き場所を変えられます。
@@ -118,6 +119,23 @@ wintrail view | Select-String click
 入力した値は、**期間限定の入力値の記録**をオンにしたときだけ含まれます（トレイ: 「入力値を記録する」→ 5 / 15 /
 30 分、`wintrail values --for 15`）。時間が来ると自動で終わり、一時停止や画面ロックでも終わります。記録中は
 トレイのアイコンでわかり、パスワード欄や Outlook は対象外です。詳しくは [docs/context.md](docs/context.md)。
+
+## ブラウザー拡張（Chrome / Edge）
+
+業務 Web アプリは Manifest V3 の拡張（`browser-extension/`）が内側から観察し、プライバシー処理済みの事実 ——
+ページ（タイトルと短縮した URL、`/orders/:id`）、名前の付いたボタン等のクリック、送信、入力エラー
+（`aria-invalid`）、アラート —— を、小さなネイティブホストとユーザー専用の名前付きパイプ経由で、起動中の記録に
+加えます。サイトを許可（`wintrail record --allow-domain orders.example.com` またはトレイの設定）し、拡張にその
+サイトへのアクセスを許可するまで何も観察しません。入力値やページの文言は時間を区切った値記録の間だけで、
+パスワードやカード番号は決して記録しません。拡張がページを操作することはありません。
+
+```text
+cd browser-extension && npm ci && npm run build     # browser-extension/dist を「パッケージ化されていない拡張機能」として読み込む
+wintrail browser install --dev                      # wintrail-browser-host.exe を Chrome と Edge に登録
+wintrail record --allow-domain orders.example.com
+```
+
+詳細: [docs/browser.md](docs/browser.md)
 
 ## Claude から使う（MCP）
 
