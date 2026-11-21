@@ -273,7 +273,7 @@ time. **Newly recorded:**
 * **Paste / copy / cut commands** clicked in menus or on buttons (by the command's name).
 * **Whether a clipboard change came from the clipboard history** (Win+V).
 * **Screen captures**: the tool (or PrintScreen), the mode, the **region** (screen coordinates rounded to 8 pixels —
-  the only time the mouse hook keeps positions, and only while the capture overlay is in front), the **top-level
+  the only time the mouse hook keeps positions, and only while a capture tool's region overlay is the window in front; `--no-capture-lineage` turns captures off), the **top-level
   windows under it** (application, window ref, title — redacted like every title; applications that are not recorded,
   and password managers, only as "(not recorded app)"), the UI Automation element at its centre (recorded
   applications only), the clipboard number and the **image size** (from the bitmap header). The capture tools' and the
