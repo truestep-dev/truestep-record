@@ -17,13 +17,13 @@ public class ContextCommandTests
             Directory.CreateDirectory(Path.Combine(home.FullName, "recordings", id));
             File.Copy(Path.Combine(Repo.Root, "samples", "events-sample.jsonl"), Path.Combine(home.FullName, "recordings", id, "events.jsonl"));
             Assert.Equal(0, Program.Main(["--home", home.FullName, "context", "--goal", "fix it", "--template", "error", "--minutes", "120", "--lang", "en", "--items"]));
-            Assert.Equal(0, Program.Main(["--home", home.FullName, "context", "--goal", "fix it", "--minutes", "120", "--exclude", "apps.excel.exe,data.clip.9"]));
+            Assert.Equal(0, Program.Main(["--home", home.FullName, "context", "--goal", "fix it", "--minutes", "120", "--exclude", "apps.excel.exe,gaps.partial"]));
             Assert.Equal(2, Program.Main(["--home", home.FullName, "context", "--template", "nope"]));
             Assert.Equal(2, Program.Main(["--home", home.FullName, "context", "--minutes", "0"]));
             var store = new Recording.RecordingStore(home.FullName);
             var line = Assert.Single(Wintrail.Store.FeedbackLog.Read(store.Root, store.Keys).Lines);
             var json = System.Text.Json.Nodes.JsonNode.Parse(line)!;
-            Assert.Equal(["apps.excel.exe", "data.clip.9"], json["excluded"]!.AsArray().Select(x => (string)x!).Order());
+            Assert.Equal(["apps.excel.exe", "gaps.partial"], json["excluded"]!.AsArray().Select(x => (string)x!).Order());
             Assert.Equal("cli", (string)json["origin"]!);
             Assert.Equal("fix it", (string)json["goal"]!);
         }

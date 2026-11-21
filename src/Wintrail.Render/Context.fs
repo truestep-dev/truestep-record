@@ -1020,6 +1020,55 @@ let private askSection (c: Ctx) =
         [ { item "ask" Basis.Request (String.Join("\n\n", (c.tpl.ask |> List.map (pick c.lang)) @ [ general ])) [] (prio c "ask" 999) with removable = false } ]
       empty = "" }
 
+// ---- stable item ids -------------------------------------------------------------------------------------------
+
+/// FNV-1a 32-bit, as 8 hex digits.
+let private fnv (text: string) =
+    let mutable h = 2166136261u
+    for b in Encoding.UTF8.GetBytes text do
+        h <- (h ^^^ uint32 b) * 16777619u
+    h.ToString("x8", inv)
+
+/// What an event is about, without its position in the recording: application, the recording-local ref of its
+/// subject (or, for subjects without one, the file / workbook / sheet / clipboard content hash), and the verb.
+let private eventKey (e: Event) =
+    let target =
+        match e.subject.ref, e.payload with
+        | Some r, _ -> r
+        | None, Some(Payload.Excel(book, sheet, address, _, _, _, _, _, _)) -> $"{book}|{sheet}|{address}"
+        | None, Some(Payload.Clipboard(formats, len, hash, owner)) -> $"""{String.Join("+", formats)}|{len}|{hash}|{owner}"""
+        | None, _ -> defaultArg (e.subject.path |> Option.orElse e.subject.name) ""
+    $"{defaultArg (appOf e) String.Empty}|{target}|{e.verb}"
+
+/// Item ids are "<kind>.<seq>" while building; they become "<kind>.<hash of the event's key>" so that an exclusion
+/// survives a regeneration in which the period (and so the first seq of a group) has moved. Ids never contain screen
+/// text. Repeats of the same key get ".2", ".3", … in order.
+let private stableIds (bySeq: Map<int64, Event>) (sections: Section list) =
+    let used = Collections.Generic.Dictionary<string, int>()
+    let rename (id: string) =
+        let cut = id.LastIndexOf '.'
+        let id =
+            match (if cut > 0 then Int64.TryParse(id.Substring(cut + 1)) else (false, 0L)) with
+            | true, seq when bySeq.ContainsKey seq -> id.Substring(0, cut) + "." + fnv (eventKey bySeq[seq])
+            | _ -> id
+        match used.TryGetValue id with
+        | true, n ->
+            used[id] <- n + 1
+            $"{id}.{n + 1}"
+        | _ ->
+            used[id] <- 1
+            id
+    // repeats are numbered from the newest backwards: a longer period adds older repeats, not newer ones
+    let renamed =
+        [ for sec in sections do for it in sec.items -> it.id ]
+        |> List.rev
+        |> List.map rename
+        |> List.rev
+        |> List.toArray
+    let mutable k = -1
+    sections
+    |> List.map (fun sec -> { sec with items = sec.items |> List.map (fun it -> k <- k + 1; { it with id = renamed[k] }) })
+
 // ---- rendering -------------------------------------------------------------------------------------------------
 
 let private tag (lang: Lang) (b: Basis) =
@@ -1092,6 +1141,7 @@ let build (input: Input) : Pack =
           dataSection c
           gapsSection c input
           askSection c ]
+        |> stableIds c.bySeq
     let allItems = [ for s in sections do for it in s.items -> s, it ]
     let isExcluded (s: Section) (it: Item) =
         it.removable && (input.exclude.Contains it.id || (input.exclude.Contains s.id && s.id <> "ask" && s.id <> "goal"))

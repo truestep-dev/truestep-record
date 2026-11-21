@@ -55,10 +55,10 @@ public class ContextAssistantTests
         Assert.DoesNotContain("secret", f.ToJson());
         Assert.NotNull(a.Record(plain, edited, Now));
 
-        var excluded = a.Build(new ContextChoice { Goal = "g", Minutes = 120, Lang = "en", Exclude = ["data.clip.9"] }, null, Now)!;
+        var excluded = a.Build(new ContextChoice { Goal = "g", Minutes = 120, Lang = "en", Exclude = ["gaps.partial"] }, null, Now)!;
         var g = ContextAssistant.Feedback(excluded, excluded.Pack.Markdown, Now)!;
         Assert.False(g.Edited);
-        Assert.Equal(["data.clip.9"], g.Excluded);
+        Assert.Equal(["gaps.partial"], g.Excluded);
         Assert.Single(FeedbackLog.Read(store.Root, store.Keys).Lines);
     }
 

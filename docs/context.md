@@ -68,14 +68,17 @@ Screen text is quoted and escaped exactly as in the [text format](text-format.md
 
 ### Leaving things out
 
-Every item has a stable id: the section id plus the event `seq` it starts from (`recent.12`, `data.dialog.48`,
-`data.clip.9`), or the application (`apps.excel.exe`, `apps.link.excel.exe+sampleorderapp.exe`). Ids never contain
-screen text. Excluding a section id (`apps`) leaves out the whole section. The goal and the request cannot be left
+Every item has a stable id: the item's kind plus a short hash of what it is about — the application, the
+recording-local ref of its subject (or for files, workbooks and clipboard items their path / sheet / hash) and the
+verb (`recent.3fa2c1d0`, `data.dialog.9b04e7aa`) — or the application (`apps.excel.exe`,
+`apps.link.excel.exe+sampleorderapp.exe`). It does not depend on where the period starts, so an exclusion survives
+*Create again* with another number of minutes; the same action on the same element repeated in one pack gets
+`.2`, `.3`, … counted from the newest. Ids never contain screen text. Excluding a section id (`apps`) leaves out the whole section. The goal and the request cannot be left
 out. The pack says how many items you left out, never which.
 
 * Tray: uncheck items or sections, then *Create again*.
-* CLI: `wintrail context --items` lists the ids; `--exclude apps,recent.12`.
-* MCP: `exclude: "apps,recent.12"`.
+* CLI: `wintrail context --items` lists the ids; `--exclude apps,recent.3fa2c1d0`.
+* MCP: `exclude: "apps,recent.3fa2c1d0"`.
 
 ### Size
 

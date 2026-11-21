@@ -74,16 +74,38 @@ let ``whole recording, stale, English`` () =
 
 [<Fact>]
 let ``exclusions remove items and sections and are counted`` () =
-    let inp = { input (upTo 30L) howto Lang.Ja goalJa 15 with exclude = set [ "apps"; "recent.5"; "data.clip.9"; "ask" ] }
+    let first = build (input (upTo 30L) howto Lang.Ja goalJa 15)
+    let idOf (text: string) = first.allItems |> List.find (fun (_, it) -> it.text.Contains text) |> fun (_, it) -> it.id
+    let cells = idOf "セル変更 3回"
+    let clip = idOf "でコピー"
+    let inp = { input (upTo 30L) howto Lang.Ja goalJa 15 with exclude = set [ "apps"; cells; clip; "ask" ] }
     let pack = build inp
     golden "context-exclude-ja.md" pack.markdown
     Assert.DoesNotContain("- [観測] EXCEL.EXE —", pack.markdown)
-    Assert.Contains("recent.5", pack.excluded)
-    Assert.Contains("data.clip.9", pack.excluded)
+    Assert.DoesNotContain("セル変更 3回", pack.markdown)
+    Assert.Contains(cells, pack.excluded)
+    Assert.Contains(clip, pack.excluded)
     Assert.DoesNotContain("ask", pack.excluded) // the request cannot be excluded
     Assert.Contains("ユーザーが", pack.markdown)
     // the full item list still has them (for the UI's checkboxes)
-    Assert.Contains(pack.allItems, fun (_, it) -> it.id = "recent.5")
+    Assert.Contains(pack.allItems, fun (_, it) -> it.id = cells)
+
+/// Review minor: ids do not depend on where the period starts, so an exclusion survives a regeneration with another
+/// period; and they hold no screen text.
+[<Fact>]
+let ``item ids are stable across periods and content-free`` () =
+    let ids minutes =
+        (build (input (upTo 48L) improve Lang.En "" minutes)).allItems |> List.map (fun (_, it) -> it.text.Split('\n').[0], it.id) |> Map.ofList
+    let a, b = ids 5, ids 60
+    Assert.True(b.Count > a.Count)
+    for KeyValue(text, id) in a do
+        match b.TryFind text with
+        | Some other -> Assert.Equal(id, other)
+        | None -> ()
+    for KeyValue(_, id) in a do
+        Assert.Matches(@"^[a-z]+(\.[a-z0-9.+_-]+)*$", id)
+        Assert.DoesNotContain("invoice", id)
+        Assert.DoesNotContain("customer", id)
 
 [<Fact>]
 let ``budget truncation keeps the goal and the request and stays within the budget`` () =
