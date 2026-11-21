@@ -195,7 +195,7 @@ public class LineageRecorderTests
     public void OfficeRangeCopiesAreNotImagesAndCapturesBelongToTheirOwner()
     {
         Assert.False(LineageState.IsBitmapFormats(["CF_BITMAP", "CF_UNICODETEXT", "Biff12", "HTML Format"])); // Excel cells
-        Assert.False(LineageState.IsBitmapFormats(["CF_DIB", "Rich Text Format"]));
+        Assert.True(LineageState.IsBitmapFormats(["CF_DIB", "HTML Format"])); // a browser's Copy image
         Assert.True(LineageState.IsBitmapFormats(["CF_DIB", "CF_BITMAP", "PNG"]));
         var s = new LineageState();
         s.StartCapture(new PendingCapture(T0, "ShareX.exe", "region", null, []));

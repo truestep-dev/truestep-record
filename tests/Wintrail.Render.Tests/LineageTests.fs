@@ -143,6 +143,14 @@ let ``a copied Excel range is followed at the asked cell's offset`` () =
     Assert.Equal<int64 option list>([ Some 6L; Some 1L ], values) // B5 ← A5 (not A1)
     // an Office range copy offers CF_BITMAP with text: it is text, not an image
     Assert.DoesNotContain("image", (all n |> List.find (fun x -> x.kind = "clipboard")).text)
+    // a two-cell copy pasted into ten cells repeats: B5 is A1 again (offset 4 mod 2)
+    let small =
+        evs |> List.map (fun e ->
+            match e.payload with
+            | Some(Payload.Input(k, ai, cs, via, Some r)) when e.verb = "copy" -> { e with payload = Some(Payload.Input(k, ai, cs, via, Some { r with address = Some "$A$1:$A$2" })) }
+            | _ -> e)
+    let n2 = build false small (Target.Excel(Some "b", Some "T", "B5")) |> ok
+    Assert.Equal<int64 option list>([ Some 6L; Some 2L ], all n2 |> List.filter (fun x -> x.kind = "value") |> List.map (fun x -> x.seq))
 
 [<Fact>]
 let ``an update without an owner never matches an arbitrary copy, and an equal-clipSeq capture wins`` () =

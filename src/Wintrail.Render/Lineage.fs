@@ -231,9 +231,13 @@ let private isText (formats: string list) =
         f = "CF_UNICODETEXT" || f = "CF_TEXT" || f = "CF_OEMTEXT" || f = "HTML Format" || f = "Rich Text Format" || f = "Csv"
         || f = "CSV" || f = "text/plain" || f = "text/html")
 
-/// An image: a bitmap format and no text format (Office offers CF_BITMAP for copied cells and text too).
+/// Plain text on the clipboard (not HTML: a browser's "Copy image" offers HTML with the bitmap).
+let private isPlainText (formats: string list) =
+    formats |> List.exists (fun f -> f = "CF_UNICODETEXT" || f = "CF_TEXT" || f = "CF_OEMTEXT" || f = "text/plain")
+
+/// An image: a bitmap format and no plain text (Office offers CF_BITMAP with copied cells, and text).
 let private isBitmap (formats: string list) =
-    not (isText formats)
+    not (isPlainText formats)
     && formats |> List.exists (fun f -> f = "CF_DIB" || f = "CF_DIBV5" || f = "CF_BITMAP" || f = "PNG" || f = "image/png")
 
 let private rangeText (book: string option) (sheet: string option) (address: string option) =
@@ -490,8 +494,13 @@ and private copyNode (c: Ctx) (cp: Event) (link: Link option) : Node =
 /// A copied Excel range: the last recorded change of its first cell before the copy, followed further.
 and private excelRangeNode (c: Ctx) (r: RangeRef) (cp: Event) : Node =
     let text = rangeText r.book r.sheet r.address
+    // the asked cell's offset, wrapped by the copied range's size (a small range pasted into a larger one repeats)
     let source =
-        r.address |> Option.bind Cells.first |> Option.map (fun (col, row) -> col + fst c.offset, row + snd c.offset)
+        match r.address |> Option.map Cells.areas with
+        | Some((c1, r1, c2, r2) :: _) when c2 < Int32.MaxValue && r2 < Int32.MaxValue ->
+            let w, h = c2 - c1 + 1, r2 - r1 + 1
+            Some(c1 + fst c.offset % w, r1 + snd c.offset % h)
+        | _ -> r.address |> Option.bind Cells.first
     let change =
         match source with
         | Some cell ->

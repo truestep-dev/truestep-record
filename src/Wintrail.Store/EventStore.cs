@@ -487,6 +487,7 @@ public sealed class EventStore : IDisposable
         // a desktop AI app's message names (kept only in the window; docs/lineage.md)
         bool aiApp = o["app"]?["exe"] is JsonValue exe && exe.TryGetValue<string>(out var e) && AiChatApps.Contains(e);
         if ((browser || aiApp) && o["subject"] is JsonObject subj) { subj.Remove("name"); subj.Remove("path"); }
+        if (browser && o["app"] is JsonObject bapp) bapp.Remove("title"); // a page title kept in the window (AI chats: the conversation)
         return o.ToJsonString(JsonOptions);
     }
 
@@ -503,6 +504,7 @@ public sealed class EventStore : IDisposable
         d.Remove("name");
         if (d["path"] is JsonArray steps)
             foreach (var s in steps.OfType<JsonObject>()) s.Remove("name");
+        if (d["topLevel"] is JsonObject top) top.Remove("title"); // a title first seen in the window (an AI chat's conversation)
         return o.ToJsonString(JsonOptions);
     }
 

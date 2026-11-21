@@ -120,13 +120,16 @@ public sealed class LineageState
 
     public bool? IsBitmap(long clipSeq) { lock (_lock) return _bitmaps.TryGetValue(clipSeq, out var b) ? b : null; }
 
-    /// <summary>An image on the clipboard: a bitmap format and no text format (Office offers CF_BITMAP with copied
-    /// cells and text; that is a text copy, not an image).</summary>
+    /// <summary>An image on the clipboard: a bitmap format and no plain text (Office offers CF_BITMAP with copied cells
+    /// and text; that is a text copy, not an image).</summary>
     public static bool IsBitmapFormats(IEnumerable<string> formats)
     {
         var list = formats as IReadOnlyCollection<string> ?? formats.ToList();
-        return list.Any(f => f is "CF_DIB" or "CF_DIBV5" or "CF_BITMAP" or "PNG" or "image/png") && !list.Any(IsTextFormat);
+        return list.Any(f => f is "CF_DIB" or "CF_DIBV5" or "CF_BITMAP" or "PNG" or "image/png") && !list.Any(IsPlainText);
     }
+
+    /// <summary>Plain text (not HTML: a browser's "Copy image" offers HTML with the bitmap; that is an image).</summary>
+    public static bool IsPlainText(string f) => f is "CF_UNICODETEXT" or "CF_TEXT" or "CF_OEMTEXT" or "text/plain";
 
     public static bool IsTextFormat(string f) =>
         f is "CF_UNICODETEXT" or "CF_TEXT" or "CF_OEMTEXT" or "HTML Format" or "Rich Text Format" or "Csv" or "CSV" or "text/plain" or "text/html";

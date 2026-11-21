@@ -59,19 +59,24 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                 // capture / OCR tools and the clipboard history: recorded as formats and number only (docs/lineage.md),
                 // also when they are not in the allow list; so is an ownerless image after a PrintScreen key
                 var pending = context.Options.ObserveCaptures ? context.Lineage.Capture : null;
-                bool printScreen = owner == 0 && pending?.Tool == ClipboardLineage.PrintScreenOwner;
-                nint top = owner != 0 ? Win.Root(owner) : printScreen ? 0 : Win.Foreground();
+                // an ownerless change while a PrintScreen is pending may be its image (decided by the formats below);
+                // anything else ownerless is attributed to the window in front, as always
+                bool maybePrintScreen = owner == 0 && pending?.Tool == ClipboardLineage.PrintScreenOwner;
+                nint top = owner != 0 ? Win.Root(owner) : Win.Foreground();
                 int pid = top != 0 ? Win.Pid(top) : 0;
                 var exe = top != 0 ? Processes.Exe(pid) : null;
                 bool tool = context.Options.ObserveCaptures && ClipboardLineage.IsLineageTool(exe);
-                bool allowed = !printScreen && context.Allowed(exe);
-                if (!allowed && !tool && !printScreen) continue;
+                bool allowedOwner = context.Allowed(exe);
+                if (!allowedOwner && !tool && !maybePrintScreen) continue;
                 if (context.IsPaused) continue; // nothing is recorded while paused: do not even read the clipboard
-                var app = allowed ? Processes.App(pid, top) : null;
-                var (formats, len, hash, partial, optedOut, image) = ReadWithTimeout(allowed && context.Options.ClipboardText, exe, readImageSize: tool || printScreen);
+                var (formats, len, hash, partial, optedOut, image) = ReadWithTimeout(allowedOwner && context.Options.ClipboardText, exe, readImageSize: tool || maybePrintScreen);
                 if (optedOut) { Interlocked.Increment(ref _optedOut); continue; } // the owner asked monitors to ignore it
                 bool bitmap = LineageState.IsBitmapFormats(formats);
-                if (printScreen && !bitmap) continue; // a PrintScreen is pending, but this is not its image
+                bool printScreen = maybePrintScreen && bitmap; // the PrintScreen's image: recorded with the pseudo owner
+                if (printScreen) { len = null; hash = null; }
+                bool allowed = allowedOwner && !printScreen;
+                if (!allowed && !tool && !printScreen) continue;
+                var app = allowed ? Processes.App(pid, top) : null;
                 var content = new ClipboardReports.Content(pid, formats, len, hash);
                 long copies = context.CopyInputs;
                 bool repeat = partial == null && ClipboardReports.IsRepeat(_previous, content, copies != _copiesAtPrevious);
@@ -88,6 +93,7 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                 Health.LastEventAt = t;
                 if (clipSeq != 0) context.Lineage.NoteClipboard(clipSeq, bitmap);
                 var exeName = printScreen ? ClipboardLineage.PrintScreenOwner : exe == null ? null : Path.GetFileName(exe.Replace('\\', '/'));
+                if (printScreen) pid = 0;
                 bool text = formats.Any(LineageState.IsTextFormat);
                 if (context.Options.ObserveCaptures && ClipboardLineage.CaptureFor(pending, printScreen ? null : exeName, bitmap, text) is { } toolName)
                 {
