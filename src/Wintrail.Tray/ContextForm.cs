@@ -164,7 +164,13 @@ internal sealed class ContextForm : TrayDialog
     {
         if (_outcome == null) return;
         var text = _result.Text;
-        Clipboard.SetText(text.Length > 0 ? text : " ");
+        // kept out of Windows clipboard history and cloud clipboard (other clipboard tools still see it; the recorder
+        // records it as formats only)
+        var data = new DataObject();
+        data.SetData(DataFormats.UnicodeText, text.Length > 0 ? text : " ");
+        foreach (var format in ContextAssistant.PrivateClipboardFormats)
+            data.SetData(format, new MemoryStream(new byte[4])); // DWORD 0
+        Clipboard.SetDataObject(data, copy: true);
         _status.Text = _t.ContextCopied;
         try { _assistant.Record(_outcome, text, DateTimeOffset.Now); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)

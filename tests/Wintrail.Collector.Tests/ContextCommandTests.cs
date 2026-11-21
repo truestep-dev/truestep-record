@@ -33,6 +33,17 @@ public class ContextCommandTests
         }
     }
 
+    /// <summary>Review major 4: a copied pack is kept out of clipboard history and cloud clipboard, with the same
+    /// formats the recorder honours (so it records the copy as formats only, never its text hash).</summary>
+    [Fact]
+    public void CopiedPacksAreKeptOutOfClipboardHistoryAndCloud()
+    {
+        Assert.Equal([Sources.Desktop.ClipboardPolicy.CanIncludeInClipboardHistory, Sources.Desktop.ClipboardPolicy.CanUploadToCloudClipboard],
+            ClipboardText.PrivateFormats);
+        Assert.Equal(Sources.Desktop.ClipboardPolicy.Decision.FormatsOnly,
+            Sources.Desktop.ClipboardPolicy.Decide(["CF_UNICODETEXT", .. ClipboardText.PrivateFormats], 0, 0, true, "wintrail.exe"));
+    }
+
     [Fact]
     public void CaptureMayReadOnlyApplicationsTheRecordingAllowed()
     {

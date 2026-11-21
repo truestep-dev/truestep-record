@@ -32,6 +32,9 @@ public sealed class ContextAssistant(RecordingStore store, Func<TraySettings> se
 {
     public static IReadOnlyList<int> MinuteChoices { get; } = [5, 15, 30, 60];
 
+    /// <summary>Clipboard formats set to DWORD 0 with the copied pack: not in clipboard history, not synced to the cloud.</summary>
+    public static IReadOnlyList<string> PrivateClipboardFormats { get; } = ["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"];
+
     /// <summary>Template ids with their titles in <paramref name="lang"/>.</summary>
     public static IReadOnlyList<(string Id, string Title)> Templates(string lang) =>
         Context.ContextPack.TemplateIds.Select(id => (id, Context.ContextPack.TemplateTitle(id, lang))).ToList();

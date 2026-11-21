@@ -8,3 +8,4 @@ GlobalAlloc
 GlobalLock
 GlobalUnlock
 GlobalFree
+RegisterClipboardFormat

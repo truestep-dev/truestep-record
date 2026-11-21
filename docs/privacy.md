@@ -133,7 +133,10 @@ except:
   start value recording or a capture; values appear only if they were recorded during a value-recording period.
 
 What you do with the pack — paste it into a cloud service — is your decision; review it first (the tray shows it in an
-editable box, with a checkbox per section and item to leave things out).
+editable box, with a checkbox per section and item to leave things out). *Copy* (tray) and `--copy` (CLI) mark the
+clipboard content as not to be kept in Windows clipboard history and not to be synced to the cloud clipboard
+(`CanIncludeInClipboardHistory` / `CanUploadToCloudClipboard` = 0); clipboard tools you run yourself still see it,
+and wintrail's own recorder records that copy as formats only.
 
 **Feedback.** When you edit a pack before copying, or leave items out, wintrail stores a note locally: template,
 language, minutes, the ids of the items left out (ids never contain screen text), character counts and the ids of the

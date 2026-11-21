@@ -84,6 +84,10 @@ public class ContextAssistantTests
     }
 
     [Fact]
+    public void CopiesAreMarkedForNoHistoryAndNoCloud() =>
+        Assert.Equal(["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"], ContextAssistant.PrivateClipboardFormats);
+
+    [Fact]
     public void TrayShowsWhileValuesAreRecorded()
     {
         var now = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
