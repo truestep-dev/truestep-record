@@ -83,6 +83,20 @@ The digest adds the pages visited and the page alerts / validation errors
   update is late; the recorder's privacy filter checks the window again by event time and turns text that arrives
   outside it into `NotRead` (defence in depth).
 
+  The window is the same one the desktop sources use: `RecorderConfig.ValuePermission`, by default the data
+  directory's `values.json` (`RecordingStore.Values`), started from the tray (*Record typed values* → 5 / 15 / 30
+  min), `wintrail values --for <min>` or `wintrail record --values-for <min>`, and stopped by *Stop recording values*,
+  `wintrail values --stop`, pause, screen lock / sign-out / sleep / disconnect, or the end of the recording. Every
+  start, renewal and end raises `Changed`, so the host pushes the new policy at once (expiry is caught by the policy
+  poll and by the end time in the policy). The recording carries `values_on` / `values_off` around it
+  ([context.md](context.md#value-recording)).
+
+  Text kept inside the window goes through the **value rule** (`PrivacyFilter.RedactValue`, then 200 characters):
+  order, invoice and phone numbers stay; e-mail addresses, payment-card-like numbers (Luhn-valid whole digit groups)
+  and My Number-like numbers are masked ([privacy.md](privacy.md#value-recording-for-a-limited-time)). Outside it
+  nothing of the page's text is kept. A context pack ([context.md](context.md)) shows the page in front (title and
+  reduced URL), submits, validation messages and alerts — with their text only when it was recorded in a window.
+
   In code the window is `IValuePermission` (`Wintrail.Collector.Pipeline`: `IsActive(at)`, `ExpiresAt`, `Changed`),
   passed as `RecorderConfig.ValuePermission`; `ValuePermission` is a minimal implementation. The `BrowserSource`
   sends a new policy as soon as `Changed` fires and polls once a second (natural expiry, pause). `wintrail record`

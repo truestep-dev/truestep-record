@@ -213,6 +213,37 @@ let ``value windows are paired by id; a renewal's late off does not end the new 
     Assert.True(inside (at 7.))                                     // no values_off yet: counted for up to 60 min
     Assert.True((ws |> List.last).openEnded)
 
+/// The browser probe's recording (samples/browser-sample.jsonl) with a value window around the invoice form: pages by
+/// title and reduced URL, the submit, the validation message, the alert with its text and the typed amount.
+[<Fact>]
+let ``browser recording with a value window`` () =
+    let evs = File.ReadAllLines(Path.Combine(repoRoot, "samples", "browser-sample.jsonl")) |> Json.parseJsonl
+    let first = List.head evs
+    let at (s: float) = first.t.AddSeconds s
+    let marker seq s verb =
+        { Event.create first.session seq (at s) [ Source.Recorder ] { Subject.empty SubjectKind.Recording with ref = Some "v-1a2b3c4d" } verb with
+            actor = Some Actor.System
+            payload =
+                Some(
+                    if verb = "values_on" then Payload.Recording(RecordingState.Started, Some "15 min, until 10:15:07")
+                    else Payload.Recording(RecordingState.Stopped, Some "stopped; from 2026/12/01 10:00:07.000 +09:00")) }
+    let withValues =
+        evs
+        |> List.map (fun e ->
+            match e.seq with
+            | 6L -> { e with after = Some(ValueRepr.Text "128000") }
+            | 10L -> { e with after = Some(ValueRepr.Text "金額が上限（100000）を超えています") }
+            | _ -> e)
+    let all = withValues @ [ marker 14L 7. "values_on"; marker 15L 20. "values_off" ]
+    let pack = build { input all error Lang.Ja "請求書を発行できない" 15 with elements = None }
+    golden "context-browser-ja.md" pack.markdown
+    Assert.Contains("ページ/ウィンドウ:", pack.markdown)
+    Assert.Contains("https://orders.example.com/orders/:id", pack.markdown)
+    Assert.Contains("フォーム送信", pack.markdown)
+    Assert.Contains("内容（許可期間中に記録） \"金額が上限（100000）を超えています\"", pack.markdown)
+    Assert.Contains("入力値（許可期間中に記録） \"128000\"", pack.markdown)
+    golden "context-browser-en.md" (build { input all error Lang.En "Why can't I issue the invoice?" 15 with elements = None }).markdown
+
 [<Fact>]
 let ``browser events are treated like any application`` () =
     let pack = build (input (upTo 24L) howto Lang.En "" 15)

@@ -405,7 +405,8 @@ let private sessionWord (lang: Lang) (verb: string) =
 let describe (lang: Lang) (elements: ElementTable option) (windows: ValueSpan list) (e: Event) =
     let subj = subjectText elements e
     let withSubj (ja: string) (en: string) = (tr lang ja en + (if subj = "" then "" else " " + subj)).Trim()
-    let input = inWindows windows e
+    // typed values: value changes in the window (a status word or a label is not a typed value)
+    let input = inWindows windows e && (e.verb = "value_change" || e.verb = "text_change" || e.verb = "sheet_change" || e.verb = "name_change" || e.verb = "alert_show")
     let change () =
         match e.before, e.after with
         | Some b, Some a -> " " + valueText lang input b + " → " + valueText lang input a
@@ -488,6 +489,17 @@ let describe (lang: Lang) (elements: ElementTable option) (windows: ValueSpan li
         | RecordingState.Paused -> tr lang "記録を一時停止" "recording paused"
         | RecordingState.Resumed -> tr lang "記録を再開" "recording resumed"
         | RecordingState.Stopped -> tr lang "記録停止" "recording stopped"
+    // browser probe (docs/browser.md): pages by title and reduced URL, form submits, alerts / validation messages
+    | "navigate", _ -> withSubj "ページ移動" "navigated to"
+    | "tab_activate", _ -> withSubj "タブ切り替え" "switched to tab"
+    | "submit", _ -> withSubj "フォーム送信" "form submitted"
+    | "alert_show", _ ->
+        let content =
+            match e.after with
+            | Some(ValueRepr.Text t) when input -> tr lang $" 内容（許可期間中に記録） {Text.quote t}" $" text (recorded during the permitted period) {Text.quote t}"
+            | Some(ValueRepr.Text t) -> " " + Text.quote t
+            | _ -> tr lang "（内容は未取得）" " (text not read)"
+        withSubj "警告・エラー表示" "alert shown" + content
     | "values_on", _ -> tr lang "入力値の記録を開始（ユーザーが許可）" "value recording started (permitted by the user)"
     | "values_off", _ -> tr lang "入力値の記録を終了" "value recording ended"
     | v, _ -> withSubj v v
@@ -521,6 +533,7 @@ let private appOf (e: Event) = e.app |> Option.map (fun a -> a.exe)
 let private isErrorish (e: Event) =
     match e.verb, e.payload with
     | "dialog_open", _ -> true
+    | "alert_show", _ -> true
     | "itemstatus_change", _ -> (match e.after with Some(ValueRepr.Text t) -> t <> "" | _ -> false)
     | "workbook_after_save", Some(Payload.Excel(_, _, _, _, _, _, _, _, Some false)) -> true
     | "app_responsiveness", Some(Payload.Responsiveness(s, _)) -> s <> Responsiveness.Responsive
@@ -543,7 +556,17 @@ let private goalSection (c: Ctx) (goal: string) =
 let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
     let snap = Snapshot.ofEvents (match c.all with e :: _ -> e.session | [] -> "") c.all
     let items = ResizeArray<Item>()
-    match snap.foreground with
+    // a browser tab shown later than the last window foreground change is what is in front
+    let page =
+        c.all |> List.filter (fun e -> (e.verb = "tab_activate" || e.verb = "navigate") && e.app.IsSome) |> List.tryLast
+        |> Option.filter (fun p -> snap.foreground |> Option.forall (fun f -> p.seq > f.seq))
+    match page with
+    | Some p ->
+        let title = p.subject.name |> Option.map (fun x -> " " + Text.quote x) |> Option.defaultValue ""
+        let url = p.subject.url |> Option.map (fun u -> " " + Text.quotePath u) |> Option.defaultValue ""
+        items.Add(item "now.page" Basis.Observed (tr c.lang $"前面のページ: {p.app.Value.exe}{title}{url}（{hms p.t} から）" $"Page in front: {p.app.Value.exe}{title}{url} (since {hms p.t})") [ p.seq ] (prio c "now" 900))
+    | None -> ()
+    match snap.foreground |> Option.filter (fun _ -> page.IsNone) with
     | Some f ->
         let exe = f.app |> Option.map (fun a -> a.exe) |> Option.defaultValue "?"
         let title = f.subject.name |> Option.orElse (f.app |> Option.bind (fun a -> a.title))
@@ -633,7 +656,7 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
 
 /// Foreground seconds per exe within [start, end].
 let private foregroundTime (c: Ctx) =
-    let fgs = c.all |> List.filter (fun e -> e.verb = "foreground" && e.app.IsSome)
+    let fgs = c.all |> List.filter (fun e -> (e.verb = "foreground" || e.verb = "tab_activate" || e.verb = "navigate") && e.app.IsSome)
     let stops =
         c.all
         |> List.filter (fun e ->
@@ -667,7 +690,7 @@ let private appsSection (c: Ctx) =
     |> List.iteri (fun i (exe, es, d) ->
         let inputs = es |> List.filter (fun e -> Verbs.isInput e.verb) |> List.length
         let titles =
-            es |> List.filter (fun e -> e.verb = "foreground" || e.verb = "title_change")
+            es |> List.filter (fun e -> e.verb = "foreground" || e.verb = "title_change" || e.verb = "tab_activate" || e.verb = "navigate")
             |> List.choose (fun e -> e.subject.name |> Option.orElse (e.app |> Option.bind (fun a -> a.title)))
             |> List.distinct |> List.truncate 3
         let urls = es |> List.choose (fun e -> e.subject.url) |> List.distinct |> List.truncate 3
@@ -759,7 +782,8 @@ let private groupKey (e: Event) =
     target |> Option.map (fun t -> $"{defaultArg (appOf e) String.Empty}|{e.verb}|{t}")
 
 let private recentSection (c: Ctx) =
-    let shown = c.win |> List.filter shownInRecent
+    // in time order: a values_on carries its window's start, which can be earlier than events written before it
+    let shown = c.win |> List.filter shownInRecent |> List.sortBy (fun e -> e.t, e.seq)
     let groups =
         shown
         |> List.fold
@@ -862,6 +886,15 @@ let private dataSection (c: Ctx) =
             add $"data.hang.{e.seq}" Basis.Observed (tr c.lang $"{hms e.t} {defaultArg (appOf e) String.Empty} が{describe c.lang c.els c.windows e}" $"{hms e.t} {defaultArg (appOf e) String.Empty} {describe c.lang c.els c.windows e}") [ e.seq ] (470 + errorBoost)
         | "process_exit", _ ->
             add $"data.exit.{e.seq}" Basis.Observed $"{hms e.t} {defaultArg (appOf e) String.Empty} {describe c.lang c.els c.windows e}" [ e.seq ] (460 + errorBoost)
+        | "alert_show", _ ->
+            let app = appOf e |> Option.map (fun x -> $" ({x})") |> Option.defaultValue ""
+            let sub =
+                match e.causedBy |> Option.bind c.bySeq.TryFind with
+                | Some cause ->
+                    [ subItem (Basis.Inferred(causeReason c.lang e.causeConfidence))
+                          (tr c.lang $"きっかけ: {describe c.lang c.els c.windows cause}" $"Triggered by: {describe c.lang c.els c.windows cause}") [ cause.seq ] ]
+                | None -> []
+            items.Add({ item $"data.alert.{e.seq}" Basis.Observed $"{hms e.t} {describe c.lang c.els c.windows e}{app}" [ e.seq ] (prio c "data" (485 + errorBoost)) with sub = sub })
         | _ -> ()
     // files
     let files = c.win |> List.filter (fun e -> e.subject.kind = SubjectKind.File)
@@ -1106,7 +1139,7 @@ let build (input: Input) : Pack =
     let events = input.events |> List.sortBy (fun e -> e.seq)
     let lang = input.lang
     let tpl = input.template
-    let endT = match events with [] -> defaultArg input.now DateTimeOffset.MinValue | _ -> (List.last events).t
+    let endT = match events with [] -> defaultArg input.now DateTimeOffset.MinValue | _ -> events |> List.map (fun e -> e.t) |> List.max
     let start = endT - TimeSpan.FromMinutes(float (max 1 input.minutes))
     let win = events |> List.filter (fun e -> e.t >= start)
     let c =
