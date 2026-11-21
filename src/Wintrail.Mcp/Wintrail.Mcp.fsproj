@@ -3,7 +3,7 @@
   <!--
     wintrail-mcp: stdio MCP server that lets Claude read the local recording (pull) and, optionally, receive
     selected events as Claude Code channel notifications (push). Read-only: it never controls applications.
-    Cross-platform (net10.0): it only reads events.jsonl.
+    Cross-platform (net10.0): it only reads the store (Wintrail.Store) and legacy events.jsonl.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -28,6 +28,7 @@
   <ItemGroup>
     <ProjectReference Include="../Wintrail.Schema/Wintrail.Schema.fsproj" />
     <ProjectReference Include="../Wintrail.Render/Wintrail.Render.fsproj" />
+    <ProjectReference Include="../Wintrail.Store/Wintrail.Store.csproj" />
   </ItemGroup>
 
 </Project>

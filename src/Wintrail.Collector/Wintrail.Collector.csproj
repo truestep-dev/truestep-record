@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="../Wintrail.Com/Wintrail.Com.csproj" />
     <ProjectReference Include="../Wintrail.Schema/Wintrail.Schema.fsproj" />
+    <ProjectReference Include="../Wintrail.Store/Wintrail.Store.csproj" />
   </ItemGroup>
 
   <ItemGroup>

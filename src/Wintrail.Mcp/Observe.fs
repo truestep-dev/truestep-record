@@ -9,7 +9,7 @@ open Wintrail.Render
 open Wintrail.Mcp.Store
 
 let private noRecording (store: Store) =
-    $"NO RECORDING found under {store.RecordingsDir}. Start one with `wintrail record`."
+    $"NO RECORDING found under {store.Root}. Start one with `wintrail record`."
 
 let private withRecording (store: Store) (recording: string) (f: string -> Event list -> int -> string) =
     match store.Resolve recording with
@@ -51,35 +51,30 @@ let digest (store: Store) (recording: string) (since: int64) =
         $"recording {id}\n" + Digest.render (evs |> List.filter (fun e -> e.seq > since)))
 
 let recordings (store: Store) =
-    match store.List() with
+    match store.Recordings() with
     | [] -> noRecording store
-    | ids ->
+    | infos ->
         let lines =
-            ids
-            |> List.map (fun id ->
-                let evs, _ = store.ReadEvents id
-                match evs with
-                | [] -> $"{id}  (empty)"
-                | first :: _ ->
-                    let last = List.last evs
-                    $"{id}  {first.t:``yyyy-MM-dd HH:mm``} .. {last.t:``HH:mm``}  {evs.Length} events")
+            infos
+            |> List.map (fun r ->
+                if r.Events = 0L || not r.First.HasValue || not r.Last.HasValue then
+                    $"{r.Id}  (empty)"
+                else
+                    $"{r.Id}  {r.First.Value:``yyyy-MM-dd HH:mm``} .. {r.Last.Value:``HH:mm``}  {r.Events} events")
         String.Join("\n", lines)
 
-/// Waits until an event matching `kinds` appears after `since` (default: the current end), polling the file.
+/// Waits until an event matching `kinds` appears after `since` (default: the current end), polling the store.
 let waitFor (store: Store) (recording: string) (kinds: string) (since: int64) (timeoutSec: int) (ct: CancellationToken) =
     task {
         match store.Resolve recording with
         | None -> return noRecording store
         | Some id ->
-            let current () = fst (store.ReadEvents id)
-            let start =
-                if since >= 0L then since
-                else current () |> List.tryLast |> Option.map (fun e -> e.seq) |> Option.defaultValue 0L
+            let start = if since >= 0L then since else store.LastSeq id
             let deadline = DateTime.UtcNow.AddSeconds(float (max 1 (min timeoutSec 600)))
             let matches = matchesKinds kinds
             let mutable result = None
             while result.IsNone && DateTime.UtcNow < deadline && not ct.IsCancellationRequested do
-                let hits = current () |> List.filter (fun e -> e.seq > start && matches e)
+                let hits = fst (store.ReadEventsAfter(id, start)) |> List.filter matches
                 if hits.IsEmpty then
                     do! Task.Delay(250, ct)
                 else

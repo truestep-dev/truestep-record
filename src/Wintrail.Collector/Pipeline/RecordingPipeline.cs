@@ -11,10 +11,10 @@ public sealed class PipelineOptions
     /// <summary>How long fused events are held before they are written, so late reports (a click whose element UI
     /// Automation took a moment to identify, a coalesced burst of typing) are still written before their effects.</summary>
     public TimeSpan ReorderHold { get; init; } = TimeSpan.FromMilliseconds(1500);
-    /// <summary>Element descriptors for elements.json (null = no element table).</summary>
+    /// <summary>Element descriptors for the element table (null = no element table).</summary>
     public IElementCatalog? Elements { get; init; }
-    /// <summary>Where to write elements.json (every health interval and at stop).</summary>
-    public string? ElementsFile { get; init; }
+    /// <summary>Saves the element table (every health interval and at stop); null = not saved.</summary>
+    public Action<Wintrail.Schema.ElementTable>? SaveElements { get; init; }
     /// <summary>Raw events buffered between the sources and the fusion stage; beyond this, events are dropped and counted.</summary>
     public int ChannelCapacity { get; init; } = 10_000;
     public TimeSpan HealthInterval { get; init; } = TimeSpan.FromMinutes(1);
@@ -25,10 +25,11 @@ public sealed class PipelineOptions
 }
 
 /// <summary>
-/// sources --(Channel&lt;RawEvent&gt;)--> fusion --> privacy filter --> encoder (seq, causedBy) --> JSONL.
-/// Sources run concurrently and only enqueue; everything after the channel runs on one consumer task.
+/// sources --(Channel&lt;RawEvent&gt;)--> fusion --> privacy filter --> encoder (seq, causedBy) --> sink (store or JSONL).
+/// Sources run concurrently and only enqueue; everything after the channel — including every write to the sink — runs
+/// on one consumer task.
 /// </summary>
-public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOptions options, JsonlWriter writer)
+public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOptions options, IEventSink writer)
 {
     private long _channelDropped;
     public long ChannelDropped => Interlocked.Read(ref _channelDropped);
@@ -41,7 +42,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         var fusion = new FusionStage(options.FusionWindow, options.ReorderHold);
         var privacy = new PrivacyFilter(options.Privacy);
         var encoder = new EventEncoder(options.RecordingId);
-        var elements = options.Elements is { } catalog && options.ElementsFile != null
+        var elements = options.Elements is { } catalog && options.SaveElements != null
             ? new ElementTableWriter(options.RecordingId, catalog, privacy) : null;
 
         void Emit(FusedEvent f)
@@ -55,8 +56,8 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         void WriteElements()
         {
             if (elements == null || elements.Count == 0) return;
-            try { elements.WriteTo(options.ElementsFile!); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { options.Log($"elements.json: {ex.Message}"); }
+            try { options.SaveElements!(elements.ToTable()); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { options.Log($"element table: {ex.Message}"); }
         }
         void EmitAll(IEnumerable<FusedEvent> fs) { foreach (var f in fs) Emit(f); }
         void Recorder(string verb, JsonObject payload, string kind = "Recording", string? name = null) =>
@@ -114,6 +115,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                 }
                 EmitAll(fusion.FlushExpired(now));
                 if (now - lastHealth >= options.HealthInterval) { lastHealth = now; Health(); WriteElements(); }
+                writer.Commit();
             }
         }
         finally
@@ -124,6 +126,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             EmitAll(fusion.FlushAll());
             Health();
             Recorder("recording_state", new JsonObject { ["kind"] = "Recording", ["state"] = "Stopped" });
+            writer.Commit();
             WriteElements();
             options.Log($"recording {options.RecordingId}: {writer.Written} events written, {privacy.Dropped} filtered by privacy rules, {ChannelDropped} dropped (channel full)");
         }

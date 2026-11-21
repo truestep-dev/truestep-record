@@ -40,7 +40,7 @@ let run (server: McpServer) (store: Store.Store) (maxPerMinute: int) (log: strin
         let mutable recording = store.Resolve null
         let mutable lastSeq =
             match recording with
-            | Some id -> store.ReadEvents id |> fst |> List.tryLast |> Option.map (fun e -> e.seq) |> Option.defaultValue 0L
+            | Some id -> store.LastSeq id
             | None -> 0L
         let sent = Collections.Generic.Queue<DateTime>()
         try
@@ -53,7 +53,7 @@ let run (server: McpServer) (store: Store.Store) (maxPerMinute: int) (log: strin
                 match recording with
                 | None -> ()
                 | Some id ->
-                    let evs = store.ReadEvents id |> fst |> List.filter (fun e -> e.seq > lastSeq)
+                    let evs = store.ReadEventsAfter(id, lastSeq) |> fst
                     match evs with
                     | [] -> ()
                     | first :: _ ->

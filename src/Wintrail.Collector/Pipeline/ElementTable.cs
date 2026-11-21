@@ -29,7 +29,7 @@ public interface IElementCatalog
 }
 
 /// <summary>
-/// Builds <c>elements.json</c> (schema <c>ElementTable</c>) from the events that were actually written: only refs that
+/// Builds the element table (schema <c>ElementTable</c>; <c>elements.json</c> on export) from the events that were actually written: only refs that
 /// survived the privacy filter appear, with their first and last <c>seq</c>. Names and titles go through the same
 /// redaction and length cap as event labels; executables are reduced to file names. Single-threaded (pipeline consumer).
 /// </summary>
@@ -69,15 +69,6 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
     }
 
     public string ToJson() => Json.serializeIndented(ToTable());
-
-    /// <summary>Writes the table atomically (temp file + rename) so a reader never sees half a file.</summary>
-    public void WriteTo(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, ToJson());
-        File.Move(tmp, path, overwrite: true);
-    }
 
     private static FSharpOption<string> Opt(string? s) => string.IsNullOrEmpty(s) ? FSharpOption<string>.None : FSharpOption<string>.Some(s);
 }
