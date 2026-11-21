@@ -139,6 +139,12 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   applications. `wintrail prune` (which does not know the `--allow-values` list) leaves them to the recorder.
 * **The value deny list applies to browsers too.** A browser on it (`--value-deny msedge.exe`) gets no page text and no
   content names, even in the window.
+* **In a web browser, values come from the browser extension only.** The desktop sources (UI Automation, MSAA) never
+  read a value in a browser's window (Chrome, Edge, Firefox, Brave, Opera, Vivaldi, Chromium, Internet Explorer, Arc)
+  — not the address bar, which holds full URLs with query strings, and not web content seen through UI Automation,
+  where a card number, CVV or one-time code is just an edit box — not even in the value window. The extension knows
+  password, card and one-time-code fields and reduces URLs; outside allowed web sites nothing of a page is kept. A
+  capture of a browser's window shows its structure only.
 
 ## Context packs
 

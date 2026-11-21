@@ -13,11 +13,24 @@ public sealed class ValuePolicy(bool readValues, IEnumerable<string>? denyApps =
     public bool ReadsValues => ReadValues || (temporary?.Invoke() ?? false);
     public HashSet<string> DenyApps { get; } = new(denyApps ?? ["OUTLOOK.EXE"], StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Null when the value may be read; otherwise why not: off | password | deny-app | combobox | dropdown-open.</summary>
+    /// <summary>Web browsers. Their windows are web content and the address bar: the desktop sources never read values
+    /// there (the browser probe is the value source for pages: it knows password, card and one-time-code fields; the
+    /// address bar holds full URLs with query strings).</summary>
+    public static IReadOnlySet<string> Browsers { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "chromium.exe", "iexplore.exe", "arc.exe",
+    };
+
+    /// <summary>Whether <paramref name="exe"/> (a file name or path) is a web browser.</summary>
+    public static bool IsBrowser(string? exe) => exe != null && Browsers.Contains(Path.GetFileName(exe.Replace('\\', '/')));
+
+    /// <summary>Null when the value may be read; otherwise why not: off | password | browser | deny-app | combobox |
+    /// dropdown-open.</summary>
     public string? DenyReason(bool isPassword, string? exe, int controlTypeId, int? expandState)
     {
         if (!ReadsValues) return "off";
         if (isPassword) return "password";
+        if (IsBrowser(exe)) return "browser";
         var file = exe == null ? "" : Path.GetFileName(exe.Replace('\\', '/'));
         if (file.Length > 0 && DenyApps.Contains(file)) return "deny-app";
         if (controlTypeId == UiaIds.ComboBoxType) return "combobox";

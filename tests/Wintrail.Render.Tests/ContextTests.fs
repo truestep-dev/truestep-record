@@ -277,6 +277,14 @@ let ``the actions before an error survive a burst of later noise`` () =
     Assert.True(recentSmall.items |> List.exists (fun it -> it.refs |> List.contains 41L))
 
 [<Fact>]
+let ``a capture of a browser says that web page content is not read there`` () =
+    let cap = ForegroundCapture.Create("msedge.exe", "受注 - Microsoft Edge", [ CapturedElement.Create(0, "Window", "受注 - Microsoft Edge", null, null, null) ], false, false)
+    let md = (build { input (upTo 24L) error Lang.En "" 15 with capture = Some cap }).markdown
+    Assert.Contains("Web page content and values are not read here", md)
+    let other = ForegroundCapture.Create("notepad.exe", "a.txt - Notepad", [ CapturedElement.Create(0, "Window", "a.txt - Notepad", null, null, null) ], false, false)
+    Assert.DoesNotContain("Web page content", (build { input (upTo 24L) error Lang.En "" 15 with capture = Some other }).markdown)
+
+[<Fact>]
 let ``browser events are treated like any application`` () =
     let pack = build (input (upTo 24L) howto Lang.En "" 15)
     Assert.Contains("msedge.exe — in front", pack.markdown)

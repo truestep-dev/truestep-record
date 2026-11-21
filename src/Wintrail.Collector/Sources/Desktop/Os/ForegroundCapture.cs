@@ -207,8 +207,9 @@ public static class ForegroundCapture
         if (!Win.Ping((nint)target.Hwnd, 300)) return CaptureResult.Failed("not-responding", target);
         var filter = new PrivacyFilter(o.Privacy);
         var deny = new HashSet<string>(["OUTLOOK.EXE", .. o.ValueDenyApps], StringComparer.OrdinalIgnoreCase);
-        // a value-denied application: structure only, no values and no content names, even in the value window
-        bool values = o.Values && !deny.Contains(target.Exe);
+        // a value-denied application or a web browser: structure only, no values and no content names, even in the
+        // value window (a page's content and values come from the browser probe)
+        bool values = o.Values && !deny.Contains(target.Exe) && !ValuePolicy.IsBrowser(target.Exe);
         var policy = new ValuePolicy(values, deny);
         using var worker = new UiaWorker("capture", o.Timeout);
         if (!worker.TryRun(c => Walk(c, target, o, values, policy, filter), out var result, out var error, o.Timeout))

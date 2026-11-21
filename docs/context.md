@@ -11,6 +11,10 @@ ChatGPT or any other chat, or an MCP client fetches it with the `context` tool.
 | Command line | `wintrail context --goal "このエラーを解決したい" --template error [--minutes 15] [--lang ja] [--copy]` |
 | MCP | `context(goal, template, minutes, exclude, budget, lang)` |
 
+The pack's language follows the Windows display language (Japanese for a Japanese UI, English otherwise), in the tray
+and the CLI alike; `--lang ja|en` chooses it in the CLI (the MCP tool takes `lang`). On an English Windows with a
+Japanese input method, pass `--lang ja`.
+
 The builder is `Wintrail.Render.Context` (F#, platform-independent, fixed by golden tests in
 `tests/Wintrail.Render.Tests/golden/context-*.md`).
 
@@ -128,6 +132,9 @@ UI structure of one window **at that moment**: control types, labels and automat
   `[number]` for 7+ digit runs, 200 characters); values (and content names shown with them) by the value rule, which
   keeps order and invoice numbers and masks only e-mail addresses, card-like (Luhn-valid, 13–19 digits) and My
   Number-like (12 digits, valid check digit) numbers ([privacy.md](privacy.md#value-recording-for-a-limited-time)).
+* **Browsers.** A capture of a browser's window shows its frame only: web page content and values are not read
+  there, and the pack says so. What happened on allowed web pages comes from the browser extension's events (the
+  page in front, submits, validation messages, alerts).
 * **Not stored.** The capture exists only in the pack you produce; nothing of it is written to the store.
 * **MCP can never capture.** The `context` tool builds the pack from the recording only. It has no parameter that
   reads the screen, and it cannot turn value recording on.

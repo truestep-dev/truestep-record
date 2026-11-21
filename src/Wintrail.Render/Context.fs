@@ -283,7 +283,7 @@ let private userText (s: string) =
 
 let private isBrowser (exe: string) =
     match exe.ToLowerInvariant() with
-    | "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" | "opera.exe" | "vivaldi.exe" -> true
+    | "chrome.exe" | "msedge.exe" | "firefox.exe" | "brave.exe" | "opera.exe" | "vivaldi.exe" | "chromium.exe" | "iexplore.exe" | "arc.exe" -> true
     | _ -> false
 
 /// A period of the user's time-boxed value recording: from its `values_on` to its `values_off` (or the end of the
@@ -644,7 +644,11 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
                       | CapturedValue.Withheld r -> tr c.lang $" = （値は読み取らない: {Text.token r}）" $" = (value not read: {Text.token r})"
                   yield subItem Basis.Observed (indent + label + v) []
               if cap.truncated then
-                  yield subItem Basis.Observed (tr c.lang "（要素数・深さ・時間の上限で打ち切り）" "(cut off at the element, depth or time limit)") [] ]
+                  yield subItem Basis.Observed (tr c.lang "（要素数・深さ・時間の上限で打ち切り）" "(cut off at the element, depth or time limit)") []
+              if isBrowser exe then
+                  yield subItem Basis.Observed
+                            (tr c.lang "ウェブページの内容と入力値は読み取らない（ページの事実はブラウザー拡張の記録を参照: 前面のページ、送信、エラー表示）"
+                                 "Web page content and values are not read here (page facts come from the browser extension: the page in front, submits, alerts)") [] ]
         items.Add({ item "now.capture" Basis.Observed head [] (prio c "now" 980) with sub = sub })
     | _ -> ()
     { id = "now"
