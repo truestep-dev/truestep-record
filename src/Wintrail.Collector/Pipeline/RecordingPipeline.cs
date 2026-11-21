@@ -75,7 +75,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             f = WithKnownPath(f, options.Elements);
             if (privacy.Apply(f) is not { } ok) return;
             var o = encoder.Encode(ok);
-            writer.Write(o);
+            writer.Write(o, privacy.LastHadWindowData);
             if (EndsValuePermission(ok.Event.Verb))
             {
                 // always, even when no window is known yet: a window granted before the lock but not yet seen by the
@@ -117,9 +117,12 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             if (values is not { } w) return;
             EmitAll(fusion.FlushAll()); // what was observed inside the window is written before its end
             var end = new[] { at, w.Until, options.Values?.ExpiresAt ?? at }.Min();
-            // the reason carries the window's start, so the window is known even if its values_on is pruned first
-            var why = $"{reason}; from {w.StartedAt.ToString(ValueWindow.StartFormat, System.Globalization.CultureInfo.InvariantCulture)}";
-            Recorder("values_off", new JsonObject { ["kind"] = "Recording", ["state"] = "Stopped", ["reason"] = why }, at: end < w.StartedAt ? w.StartedAt : end, subjectRef: w.Ref);
+            // `since` = the window's start, so the window is known even if its values_on is pruned first
+            Recorder("values_off", new JsonObject
+            {
+                ["kind"] = "Recording", ["state"] = "Stopped", ["reason"] = reason,
+                ["since"] = w.StartedAt.ToString("yyyy-MM-ddTHH:mm:ss.FFFFFFFzzz", System.Globalization.CultureInfo.InvariantCulture),
+            }, at: end < w.StartedAt ? w.StartedAt : end, subjectRef: w.Ref);
             values = null;
         }
         void ValuesOn(ValueWindow w, DateTimeOffset now)

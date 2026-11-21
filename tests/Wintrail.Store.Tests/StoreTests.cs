@@ -200,7 +200,7 @@ public class RetentionTests
     }
 
     /// <summary>Round-2 minor e: when a window's values_on is gone, its values_off still bounds it with the start it
-    /// carries ("…; from …").</summary>
+    /// carries (payload.since).</summary>
     [Fact]
     public void AnOffWhoseOnWasPrunedStillBoundsItsWindow()
     {
@@ -208,9 +208,9 @@ public class RetentionTests
         using var s = root.Open();
         var rows = Rows();
         var start = rows.First(r => r.Seq == 12).T;
-        var reason = "expired; from " + start.ToString("yyyy/MM/dd HH:mm:ss.fff zzz", System.Globalization.CultureInfo.InvariantCulture);
+        var since = start.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
         s.Append("rec-o", rows.Select(r => r.Seq == 21
-            ? r with { Verb = "values_off", SubjectRef = "v-z", Json = "{\"payload\":{\"kind\":\"Recording\",\"state\":\"Stopped\",\"reason\":\"" + reason + "\"}}" }
+            ? r with { Verb = "values_off", SubjectRef = "v-z", Json = "{\"payload\":{\"kind\":\"Recording\",\"state\":\"Stopped\",\"reason\":\"expired\",\"since\":\"" + since + "\"}}" }
             : r).ToList());
         s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
         var left = s.ReadEvents("rec-o").Lines.Select(l => EventRow.TrySeq(l) ?? 21).ToHashSet();
@@ -218,6 +218,45 @@ public class RetentionTests
         Assert.DoesNotContain(20L, left);
         Assert.Contains(5L, left);
         Assert.Contains(38L, left);
+    }
+
+    /// <summary>Round-3 major: everything kept only because of the value window — browser alerts, validation and dialog
+    /// texts, content names, element names — goes after the value retention: value-only verbs are deleted, other events
+    /// and element entries are redacted in place.</summary>
+    [Fact]
+    public void WindowDataIsRedactedOrDeletedAfterTheValueRetention()
+    {
+        using var root = new TempRoot();
+        using var s = root.Open();
+        string Ev(long seq, string verb, string rest) =>
+            "{\"schemaVersion\":\"0.2\",\"seq\":" + seq + ",\"t\":\"2026-12-01T09:00:0" + seq + "+09:00\",\"session\":\"rec-w\",\"source\":[\"Browser\"],"
+            + "\"app\":{\"pid\":1,\"exe\":\"msedge.exe\"}," + rest + ",\"verb\":\"" + verb + "\"}";
+        var rows = new[]
+        {
+            EventRow.Parse(Ev(1, "value_change", "\"subject\":{\"kind\":\"Element\",\"ref\":\"e1\",\"name\":\"金額\"},\"after\":{\"kind\":\"Text\",\"text\":\"128000\"}")) with { HasValues = true },
+            EventRow.Parse(Ev(2, "alert_show", "\"subject\":{\"kind\":\"Element\",\"ref\":\"e2\"},\"after\":{\"kind\":\"Text\",\"text\":\"上限を超えています\"}")) with { HasValues = true },
+            EventRow.Parse(Ev(3, "click", "\"subject\":{\"kind\":\"Element\",\"ref\":\"e3\",\"name\":\"山田様の注文\",\"path\":\"/Group/Hyperlink[@Name='山田様の注文']\"}")) with { HasValues = true },
+            EventRow.Parse(Ev(4, "dialog_open", "\"subject\":{\"kind\":\"Dialog\",\"ref\":\"d1\",\"name\":\"confirm\"},\"payload\":{\"kind\":\"Dialog\",\"title\":\"confirm\",\"buttons\":[\"OK\"],\"text\":[\"注文 42 を削除しますか\"]}")) with { HasValues = true },
+            EventRow.Parse(Ev(5, "click", "\"subject\":{\"kind\":\"Element\",\"ref\":\"e4\",\"name\":\"保存\"}")),
+        };
+        s.Append("rec-w", rows);
+        s.SaveElements("rec-w", [new ElementRow("e3", 3, 3, "{\"ref\":\"e3\",\"descriptor\":{\"name\":\"山田様の注文\",\"path\":[{\"controlType\":\"Hyperlink\",\"name\":\"山田様の注文\"}],\"topLevel\":{\"exe\":\"msedge.exe\"}}}") { HasValues = true },
+                                new ElementRow("e4", 5, 5, "{\"ref\":\"e4\",\"descriptor\":{\"name\":\"保存\",\"topLevel\":{\"exe\":\"msedge.exe\"}}}")], Sample);
+        Assert.Equal(0, s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(6)).EventsDeleted);
+        var r = s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
+        Assert.Equal(1, r.EventsDeleted);                               // the value change
+        var text = string.Join("\n", s.ReadEvents("rec-w").Lines);
+        foreach (var gone in new[] { "128000", "上限を超えています", "山田様の注文", "注文 42" }) Assert.DoesNotContain(gone, text);
+        Assert.Contains("\"alert_show\"", text);                        // the facts stay
+        Assert.Contains("保存", text);                                   // unflagged rows are untouched
+        var names = s.ReadElements("rec-w").Lines.Select(l => System.Text.Json.Nodes.JsonNode.Parse(l)!)
+            .ToDictionary(n => (string)n["ref"]!, n => (string?)n["descriptor"]!["name"]);
+        Assert.Null(names["e3"]);
+        Assert.Equal("保存", names["e4"]);
+        using var raw = root.Raw();
+        using var cmd = raw.CreateCommand();
+        cmd.CommandText = "SELECT count(*) FROM events WHERE has_values = 1";
+        Assert.Equal(0L, (long)cmd.ExecuteScalar()!);
     }
 
     [Fact]

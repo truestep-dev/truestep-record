@@ -150,11 +150,11 @@ public sealed class ValuePermissionTests : IDisposable
     }
 
     [Fact]
-    public void AnEndAfterAGrantWins()
+    public async Task AnEndAfterAGrantWins()
     {
         var p = new ValuePermission(_root);
         var grant = Task.Run(() => { for (int i = 0; i < 50; i++) p.Start(5, DateTimeOffset.Now); });
-        grant.Wait();
+        await grant;
         p.End(DateTimeOffset.Now);
         Assert.False(p.IsActive(DateTimeOffset.Now.AddSeconds(1)));
         Assert.True(p.ReadState()!.Ended);
@@ -223,6 +223,40 @@ public sealed class ValuePermissionTests : IDisposable
         var valueApp = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["*"], StringComparer.OrdinalIgnoreCase), ValueApps = new(["app.exe"], StringComparer.OrdinalIgnoreCase) });
         Assert.Equal(new RawValue.Plain("[number]"), valueApp.Apply(Ev(T0, "1234567890"))!.Event.After); // --allow-values: as before
         Assert.Equal(new string('x', 200) + "…", ((RawValue.Plain)f.Apply(Ev(T0.AddMinutes(1), new string('x', 300)))!.Event.After!).Text);
+    }
+
+    /// <summary>Round-3: window-only data is flagged for the store; a browser on the value deny list gets no page text
+    /// and no content names even in the window.</summary>
+    [Fact]
+    public void WindowDataIsFlaggedAndValueDeniedBrowsersGetNoPageText()
+    {
+        var w = new ValuePermission();
+        w.Grant(TimeSpan.FromMinutes(5), T0);
+        PrivacyFilter Filter(params string[] deny) => new(new PrivacyOptions
+        {
+            AllowedApps = new(["*"], StringComparer.OrdinalIgnoreCase),
+            AllowedDomains = new Wintrail.Browser.DomainList(["orders.example.com"]),
+            ValuePermission = w,
+            ValueDenyApps = new(["OUTLOOK.EXE", .. deny], StringComparer.OrdinalIgnoreCase),
+        });
+        FusedEvent Page(string exe) => new(
+            new RawEvent(SourceNames.Browser, T0.AddMinutes(1), "alert_show", new RawSubject("Element") { Ref = "e9", Url = "https://orders.example.com/orders" })
+            { App = new RawApp(1, exe), After = new RawValue.Plain("上限を超えています") }, [SourceNames.Browser], 1);
+        var f = Filter();
+        Assert.Equal(new RawValue.Plain("上限を超えています"), f.Apply(Page("msedge.exe"))!.Event.After);
+        Assert.True(f.LastHadWindowData);
+        var denied = Filter("msedge.exe");
+        Assert.Equal(RawValue.NotReadValue, denied.Apply(Page("msedge.exe"))!.Event.After);
+        Assert.False(denied.LastHadWindowData);
+        Assert.Equal(new RawValue.Plain("上限を超えています"), denied.Apply(Page("chrome.exe"))!.Event.After); // only the denied browser
+
+        // desktop: a typed value in the window is flagged; a label is not
+        FusedEvent Typed(RawValue v) => new(new RawEvent(SourceNames.Uia, T0.AddMinutes(1), "value_change", new RawSubject("Element") { Ref = "e1" }) { App = App, After = v }, [SourceNames.Uia], 1);
+        f.Apply(Typed(new RawValue.Plain("1200")));
+        Assert.True(f.LastHadWindowData);
+        f.Apply(Typed(new RawValue.Label("on")));
+        Assert.False(f.LastHadWindowData);
+        Assert.IsType<RawValue.Masked>(Filter("app.exe").Apply(Typed(new RawValue.Plain("1200")))!.Event.After); // value-denied app
     }
 
     [Fact]
@@ -298,8 +332,8 @@ public sealed class ValuePermissionTests : IDisposable
         var typed = events.Where(e => (string)e["verb"]! == "value_change").ToList();
         Assert.Equal([null, "inside", null], typed.Select(AfterText));
         Assert.Equal("Masked", (string)typed[2]["after"]!["kind"]!);
-        Assert.StartsWith("session; from ", (string)events[off]["payload"]!["reason"]!);
-        Assert.Equal(T0.AddSeconds(0.5), ValueWindow.StartFromReason((string?)events[off]["payload"]!["reason"]));
+        Assert.Equal("session", (string)events[off]["payload"]!["reason"]!);
+        Assert.Equal(T0.AddSeconds(0.5), DateTimeOffset.Parse((string)events[off]["payload"]!["since"]!, System.Globalization.CultureInfo.InvariantCulture));
         Assert.Null(permission.Read(T0.AddSeconds(3)));               // the lock deleted the file
         Assert.False(permission.IsActive(T0.AddSeconds(1.6)));        // ended at the lock
         Assert.True(permission.IsActive(T0.AddSeconds(1.4)));
@@ -329,7 +363,7 @@ public sealed class ValuePermissionTests : IDisposable
         Assert.Equal("v-" + first.Id, (string)markers[0]["subject"]!["ref"]!);
         Assert.Equal((string)markers[0]["subject"]!["ref"]!, (string)markers[1]["subject"]!["ref"]!);
         Assert.NotEqual((string)markers[0]["subject"]!["ref"]!, (string)markers[2]["subject"]!["ref"]!);
-        Assert.StartsWith("restarted; from ", (string)markers[1]["payload"]!["reason"]!);
+        Assert.Equal("restarted", (string)markers[1]["payload"]!["reason"]!);
         var t = (JsonNode e) => DateTimeOffset.Parse((string)e["t"]!, System.Globalization.CultureInfo.InvariantCulture);
         Assert.True(t(markers[1]) <= t(markers[2]));                    // the old window ends where the new one starts
     }
@@ -342,7 +376,7 @@ public sealed class ValuePermissionTests : IDisposable
         int changes = 0;
         permission.Changed += (_, _) => changes++;
         var events = await Run(permission, Typed(0.2, "x"));
-        Assert.Contains(events, e => (string)e["verb"]! == "values_off" && ((string)e["payload"]!["reason"]!).StartsWith("recording stopped; from ", StringComparison.Ordinal));
+        Assert.Contains(events, e => (string)e["verb"]! == "values_off" && (string)e["payload"]!["reason"]! == "recording stopped");
         Assert.True(permission.ReadState()!.Ended);                     // a tombstone, never a deleted file
         Assert.True(changes >= 1);
         Assert.Null(permission.Current(T0.AddMinutes(1)));

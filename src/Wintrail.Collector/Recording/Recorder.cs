@@ -77,8 +77,10 @@ public sealed class Recorder : IDisposable
         try
         {
             IValuePermission permission = config.ValuePermission ?? store.Values;
+            var denyValues = new HashSet<string>(["OUTLOOK.EXE", .. config.ValueDenyApps], StringComparer.OrdinalIgnoreCase);
             var privacy = new PrivacyOptions
             {
+                ValueDenyApps = denyValues,
                 AllowedApps = new(config.AllowedApps, StringComparer.OrdinalIgnoreCase),
                 ValueApps = new(config.ValueApps, StringComparer.OrdinalIgnoreCase),
                 AllowedFolders = config.Folders.Select(Path.GetFullPath).ToList(),
@@ -88,7 +90,6 @@ public sealed class Recorder : IDisposable
             };
             var id = RecordingStore.NewRecordingId(DateTimeOffset.Now);
             var privacyFilter = new PrivacyFilter(privacy); // the keyed HMAC for clipboard text
-            var denyValues = new HashSet<string>(["OUTLOOK.EXE", .. config.ValueDenyApps], StringComparer.OrdinalIgnoreCase);
             var desktop = new DesktopContext(new DesktopOptions
             {
                 ReadValues = config.ReadValues,
@@ -116,6 +117,7 @@ public sealed class Recorder : IDisposable
             {
                 Domains = privacy.AllowedDomains,
                 Values = permission,
+                ValueDenyApps = denyValues,
                 Dialogs = config.BrowserDialogs,
                 IsPaused = store.IsPaused,
                 Refs = desktop.Refs,

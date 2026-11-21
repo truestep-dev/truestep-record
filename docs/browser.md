@@ -94,7 +94,9 @@ The digest adds the pages visited and the page alerts / validation errors
   Text kept inside the window goes through the **value rule** (`PrivacyFilter.RedactValue`, then 200 characters):
   order, invoice and phone numbers stay; e-mail addresses, payment-card-like numbers (Luhn-valid whole digit groups)
   and My Number-like numbers are masked ([privacy.md](privacy.md#value-recording-for-a-limited-time)). Outside it
-  nothing of the page's text is kept. A context pack ([context.md](context.md)) shows the page in front (title and
+  nothing of the page's text is kept. A browser on the value deny list (`--value-deny msedge.exe`) gets no page text
+  and no content names even in the window (the extension may still send them; the recorder drops them). Window-only
+  data is flagged in the store and redacted after the value retention (7 days). A context pack ([context.md](context.md)) shows the page in front (title and
   reduced URL), submits, validation messages and alerts — with their text only when it was recorded in a window.
 
   In code the window is `IValuePermission` (`Wintrail.Collector.Pipeline`: `IsActive(at)`, `ExpiresAt`, `Changed`),

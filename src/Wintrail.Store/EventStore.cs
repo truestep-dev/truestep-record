@@ -93,6 +93,7 @@ public sealed class EventStore : IDisposable
                 if (!create) return null; // being created by another process right now: nothing to read yet
                 CreateSchema(conn);
             }
+            if (create) EnsureValueColumns(conn);
             var store = new EventStore(root, conn, keys);
             conn = null;
             return store;
@@ -144,6 +145,18 @@ public sealed class EventStore : IDisposable
         tx.Commit();
     }
 
+    /// <summary>The <c>has_values</c> flag columns (added in place to stores of older versions; readers ignore them).</summary>
+    private static void EnsureValueColumns(SqliteConnection conn)
+    {
+        foreach (var table in new[] { "events", "elements" })
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"SELECT count(*) FROM pragma_table_info('{table}') WHERE name = 'has_values'";
+            if (Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+                Exec(conn, $"ALTER TABLE {table} ADD COLUMN has_values INTEGER NOT NULL DEFAULT 0");
+        }
+    }
+
     // ---- writing -------------------------------------------------------------------------------------------------
 
     /// <summary>Registers a recording (no-op if it exists).</summary>
@@ -168,12 +181,12 @@ public sealed class EventStore : IDisposable
         using var cmd = _db.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = """
-            INSERT INTO events (recording_id, seq, t, t_offset, verb, actor, app_exe, subject_ref, caused_by, body)
-            VALUES ($r, $seq, $t, $off, $verb, $actor, $exe, $ref, $cause, $body)
+            INSERT INTO events (recording_id, seq, t, t_offset, verb, actor, app_exe, subject_ref, caused_by, body, has_values)
+            VALUES ($r, $seq, $t, $off, $verb, $actor, $exe, $ref, $cause, $body, $hv)
             ON CONFLICT DO NOTHING
             """;
         var p = new Dictionary<string, SqliteParameter>();
-        foreach (var name in new[] { "$r", "$seq", "$t", "$off", "$verb", "$actor", "$exe", "$ref", "$cause", "$body" })
+        foreach (var name in new[] { "$r", "$seq", "$t", "$off", "$verb", "$actor", "$exe", "$ref", "$cause", "$body", "$hv" })
             p[name] = cmd.Parameters.Add(new SqliteParameter { ParameterName = name });
         p["$r"].Value = recordingId;
         int inserted = 0;
@@ -188,6 +201,7 @@ public sealed class EventStore : IDisposable
             p["$ref"].Value = (object?)row.SubjectRef ?? DBNull.Value;
             p["$cause"].Value = (object?)row.CausedBy ?? DBNull.Value;
             p["$body"].Value = cipher.Encrypt(row.Json, RowCipher.EventContext(recordingId, row.Seq));
+            p["$hv"].Value = row.HasValues ? 1 : 0;
             inserted += cmd.ExecuteNonQuery();
         }
         tx.Commit();
@@ -206,20 +220,23 @@ public sealed class EventStore : IDisposable
         using var cmd = _db.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = """
-            INSERT INTO elements (recording_id, ref, first_seq, last_seq, body) VALUES ($r, $ref, $first, $last, $body)
-            ON CONFLICT (recording_id, ref) DO UPDATE SET first_seq = min(first_seq, excluded.first_seq), last_seq = max(last_seq, excluded.last_seq), body = excluded.body
+            INSERT INTO elements (recording_id, ref, first_seq, last_seq, body, has_values) VALUES ($r, $ref, $first, $last, $body, $hv)
+            ON CONFLICT (recording_id, ref) DO UPDATE SET first_seq = min(first_seq, excluded.first_seq), last_seq = max(last_seq, excluded.last_seq), body = excluded.body,
+              has_values = max(has_values, excluded.has_values)
             """;
         cmd.Parameters.AddWithValue("$r", recordingId);
         var pRef = cmd.Parameters.Add(new SqliteParameter { ParameterName = "$ref" });
         var pFirst = cmd.Parameters.Add(new SqliteParameter { ParameterName = "$first" });
         var pLast = cmd.Parameters.Add(new SqliteParameter { ParameterName = "$last" });
         var pBody = cmd.Parameters.Add(new SqliteParameter { ParameterName = "$body" });
+        var pHv = cmd.Parameters.Add(new SqliteParameter { ParameterName = "$hv" });
         foreach (var row in rows)
         {
             pRef.Value = row.Ref;
             pFirst.Value = row.FirstSeq;
             pLast.Value = row.LastSeq;
             pBody.Value = cipher.Encrypt(row.Json, RowCipher.ElementContext(recordingId, row.Ref));
+            pHv.Value = row.HasValues ? 1 : 0;
             cmd.ExecuteNonQuery();
         }
         tx.Commit();
@@ -244,7 +261,12 @@ public sealed class EventStore : IDisposable
         long before = UsedBytes();
         long cutoff = policy.RetainDays > 0 ? now.AddDays(-policy.RetainDays).ToUnixTimeMilliseconds() : long.MinValue;
         long deleted = policy.RetainDays > 0 ? Exec(_db, "DELETE FROM events WHERE t < $c", null, ("$c", cutoff)) : 0;
-        if (policy.ValueRetainDays > 0) deleted += PruneValueWindows(now.AddDays(-policy.ValueRetainDays).ToUnixTimeMilliseconds());
+        if (policy.ValueRetainDays > 0)
+        {
+            long valueCutoff = now.AddDays(-policy.ValueRetainDays).ToUnixTimeMilliseconds();
+            deleted += PruneValueWindows(valueCutoff);  // value-only verbs inside windows (also rows written before the flag)
+            deleted += PruneFlagged(valueCutoff);       // everything else flagged has_values: redacted in place
+        }
         for (int i = 0; policy.MaxBytes > 0 && i < 64; i++)
         {
             long used = UsedBytes();
@@ -319,8 +341,91 @@ public sealed class EventStore : IDisposable
         return deleted;
     }
 
-    /// <summary>The window start a <c>values_off</c> marker carries in its (encrypted) reason, "…; from
-    /// yyyy/MM/dd HH:mm:ss.fff zzz" (<c>ValueWindow.StartFormat</c>), in Unix ms; null when unreadable.</summary>
+    /// <summary>
+    /// Rows flagged <c>has_values</c> older than <paramref name="cutoff"/>: value-only verbs are deleted; any other event
+    /// is re-encrypted without its window-only data (<see cref="RedactWindowData"/>) and unflagged. Then element entries
+    /// flagged because they were seen in such events, none of which is left flagged, lose their names the same way.
+    /// Returns the number of events deleted.
+    /// </summary>
+    private int PruneFlagged(long cutoff)
+    {
+        EnsureValueColumns(_db);
+        var verbs = string.Join(", ", RetentionPolicy.ValueVerbs.Select(v => $"'{v}'"));
+        int deleted = Exec(_db, $"DELETE FROM events WHERE has_values = 1 AND t < $c AND verb IN ({verbs})", null, ("$c", cutoff));
+        var rows = new List<(string rec, long seq, byte[] body)>();
+        using (var cmd = _db.CreateCommand())
+        {
+            cmd.CommandText = "SELECT recording_id, seq, body FROM events WHERE has_values = 1 AND t < $c";
+            cmd.Parameters.AddWithValue("$c", cutoff);
+            using var rd = cmd.ExecuteReader();
+            while (rd.Read()) rows.Add((rd.GetString(0), rd.GetInt64(1), (byte[])rd.GetValue(2)));
+        }
+        var cipher = rows.Count > 0 ? Cipher(create: false) : null;
+        foreach (var (rec, seq, body) in rows)
+        {
+            var ctx = RowCipher.EventContext(rec, seq);
+            string json;
+            try { json = cipher!.Decrypt(body, ctx); }
+            catch (CryptographicException) { deleted += Exec(_db, "DELETE FROM events WHERE recording_id = $r AND seq = $s", null, ("$r", rec), ("$s", seq)); continue; }
+            Exec(_db, "UPDATE events SET body = $b, has_values = 0 WHERE recording_id = $r AND seq = $s", null,
+                ("$b", cipher!.Encrypt(RedactWindowData(json), ctx)), ("$r", rec), ("$s", seq));
+        }
+        var elements = new List<(string rec, string id, byte[] body)>();
+        using (var cmd = _db.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT recording_id, ref, body FROM elements el WHERE has_values = 1 AND NOT EXISTS
+                  (SELECT 1 FROM events e WHERE e.recording_id = el.recording_id AND e.subject_ref = el.ref AND e.has_values = 1)
+                """;
+            using var rd = cmd.ExecuteReader();
+            while (rd.Read()) elements.Add((rd.GetString(0), rd.GetString(1), (byte[])rd.GetValue(2)));
+        }
+        foreach (var (rec, id, body) in elements)
+        {
+            var c = Cipher(create: false);
+            var ctx = RowCipher.ElementContext(rec, id);
+            string json;
+            try { json = c.Decrypt(body, ctx); }
+            catch (CryptographicException) { continue; }
+            Exec(_db, "UPDATE elements SET body = $b, has_values = 0 WHERE recording_id = $r AND ref = $i", null,
+                ("$b", c.Encrypt(RedactElementNames(json), ctx)), ("$r", rec), ("$i", id));
+        }
+        return deleted;
+    }
+
+    /// <summary>An event without what only the value window allowed: values as text become <c>NotRead</c>, dialog
+    /// texts are dropped, and for the browser probe the subject's name and path (which may come from page content).</summary>
+    internal static string RedactWindowData(string json)
+    {
+        if (JsonNode.Parse(json) is not JsonObject o) return json;
+        foreach (var key in new[] { "before", "after" })
+            if (o[key] is JsonObject v && (string?)v["kind"] == "Text") o[key] = "NotRead";
+        if (o["payload"] is JsonObject p)
+        {
+            if (p["text"] is JsonArray) p["text"] = new JsonArray();
+            if (p["values"] is JsonArray vals)
+                for (int i = 0; i < vals.Count; i++)
+                    if (vals[i] is JsonObject x && (string?)x["kind"] == "Text") vals[i] = "NotRead";
+        }
+        bool browser = o["source"] is JsonArray src && src.Any(s => (string?)s == "Browser");
+        if (browser && o["subject"] is JsonObject subj) { subj.Remove("name"); subj.Remove("path"); }
+        return o.ToJsonString(JsonOptions);
+    }
+
+    /// <summary>An element entry without names: the descriptor's name and the names in its path.</summary>
+    internal static string RedactElementNames(string json)
+    {
+        if (JsonNode.Parse(json) is not JsonObject o || o["descriptor"] is not JsonObject d) return json;
+        d.Remove("name");
+        if (d["path"] is JsonArray steps)
+            foreach (var s in steps.OfType<JsonObject>()) s.Remove("name");
+        return o.ToJsonString(JsonOptions);
+    }
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>The window start a <c>values_off</c> marker carries in its (encrypted) payload (<c>since</c>), in Unix
+    /// ms; null when unreadable.</summary>
     private long? OffStart(string recordingId, long seq)
     {
         using var cmd = _db.CreateCommand();
@@ -331,10 +436,8 @@ public sealed class EventStore : IDisposable
         try
         {
             var json = Cipher(create: false).Decrypt(body, RowCipher.EventContext(recordingId, seq));
-            var reason = (string?)JsonNode.Parse(json)?["payload"]?["reason"];
-            int i = reason?.IndexOf("from ", StringComparison.Ordinal) ?? -1;
-            return i >= 0 && DateTimeOffset.TryParseExact(reason![(i + 5)..].Trim(), "yyyy/MM/dd HH:mm:ss.fff zzz",
-                CultureInfo.InvariantCulture, DateTimeStyles.None, out var start) ? start.ToUnixTimeMilliseconds() : null;
+            var since = (string?)JsonNode.Parse(json)?["payload"]?["since"];
+            return DateTimeOffset.TryParse(since, CultureInfo.InvariantCulture, DateTimeStyles.None, out var start) ? start.ToUnixTimeMilliseconds() : null;
         }
         catch (Exception ex) when (ex is CryptographicException or JsonException or InvalidOperationException) { return null; }
     }

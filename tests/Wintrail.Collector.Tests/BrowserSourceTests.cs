@@ -84,6 +84,11 @@ public class BrowserEventMapTests
         window.Grant(TimeSpan.FromMinutes(5), Now.AddMinutes(-1));
         var inside = new BrowserEventMap(new RefRegistry(), Domains, () => Now, window).Map(LinkClick(), Edge)!;
         Assert.Equal("Yamada Taro", inside.Subject.Name);
+        // a browser on the value deny list: no content names even in the window
+        var denied = new BrowserEventMap(new RefRegistry(), Domains, () => Now, window, new HashSet<string>(["MSEDGE.EXE"], StringComparer.OrdinalIgnoreCase))
+            .Map(LinkClick(), Edge)!;
+        Assert.Null(denied.Subject.Name);
+        Assert.DoesNotContain("ACME", denied.Subject.Path);
     }
 
     [Theory]

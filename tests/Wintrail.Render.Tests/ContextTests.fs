@@ -162,7 +162,7 @@ let ``values from a permitted period and a foreground capture`` () =
     let recEvent seq t verb =
         { Event.create last.session seq t [ Source.Recorder ] (Subject.empty SubjectKind.Recording) verb with
             actor = Some Actor.User
-            payload = Some(Payload.Recording(RecordingState.Started, Some "15 min")) }
+            payload = Some(Payload.Recording(RecordingState.Started, Some "15 min", None)) }
     let typed =
         { Event.create last.session 22L (at 2.) [ Source.Uia ] { Subject.empty SubjectKind.Element with ref = Some "e13"; controlType = Some "Edit"; automationId = Some "txtAmount" } "value_change" with
             app = last.app
@@ -170,7 +170,7 @@ let ``values from a permitted period and a foreground capture`` () =
     let extra =
         [ recEvent 21L (at 1.) "values_on"
           typed
-          { recEvent 23L (at 3.) "values_off" with payload = Some(Payload.Recording(RecordingState.Stopped, Some "expired")) } ]
+          { recEvent 23L (at 3.) "values_off" with payload = Some(Payload.Recording(RecordingState.Stopped, Some "expired", None)) } ]
     let capture =
         ForegroundCapture.Create(
             "SampleOrderApp.exe",
@@ -198,7 +198,7 @@ let ``value windows are paired by id; a renewal's late off does not end the new 
     let at (s: float) = last.t.AddSeconds s
     let marker seq s verb r =
         { Event.create last.session seq (at s) [ Source.Recorder ] { Subject.empty SubjectKind.Recording with ref = Some r } verb with
-            payload = Some(Payload.Recording((if verb = "values_on" then RecordingState.Started else RecordingState.Stopped), None)) }
+            payload = Some(Payload.Recording((if verb = "values_on" then RecordingState.Started else RecordingState.Stopped), None, None)) }
     let typed seq s =
         { Event.create last.session seq (at s) [ Source.Uia ] { Subject.empty SubjectKind.Element with ref = Some "e13" } "value_change" with
             after = Some(ValueRepr.Text "x") }
@@ -225,8 +225,8 @@ let ``browser recording with a value window`` () =
             actor = Some Actor.System
             payload =
                 Some(
-                    if verb = "values_on" then Payload.Recording(RecordingState.Started, Some "15 min, until 10:15:07")
-                    else Payload.Recording(RecordingState.Stopped, Some "stopped; from 2026/12/01 10:00:07.000 +09:00")) }
+                    if verb = "values_on" then Payload.Recording(RecordingState.Started, Some "15 min, until 10:15:07", None)
+                    else Payload.Recording(RecordingState.Stopped, Some "stopped", Some(at 7.))) }
     let withValues =
         evs
         |> List.map (fun e ->
@@ -243,6 +243,13 @@ let ``browser recording with a value window`` () =
     Assert.Contains("内容（許可期間中に記録） \"金額が上限（100000）を超えています\"", pack.markdown)
     Assert.Contains("入力値（許可期間中に記録） \"128000\"", pack.markdown)
     golden "context-browser-en.md" (build { input all error Lang.En "Why can't I issue the invoice?" 15 with elements = None }).markdown
+    // the user switched to Excel afterwards: the page is no longer what is in front
+    let excel =
+        { Event.create first.session 16L (at 40.) [ Source.WinEvent ] { Subject.empty SubjectKind.Window with ref = Some "w3"; name = Some "book.xlsx - Excel" } "foreground" with
+            app = Some { pid = 9; exe = "EXCEL.EXE"; title = Some "book.xlsx - Excel"; tech = None } }
+    let later = (build { input (all @ [ excel ]) error Lang.En "" 15 with elements = None }).markdown
+    Assert.DoesNotContain("Page in front", later)
+    Assert.Contains("Foreground application: EXCEL.EXE", later)
 
 [<Fact>]
 let ``browser events are treated like any application`` () =

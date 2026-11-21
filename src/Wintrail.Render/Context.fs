@@ -299,20 +299,14 @@ type ValueSpan =
 /// Windows paired by id (the markers' `subject.ref`, "v-…"; a marker without a ref closes the latest open window).
 /// A window without its values_off is closed by the end of the recording, else counted for the longest possible
 /// window (60 minutes) and marked `openEnded`.
-/// The start of a window as written in its values_off reason ("expired; from 2026/12/01 09:00:00.500 +09:00").
+/// The start of a window as written in its values_off (`payload.since`).
 let offStart (e: Event) =
     match e.payload with
-    | Some(Payload.Recording(_, Some reason)) ->
-        match reason.IndexOf "from " with
-        | i when i >= 0 ->
-            match DateTimeOffset.TryParseExact(reason.Substring(i + 5).Trim(), "yyyy/MM/dd HH:mm:ss.fff zzz", inv, DateTimeStyles.None) with
-            | true, t -> Some t
-            | _ -> None
-        | _ -> None
+    | Some(Payload.Recording(_, _, since)) -> since
     | _ -> None
 
 let valueWindows (events: Event list) =
-    let isStop (e: Event) = match e.payload with Some(Payload.Recording(RecordingState.Stopped, _)) -> e.verb = "recording_state" | _ -> false
+    let isStop (e: Event) = match e.payload with Some(Payload.Recording(RecordingState.Stopped, _, _)) -> e.verb = "recording_state" | _ -> false
     let spans = ResizeArray<ValueSpan>()
     let mutable opened: Event list = []
     let close (on: Event) (t: DateTimeOffset) =
@@ -483,7 +477,7 @@ let describe (lang: Lang) (elements: ElementTable option) (windows: ValueSpan li
     | "process_exit", Some(Payload.Process(Some code)) -> tr lang $"終了（終了コード {code}）" $"exited (exit code {code})"
     | "process_exit", _ -> tr lang "終了" "exited"
     | "mark", Some(Payload.Mark label) -> tr lang $"マーク {Text.quote label}" $"mark {Text.quote label}"
-    | "recording_state", Some(Payload.Recording(state, _)) ->
+    | "recording_state", Some(Payload.Recording(state, _, _)) ->
         match state with
         | RecordingState.Started -> tr lang "記録開始" "recording started"
         | RecordingState.Paused -> tr lang "記録を一時停止" "recording paused"
@@ -556,10 +550,14 @@ let private goalSection (c: Ctx) (goal: string) =
 let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
     let snap = Snapshot.ofEvents (match c.all with e :: _ -> e.session | [] -> "") c.all
     let items = ResizeArray<Item>()
-    // a browser tab shown later than the last window foreground change is what is in front
+    // the browser's latest tab / page is what is in front only while the browser itself is the foreground application
+    // (or no foreground change was recorded at all, e.g. a browser-only recording)
     let page =
         c.all |> List.filter (fun e -> (e.verb = "tab_activate" || e.verb = "navigate") && e.app.IsSome) |> List.tryLast
-        |> Option.filter (fun p -> snap.foreground |> Option.forall (fun f -> p.seq > f.seq))
+        |> Option.filter (fun p ->
+            match snap.foreground |> Option.bind (fun f -> f.app) with
+            | Some fgApp -> fgApp.exe = p.app.Value.exe
+            | None -> true)
     match page with
     | Some p ->
         let title = p.subject.name |> Option.map (fun x -> " " + Text.quote x) |> Option.defaultValue ""
@@ -661,7 +659,7 @@ let private foregroundTime (c: Ctx) =
         c.all
         |> List.filter (fun e ->
             e.verb = "session_lock" || e.verb = "power_suspend"
-            || (e.verb = "recording_state" && (match e.payload with Some(Payload.Recording((RecordingState.Paused | RecordingState.Stopped), _)) -> true | _ -> false)))
+            || (e.verb = "recording_state" && (match e.payload with Some(Payload.Recording((RecordingState.Paused | RecordingState.Stopped), _, _)) -> true | _ -> false)))
     let ends = (fgs @ stops) |> List.map (fun e -> e.t) |> List.sort
     fgs
     |> List.map (fun f ->
@@ -1021,7 +1019,7 @@ let private gapsSection (c: Ctx) (input: Input) =
     // pauses, locks, sleep inside the window
     for e in c.win do
         match e.verb, e.payload with
-        | "recording_state", Some(Payload.Recording(RecordingState.Paused, _)) ->
+        | "recording_state", Some(Payload.Recording(RecordingState.Paused, _, _)) ->
             let resumed = c.all |> List.tryFind (fun r -> r.seq > e.seq && r.verb = "recording_state")
             let until = resumed |> Option.map (fun r -> hms r.t) |> Option.defaultValue (tr c.lang "現在" "now")
             add $"gaps.pause.{e.seq}" (tr c.lang $"記録の一時停止 {hms e.t}–{until}（この間は何も記録されていない）" $"Recording paused {hms e.t}–{until} (nothing recorded meanwhile)") (e.seq :: (resumed |> Option.map (fun r -> [ r.seq ]) |> Option.defaultValue [])) 620

@@ -265,8 +265,8 @@ Tables of `wintrail.db` (`PRAGMA user_version` = 1):
 |---|---|---|
 | `meta` | `key` PK, `value` | `key_provider` (`dpapi-currentuser` / `insecure-test`), `key_check` (verifies the data key) |
 | `recordings` | `id` PK, `started_at`, `stopped_at`, `origin` (`recorder` / `import`) | times in Unix ms UTC |
-| `events` | `recording_id`, `seq` (PK together), `t` (Unix ms UTC, indexed), `t_offset` (minutes), `verb`, `actor`, `app_exe`, `subject_ref`, `caused_by`, `body` | `body` = the event's JSON line, encrypted |
-| `elements` | `recording_id`, `ref` (PK together), `first_seq`, `last_seq`, `body` | `body` = the `ElementEntry` JSON, encrypted |
+| `events` | `recording_id`, `seq` (PK together), `t` (Unix ms UTC, indexed), `t_offset` (minutes), `verb`, `actor`, `app_exe`, `subject_ref`, `caused_by`, `body`, `has_values` | `body` = the event's JSON line, encrypted; `has_values` = holds data kept only because of the value window (0 / 1; added in place to older stores) |
+| `elements` | `recording_id`, `ref` (PK together), `first_seq`, `last_seq`, `body`, `has_values` | `body` = the `ElementEntry` JSON, encrypted; `has_values` = seen in a flagged event |
 | `feedback` | `id` PK, `at`, `body` | created on first use: context-pack feedback ([context.md](context.md#feedback)), `body` encrypted |
 
 * **Exact JSON.** `body` holds the JSON line exactly as the encoder produced it, so `wintrail export` writes the same

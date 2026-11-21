@@ -122,8 +122,17 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   ("20261201004212345") are one group and checked as a whole: a long order number is masked only if, as a whole, it
   has a valid check digit (about one in ten 13–19-digit numbers does). Numbers of up to 11 digits are never masked. Everything else — titles, labels, dialog texts, paths, and values of `--allow-values` applications —
   keeps the label rule (`[number]` for 7+ digit runs), in and out of the window.
-* **Stored like everything else** — encrypted in `wintrail.db` — but value-bearing events of such a period
-  (`value_change`, `text_change`, `name_change`, `sheet_change`) are deleted after 7 days.
+* **Stored like everything else** — encrypted in `wintrail.db` — but kept for **7 days** only
+  (`--value-retain-days`). Every event that holds something kept only because of the window — a value as text, page
+  text from the browser (alerts, validation and dialog messages), names the browser probe takes from page content —
+  is flagged in a clear-text column (`has_values`, a yes / no, no content), and so is every element-table entry seen
+  in such an event. After the value retention, flagged value changes (`value_change`, `text_change`, `name_change`,
+  `sheet_change`) are deleted, and every other flagged event is re-encrypted without its window-only data (values
+  become *not read*, dialog texts are dropped, browser subject names and paths are dropped), so the fact stays; flagged
+  element entries lose their names once none of their events is still flagged. Value changes inside a window recorded
+  before the flag existed are found by the `values_on` / `values_off` markers and deleted too.
+* **The value deny list applies to browsers too.** A browser on it (`--value-deny msedge.exe`) gets no page text and no
+  content names, even in the window.
 
 ## Context packs
 

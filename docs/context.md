@@ -116,7 +116,9 @@ UI structure of one window **at that moment**: control types, labels and automat
   tabs, check boxes and radio buttons, toolbars, groups, panes and window titles, column headers, and the caption of
   an edit or combo box — the element its UI Automation *LabeledBy* names, else only the text right before it, and
   only when it looks like a caption (no digits; at most 20 characters, or ending with `:` / `：`). Display labels on a
-  detail form (a name, an address, a phone number shown as text) are not captions and are not shown. List and tree rows, cells, other text, the names
+  detail form (a name, an address, a phone number shown as text) are not captions and are not shown. Residual
+  risk: a short, digit-free value placed right before an input (a customer's name above an empty text box) passes as
+  its caption. List and tree rows, cells, other text, the names
   of edits and documents and everything inside a document (web page or document text) are content and are not
   shown; runs of such rows become one line (`ListItem ×42`) and are not walked into. While value recording is on
   (and the application is not value-denied), content names are shown too, by the value rule.

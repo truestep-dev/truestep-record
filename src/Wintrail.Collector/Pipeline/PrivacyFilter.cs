@@ -45,6 +45,10 @@ public sealed class PrivacyOptions
     /// (<see cref="ValueText"/>; never for password fields). Null = never.</summary>
     public IValuePermission? ValuePermission { get; init; }
 
+    /// <summary>Applications whose values are never kept, even in the value window (OUTLOOK.EXE by default; also
+    /// browsers: a browser here gets no page text from the probe).</summary>
+    public HashSet<string> ValueDenyApps { get; init; } = new(StringComparer.OrdinalIgnoreCase) { "OUTLOOK.EXE" };
+
     public bool AllowsApp(string exeFileName) =>
         !DeniedApps.Contains(exeFileName) && (AllowedApps.Contains("*") || AllowedApps.Contains(exeFileName));
 }
@@ -58,6 +62,11 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
 {
     public PrivacyOptions Options { get; } = options;
     public long Dropped { get; private set; }
+
+    /// <summary>Whether the event last returned by <see cref="Apply"/> holds data kept only because of the value window
+    /// (a value as text, page text, or — for the browser probe — names that may come from page content). The store
+    /// flags such rows (<c>has_values</c>) for the shorter value retention.</summary>
+    public bool LastHadWindowData { get; private set; }
 
     /// <summary>Returns the filtered event, or null when it must not be recorded.</summary>
     public FusedEvent? Apply(FusedEvent f)
@@ -84,9 +93,9 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         if (e.Subject.Kind == "File" && !IsFileAllowed(e)) { Dropped++; return null; }
 
         bool valueApp = app != null && Options.ValueApps.Contains(app.Exe);
-        bool window = app != null && !valueApp && Options.ValuePermission?.IsActive(e.Time) == true;
+        bool window = app != null && !valueApp && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
         var values = valueApp ? ValueMode.Label : window ? ValueMode.Window : ValueMode.Masked;
-        bool pageText = browser && Options.ValuePermission?.IsActive(e.Time) == true;
+        bool pageText = browser && app != null && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
         var s = e.Subject;
         var filtered = e with
         {
@@ -102,6 +111,8 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             After = browser ? PageValue(e.After, pageText) : Value(e.After, values),
             Payload = Payload(e.Payload),
         };
+        LastHadWindowData = browser ? pageText
+            : values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain);
         return f with { Event = filtered };
     }
 
@@ -357,7 +368,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// moniker names) lose anything path-like, and every other string is treated as a label.</summary>
     internal string? PayloadString(string key, string s) => key switch
     {
-        "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" => s,
+        "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" or "since" => s,
         "exe" or "ownerExe" => Path.GetFileName(s.Replace('\\', '/')),
         "oldPath" => PathOf(s),
         "detail" or "error" => Diagnostic(ScrubPaths(s)),

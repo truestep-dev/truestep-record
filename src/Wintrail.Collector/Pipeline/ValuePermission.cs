@@ -32,16 +32,6 @@ public sealed record ValueWindow(DateTimeOffset StartedAt, DateTimeOffset Until,
     /// <summary>The markers' <c>subject.ref</c>.</summary>
     public string Ref => "v-" + (Id.Length > 0 ? Id : "0");
 
-    /// <summary>How <c>values_off</c> writes the window's start ("…; from 2026/12/01 09:00:00.500 +09:00"): no run of
-    /// 7 digits, so the privacy filter's number rule leaves it alone.</summary>
-    public const string StartFormat = "yyyy/MM/dd HH:mm:ss.fff zzz";
-
-    /// <summary>The start written in a <c>values_off</c> reason, or null.</summary>
-    public static DateTimeOffset? StartFromReason(string? reason)
-    {
-        int i = reason?.IndexOf("from ", StringComparison.Ordinal) ?? -1;
-        return i >= 0 && DateTimeOffset.TryParseExact(reason![(i + 5)..].Trim(), StartFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null;
-    }
 }
 
 /// <summary>What <c>values.json</c> says: a window (open), or a tombstone of the window that was ended (and when).</summary>

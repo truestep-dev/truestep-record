@@ -13,6 +13,10 @@ public interface IEventSink
 
     void Write(JsonObject encoded);
 
+    /// <summary>Writes an event that holds data kept only because of the user's value window (<paramref name="hasValues"/>):
+    /// a sink with retention flags it (the store's <c>has_values</c>); others write it as usual.</summary>
+    void Write(JsonObject encoded, bool hasValues) => Write(encoded);
+
     /// <summary>Called on every pipeline tick (about 4 times a second) and at stop: make what was written durable.</summary>
     void Commit();
 }

@@ -17,10 +17,19 @@ public sealed class StoreEventSink(StoreWriter writer) : IEventSink, IDisposable
 
     public void Write(JsonObject encoded) => writer.Add(JsonlWriter.Serialize(encoded));
 
+    /// <summary>Elements seen in events with window-only data: their entries are flagged too (names may be content).</summary>
+    private readonly HashSet<string> _windowRefs = new(StringComparer.Ordinal);
+
+    public void Write(JsonObject encoded, bool hasValues)
+    {
+        if (hasValues && encoded["subject"]?["ref"]?.GetValue<string>() is { } r) _windowRefs.Add(r);
+        writer.Add(JsonlWriter.Serialize(encoded), hasValues);
+    }
+
     public void Commit() => writer.Commit();
 
     public void SaveElements(ElementTable table) =>
-        writer.SaveElements(table.elements.Select(e => new ElementRow(e.@ref, e.firstSeq, e.lastSeq, Json.serialize(e))).ToList());
+        writer.SaveElements(table.elements.Select(e => new ElementRow(e.@ref, e.firstSeq, e.lastSeq, Json.serialize(e)) { HasValues = _windowRefs.Contains(e.@ref) }).ToList());
 
     public void Dispose() => writer.Dispose();
 }

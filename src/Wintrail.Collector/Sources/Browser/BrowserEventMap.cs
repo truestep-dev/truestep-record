@@ -15,7 +15,7 @@ public sealed record BrowserClient(string Exe, int Pid);
 /// which the privacy filter keeps only inside the value window; fixed words (on / off / invalid / OK / Cancel) are labels.
 /// Thread-safe (one mapper serves every browser connection).
 /// </summary>
-public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<DateTimeOffset> clock, IValuePermission? values = null)
+public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<DateTimeOffset> clock, IValuePermission? values = null, IReadOnlySet<string>? valueDenyApps = null)
 {
     public static readonly IReadOnlySet<string> Verbs = new HashSet<string>
     {
@@ -87,7 +87,9 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         }
 
         if (ev["el"] is not JsonObject el) return null;
-        var element = Element(el, client, tab, frame, doc, title, tabRef, url, values?.IsActive(time) == true);
+        // content names only in the value window, and never for a browser on the value deny list
+        bool contentNames = values?.IsActive(time) == true && valueDenyApps?.Contains(client.Exe) != true;
+        var element = Element(el, client, tab, frame, doc, title, tabRef, url, contentNames);
         if (element == null) return null;
         bool sensitive = el["sensitive"] is JsonValue sv && sv.TryGetValue<bool>(out var s) && s;
         var ev0 = E(element);
