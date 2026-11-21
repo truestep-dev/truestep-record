@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <Compile Include="GoldenTests.fs" />
+    <Compile Include="ContextTests.fs" />
   </ItemGroup>
 
   <ItemGroup>
