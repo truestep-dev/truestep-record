@@ -165,6 +165,32 @@ public class RetentionTests
     }
 
     [Fact]
+    public void FeedbackIsEncryptedReadBackAndPrunedWithTheEvents()
+    {
+        using var root = new TempRoot();
+        Assert.Empty(FeedbackLog.Read(root.Path, root.Keys).Lines);
+        var entry = new ContextFeedback
+        {
+            At = Sample, Template = "error", Lang = "ja", Minutes = 15, Excluded = ["apps", "recent.12"], Edited = true,
+            GeneratedChars = 1000, FinalChars = 900, SectionsEdited = ["recent"], Goal = "秘密のゴール",
+        };
+        FeedbackLog.Add(root.Path, root.Keys, entry);
+        var lines = FeedbackLog.Read(root.Path, root.Keys).Lines;
+        var json = System.Text.Json.Nodes.JsonNode.Parse(Assert.Single(lines))!;
+        Assert.Equal("秘密のゴール", (string)json["goal"]!);
+        Assert.Equal(2, json["excluded"]!.AsArray().Count);
+        using (var raw = root.Raw())
+        using (var cmd = raw.CreateCommand())
+        {
+            cmd.CommandText = "SELECT body FROM feedback";
+            var body = (byte[])cmd.ExecuteScalar()!;
+            Assert.DoesNotContain("recent.12", System.Text.Encoding.UTF8.GetString(body)); // encrypted at rest
+        }
+        using (var s = root.Open()) s.Prune(new RetentionPolicy(30, 0), Sample.AddDays(31));
+        Assert.Empty(FeedbackLog.Read(root.Path, root.Keys).Lines);
+    }
+
+    [Fact]
     public void StatsCountEventsSinceAPointInTimeWithoutTheKey()
     {
         using var root = new TempRoot();

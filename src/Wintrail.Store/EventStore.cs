@@ -36,6 +36,7 @@ public sealed record RecordingLines(IReadOnlyList<string> Lines, int Unreadable)
 /// events     (recording_id TEXT → recordings, seq INT, t INT, t_offset INT, verb TEXT, actor TEXT?, app_exe TEXT?,
 ///             subject_ref TEXT?, caused_by INT?, body BLOB)  PK (recording_id, seq); index on t
 /// elements   (recording_id TEXT → recordings, ref TEXT, first_seq INT, last_seq INT, body BLOB)  PK (recording_id, ref)
+/// feedback   (id TEXT PK, at INT, body BLOB)   created on first use: what the user changed in a context pack
 /// </code>
 /// <c>body</c> is the full event JSON line / element entry JSON, AES-GCM encrypted (<see cref="RowCipher"/>). The other
 /// columns are in clear text: they hold no screen text (times, verbs, executable names, refs, seq numbers).
@@ -263,6 +264,7 @@ public sealed class EventStore : IDisposable
               AND NOT EXISTS (SELECT 1 FROM events e WHERE e.recording_id = recordings.id)
               AND (stopped_at IS NOT NULL OR started_at < $c)
             """, null, ("$keep", keepRecordingId ?? ""), ("$c", cutoff));
+        if (policy.RetainDays > 0 && HasTable("feedback")) Exec(_db, "DELETE FROM feedback WHERE at < $c", null, ("$c", cutoff));
         Exec(_db, "PRAGMA incremental_vacuum;");
         return new PruneResult(deleted, recordings, 0, before, UsedBytes());
     }
@@ -384,6 +386,45 @@ public sealed class EventStore : IDisposable
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException) { return entryJson; }
     }
+
+    // ---- context-pack feedback -----------------------------------------------------------------------------------
+
+    /// <summary>Appends one feedback entry (JSON, encrypted like events; see docs/context.md). The table is created on
+    /// first use, so stores of older versions are not changed until then (and older readers ignore it).</summary>
+    public string AddFeedback(string json, DateTimeOffset at)
+    {
+        var cipher = Cipher(create: true);
+        Exec(_db, "CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, at INTEGER NOT NULL, body BLOB NOT NULL) WITHOUT ROWID;");
+        var id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "INSERT INTO feedback (id, at, body) VALUES ($id, $at, $body)";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$at", at.ToUnixTimeMilliseconds());
+        cmd.Parameters.AddWithValue("$body", cipher.Encrypt(json, RowCipher.FeedbackContext(id)));
+        cmd.ExecuteNonQuery();
+        return id;
+    }
+
+    /// <summary>Feedback entries (JSON), oldest first. Rows that fail to decrypt are counted.</summary>
+    public RecordingLines ReadFeedback()
+    {
+        if (!HasTable("feedback")) return new RecordingLines([], 0);
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT id, body FROM feedback ORDER BY at, id";
+        using var rd = cmd.ExecuteReader();
+        var lines = new List<string>();
+        int bad = 0;
+        while (rd.Read())
+        {
+            var cipher = Cipher(create: false);
+            try { lines.Add(cipher.Decrypt((byte[])rd.GetValue(1), RowCipher.FeedbackContext(rd.GetString(0)))); }
+            catch (CryptographicException) { bad++; }
+        }
+        return new RecordingLines(lines, bad);
+    }
+
+    private bool HasTable(string name) =>
+        Scalar(_db, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = $n", ("$n", name)) > 0;
 
     // ---- key -----------------------------------------------------------------------------------------------------
 

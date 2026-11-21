@@ -25,6 +25,7 @@ public sealed class RowCipher : IDisposable
 
     public static string EventContext(string recordingId, long seq) => $"event/{recordingId}/{seq}";
     public static string ElementContext(string recordingId, string localRef) => $"element/{recordingId}/{localRef}";
+    public static string FeedbackContext(string id) => $"feedback/{id}";
 
     public byte[] Encrypt(string plaintext, string context)
     {
