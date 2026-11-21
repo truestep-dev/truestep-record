@@ -19,7 +19,7 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
 {
     public static readonly IReadOnlySet<string> Verbs = new HashSet<string>
     {
-        "navigate", "tab_activate", "title_change", "click", "invoke", "submit", "value_change", "toggle_change", "focus",
+        "navigate", "tab_activate", "title_change", "click", "double_click", "invoke", "submit", "value_change", "toggle_change", "focus",
         "itemstatus_change", "alert_show", "dialog_open", "dialog_close",
     };
 
@@ -92,7 +92,7 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         JsonObject Payload(string? property) => new JsonObject { ["kind"] = "Element", ["property"] = property, ["frameworkId"] = "DOM" }.WithoutNulls();
         return verb switch
         {
-            "click" => ev0 with { Payload = new JsonObject { ["kind"] = "Input" } },
+            "click" or "double_click" => ev0 with { Payload = new JsonObject { ["kind"] = "Input" } },
             "invoke" or "submit" or "focus" => ev0 with { Payload = Payload(null) },
             "value_change" => ev0 with
             {

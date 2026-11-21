@@ -278,6 +278,49 @@ public class BrowserFusionTests
         Assert.Equal(2, out_.Count(e => e.Sources.Contains(SourceNames.Input) && e.Sources.Contains(SourceNames.Browser)));
     }
 
+    private static List<FusedEvent> Run(params RawEvent[] events)
+    {
+        var f = new FusionStage();
+        var all = events.SelectMany(f.Push).ToList();
+        all.AddRange(f.FlushAll());
+        return all;
+    }
+
+    [Fact]
+    public void ADoubleClickIsTwoInputsNotFour()
+    {
+        // hook: click, double_click; page: click (detail 1), double_click (detail 2)
+        var all = Run(HookClick(T), HookClick(T.AddMilliseconds(180)) with { Verb = "double_click" },
+            PageClick(T.AddMilliseconds(2)), PageClick(T.AddMilliseconds(181)) with { Verb = "double_click" });
+        Assert.Equal(["click", "double_click"], all.Select(e => e.Event.Verb));
+        Assert.All(all, e => Assert.Contains(SourceNames.Browser, e.Sources));
+    }
+
+    [Fact]
+    public void WhenTheSidesClassifyAPressDifferentlyTheHookWins()
+    {
+        var all = Run(HookClick(T), HookClick(T.AddMilliseconds(180)) with { Verb = "double_click" },
+            PageClick(T.AddMilliseconds(2)), PageClick(T.AddMilliseconds(181)));
+        Assert.Equal(["click", "double_click"], all.Select(e => e.Event.Verb));
+        Assert.Equal(2, all.Count(e => e.Sources.Contains(SourceNames.Browser)));
+    }
+
+    [Fact]
+    public void BatchedPageClicksPairWithTheClosestHookClick()
+    {
+        // two quick clicks on different elements; the page's reports arrive together, 250 ms later
+        var first = HookClick(T);
+        var second = HookClick(T.AddMilliseconds(200)) with { Subject = new RawSubject("Element") { Ref = "e7" } };
+        var pageFirst = PageClick(T.AddMilliseconds(5));
+        var pageSecond = PageClick(T.AddMilliseconds(205)) with { Subject = pageFirst.Subject with { Ref = "e10", Name = "保存" } };
+        var all = Run(first, second, pageFirst, pageSecond);
+        Assert.Equal(2, all.Count);
+        Assert.Equal("e9", all[0].Event.Subject.Ref);
+        Assert.Contains("e3", all[0].Event.Subject.AncestorRefs);
+        Assert.Equal("e10", all[1].Event.Subject.Ref);
+        Assert.Contains("e7", all[1].Event.Subject.AncestorRefs);
+    }
+
     [Fact]
     public void TheUiaInvokeOfTheFusedClickIsSameElement()
     {

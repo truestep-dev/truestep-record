@@ -59,8 +59,9 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
         }
         if (e.IsCause)
         {
-            // one physical click seen by the input hook and by the page (browser probe): one event
-            var p = _pending.LastOrDefault(x => SameInputOtherSide(x, e));
+            // one physical click seen by the input hook and by the page (browser probe): one event. The closest in time
+            // wins (oldest first on a tie): page clicks arrive in batches, after the hook's next click may be pending.
+            var p = _pending.Where(x => SameInputOtherSide(x, e)).OrderBy(x => (e.Time - x.FirstTime).Duration()).ThenBy(x => x.FirstTime).FirstOrDefault();
             if (p != null)
             {
                 MergeBrowserInput(p, e);
@@ -164,10 +165,13 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     private bool SameInputOtherSide(Pending x, RawEvent e)
     {
         var m = x.Merged;
-        return m.IsCause && m.Verb == e.Verb && e.App != null && m.App?.Pid == e.App.Pid && x.Reporters.Count == 1
+        return m.IsCause && (m.Verb == e.Verb || (MouseClicks.Contains(m.Verb) && MouseClicks.Contains(e.Verb))) && e.App != null && m.App?.Pid == e.App.Pid && x.Reporters.Count == 1
             && x.Reporters.Contains(SourceNames.Browser) != (e.Source == SourceNames.Browser)
             && (e.Time - x.FirstTime).Duration() <= Window;
     }
+
+    /// <summary>click and double_click match each other across the two sides (they may classify a press differently).</summary>
+    private static readonly HashSet<string> MouseClicks = ["click", "double_click"];
 
     /// <summary>The page's description of the element wins (it names the DOM element that was clicked); the other
     /// side's ref is kept as an alias so its effects (UIA invoke) still count as <c>sameElement</c>; the hook's time is
@@ -182,6 +186,7 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
         IEnumerable<string> aliases = [.. page.Subject.AncestorRefs, .. other.Subject.Ref is { } r ? [r] : Array.Empty<string>(), .. other.Subject.AncestorRefs];
         p.Merged = page with
         {
+            Verb = other.Verb, // the hook classifies with the system's double-click time and rectangle
             Time = other.Time,
             App = page.App is { } a ? a with { Title = a.Title ?? other.App?.Title } : other.App,
             Subject = page.Subject with { AncestorRefs = aliases.Where(x => x != page.Subject.Ref).Distinct().ToList() },
