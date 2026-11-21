@@ -27,7 +27,7 @@ wintrail has two halves that never run in the same process:
 | Project | Language | Role |
 |---|---|---|
 | `Wintrail.Schema` | F# | The contract: event record, payload union, element table, snapshot; JSON encoding. No Windows dependency. |
-| `Wintrail.Render` | F# | Text views for language models: timeline, snapshot, digest, context pack ([context.md](context.md)). Fixed by golden tests. |
+| `Wintrail.Render` | F# | Text views for language models: timeline, snapshot, digest, context pack ([context.md](context.md)), observation quality report ([quality.md](quality.md)). Fixed by golden tests. |
 | `Wintrail.Export` | F# | Process-mining export: OCEL 2.0 JSON and IEEE 1849 XES ([export.md](export.md)). Fixed by golden tests. |
 | `Wintrail.Mcp` | F# | MCP server (official C# SDK) with observation tools and optional channel push. |
 | `Wintrail.Store` | C# | The local store (SQLite, encrypted rows, retention) and the one reader of recordings (CLI and MCP). Cross-platform. |
@@ -383,5 +383,6 @@ Lessons that shaped the design:
 | Element table writer | implemented (`elements` table; `elements.json` on export) |
 | SQLite store, retention, encryption at rest (DPAPI data key, AES-GCM rows) | implemented, tested on Linux with the test key provider; DPAPI to be verified on Windows |
 | Context pack (`Wintrail.Render.Context`), MCP `context`, `wintrail context`, time-boxed value recording | implemented, golden / unit tested; foreground capture and tray dialog to be verified on Windows |
+| Observation quality report (`Wintrail.Render.Quality`), `wintrail report quality [--then]`, MCP `quality`, tray notice after *Stop recording* | implemented, golden / unit tested; tray balloon and menu to be verified on Windows |
 | Tray UI | implemented ([Tray app](#tray-app)) |
 | Browser extension (Chrome / Edge), native host, `BrowserSource` | implemented, tested on Linux (pipe, framing, mapping, filtering; extension logic with jsdom); to be verified in Edge / Chrome on Windows |

@@ -45,7 +45,7 @@ public static class Program
           wintrail mcp [args]         run the MCP server (wintrail-mcp) on stdio
           wintrail browser install|uninstall|status [--host <exe>] [--dev] [--extension-id <id>]...
                                       register the browser extension's native host for Chrome and Edge (current user)
-        """ + "\n" + ContextCommand.Usage + "\n" + LineageCommand.Usage + "\n" + """
+        """ + "\n" + ContextCommand.Usage + "\n" + LineageCommand.Usage + "\n" + ReportCommand.Usage + "\n" + """
           wintrail feedback           what you left out or edited in context packs (kept locally, encrypted; docs/context.md)
 
         Options:
@@ -74,6 +74,7 @@ public static class Program
                 "mcp" => Mcp(a.Rest),
                 "context" => ContextCommand.Run(store, a),
                 "lineage" => LineageCommand.Run(store, a),
+                "report" => ReportCommand.Run(store, a),
                 "feedback" => Feedback(store),
                 "browser" => BrowserCommand.Run(store, a),
                 null or "help" or "-h" or "--help" => Help(),

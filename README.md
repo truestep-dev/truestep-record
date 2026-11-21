@@ -79,6 +79,7 @@ wintrail prune [--retain-days 30] [--max-size-mb 1024]   # record applies these 
 wintrail migrate                      # import recordings of older versions (events.jsonl) into the store
 wintrail mcp [--channels]             # MCP server on stdio
 wintrail context --goal "fix this error" --template error [--minutes 15] [--copy] [--capture-foreground]
+wintrail report quality [--lang ja|en] [--json] [--then <program>]   # steps observed too thinly (docs/quality.md)
 wintrail values --for 15 | --stop     # record typed values as text for a limited time (the running recorder)
 wintrail browser install|uninstall|status   # native host for the browser extension (Chrome / Edge)
 ```
@@ -103,12 +104,15 @@ start `wintrail-tray.exe` (`src/Wintrail.Tray`). It records in the background an
 * **Icon:** red dot = recording, grey with bars = paused, amber warning = a source cannot see (for example UI
   Automation unavailable) or the recorder failed, grey ring = not recording. The tooltip shows the state and today's
   event count and data size.
-* **Menu:** status (click it to retry after an error), *Pause*, *Pause for 15 min*, *Resume*, *Mark…* (a labelled
+* **Menu:** status (click it to retry after an error), *Stop recording* / *Start recording*, *Pause*, *Pause for 15 min*, *Resume*, *Mark…* (a labelled
   `mark` event, e.g. "invoice 1 done"), *Record typed values* (5 / 15 / 30 min, or stop; the icon gets a white ring
   meanwhile), *Ask an AI…* (a [context pack](docs/context.md)), *Open today's timeline* (the `wintrail view` text in a text editor), *Export*
   (a recording as JSONL, OCEL 2.0 or XES), *Settings…* (applications, value reading and its allow list, retention,
   folders; applied when recording restarts), *Start at sign-in* (`HKCU\...\Run`, no administrator rights), *Delete all
   data…* (with confirmation), *Exit*.
+* **After *Stop recording*:** if the [observation quality report](docs/quality.md) of that recording has rows (an input
+  on an element without automation id, name or path, an input with no observed effect, …), a balloon says how many;
+  clicking it, or the menu item *Observation quality: n to check — open*, opens the report as a text file.
 * Menus and dialogs are in Japanese or English, following the Windows display language.
 * One tray app per data directory; it refuses to start while `wintrail record` records into the same directory (and
   `wintrail record` refuses while the tray app records). `wintrail pause` / `resume` / `status` / `view` work alongside
@@ -174,6 +178,7 @@ after the command (`--channels`, `--home <dir>`) are passed to the server.
 | `snapshot` | foreground app, focused element, open dialogs (title, buttons, owner, cause), unresponsive apps |
 | `digest(since)` | dialogs, file changes, saves, blind spots, activity per app |
 | `wait_for(kinds, timeoutSec)` | blocks until e.g. a `dialog_open` is recorded, or reports `NOTHING OBSERVED` |
+| `quality(lang)` | [observation quality report](docs/quality.md): steps observed too thinly to reuse, with `#seq` and a hint |
 
 Text that came from the screen is always quoted, and the server tells the model that quoted text is data, not
 instructions.
@@ -218,6 +223,7 @@ tests/                       xUnit tests (schema round-trip + JSON Schema valida
 - [Text format](docs/text-format.md)
 - [Privacy](docs/privacy.md)
 - [Context pack ("ask an AI") and value recording](docs/context.md)
+- [Observation quality report](docs/quality.md)
 - [Browser extension](docs/browser.md)
 
 ## License

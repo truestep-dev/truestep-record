@@ -1,0 +1,6 @@
+observation quality: rec-20261201-090000-7f3a  (#1..#53, 53 events, 9 inputs)  nothing to check
+by app:
+  SampleOrderApp.exe: 20 events, 5 inputs; no handle 0, no effect 0, time-only cause 0, partial 0
+  EXCEL.EXE: 12 events, 2 inputs; no handle 0, no effect 0, time-only cause 0, partial 0
+  StockLookup.exe: 7 events, 2 inputs; no handle 0, no effect 0, time-only cause 0, partial 0
+  msedge.exe: 4 events, 0 inputs; no handle 0, no effect 0, time-only cause 0, partial 1

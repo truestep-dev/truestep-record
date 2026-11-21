@@ -15,6 +15,7 @@
     <Compile Include="Digest.fs" />
     <Compile Include="Lineage.fs" />
     <Compile Include="Context.fs" />
+    <Compile Include="Quality.fs" />
   </ItemGroup>
 
   <ItemGroup>
