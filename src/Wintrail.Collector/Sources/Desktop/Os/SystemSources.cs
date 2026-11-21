@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Wintrail.Collector.Pipeline;
+using Wintrail.Collector.Sources.Lineage;
 
 namespace Wintrail.Collector.Sources.Desktop.Os;
 
@@ -17,8 +18,9 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
     private const int CF_UNICODETEXT = 13;
     public string Name => SourceNames.Clipboard;
     public SourceHealth Health { get; } = new();
-    private readonly Channel<(nint owner, DateTimeOffset t)> _updates = Channel.CreateBounded<(nint, DateTimeOffset)>(
+    private readonly Channel<(nint owner, DateTimeOffset t, long clipSeq)> _updates = Channel.CreateBounded<(nint, DateTimeOffset, long)>(
         new BoundedChannelOptions(100) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+
     private long _timeouts, _repeats, _optedOut;
     private ClipboardReports.Content? _previous;
     private long _copiesAtPrevious;
@@ -37,7 +39,7 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
             }, (msg, _, _) =>
             {
                 if (msg != Win.WM_CLIPBOARDUPDATE) return null;
-                _updates.Writer.TryWrite((PInvoke.GetClipboardOwner(), context.Clock()));
+                _updates.Writer.TryWrite((PInvoke.GetClipboardOwner(), context.Clock(), CaptureOs.ClipSeq()));
                 return 0;
             }, ct).ConfigureAwait(false);
         }
@@ -50,29 +52,49 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
 
     private async Task ConsumeAsync(ChannelWriter<RawEvent> output)
     {
-        await foreach (var (owner, t) in _updates.Reader.ReadAllAsync().ConfigureAwait(false))
+        await foreach (var (owner, t, clipSeq) in _updates.Reader.ReadAllAsync().ConfigureAwait(false))
         {
             try
             {
                 nint top = owner != 0 ? Win.Root(owner) : Win.Foreground();
                 int pid = top != 0 ? Win.Pid(top) : 0;
-                var exe = Processes.Exe(pid);
-                if (!context.Allowed(exe)) continue;
-                var app = Processes.App(pid, top);
+                var exe = owner != 0 || top != 0 ? Processes.Exe(pid) : null;
+                // capture / OCR tools and the clipboard history: recorded as formats and number only (docs/lineage.md),
+                // also when they are not in the allow list; so is an image after a PrintScreen key
+                var pending = context.Options.ObserveCaptures ? context.Lineage.Capture : null;
+                bool tool = context.Options.ObserveCaptures && ClipboardLineage.IsLineageTool(exe);
+                bool allowed = context.Allowed(exe);
+                if (!allowed && !tool && pending == null) continue;
                 if (context.IsPaused) continue; // nothing is recorded while paused: do not even read the clipboard
-                var (formats, len, hash, partial, optedOut) = ReadWithTimeout(context.Options.ClipboardText, exe);
+                var app = allowed ? Processes.App(pid, top) : null;
+                var (formats, len, hash, partial, optedOut, image) = ReadWithTimeout(allowed && context.Options.ClipboardText, exe, readImageSize: tool || pending != null);
                 if (optedOut) { Interlocked.Increment(ref _optedOut); continue; } // the owner asked monitors to ignore it
+                bool bitmap = LineageState.IsBitmapFormats(formats);
+                if (!allowed && !tool && !bitmap) continue; // a PrintScreen is pending, but this is not its image
                 var content = new ClipboardReports.Content(pid, formats, len, hash);
                 long copies = context.CopyInputs;
                 bool repeat = partial == null && ClipboardReports.IsRepeat(_previous, content, copies != _copiesAtPrevious);
                 if (partial == null) { _previous = content; _copiesAtPrevious = copies; }
                 if (repeat) { Interlocked.Increment(ref _repeats); continue; } // a delayed render, not a new copy
                 Health.LastEventAt = t;
+                if (clipSeq != 0) context.Lineage.NoteClipboard(clipSeq, bitmap);
+                var exeName = exe == null ? null : Path.GetFileName(exe.Replace('\\', '/'));
+                if (ClipboardLineage.CaptureFor(tool || owner == 0 || allowed ? pending : null, exeName, bitmap, formats.Contains("CF_UNICODETEXT")) is { } toolName)
+                {
+                    var p = context.Lineage.TakeCapture(t) ?? new PendingCapture(t, toolName, "unknown", null, []);
+                    output.TryWrite(new RawEvent(SourceNames.Clipboard, t, "screen_capture", new RawSubject("Process") { Name = toolName })
+                    {
+                        AlsoFrom = [SourceNames.Input],
+                        Payload = CaptureRegion.Payload(toolName, p.Mode, p.Rect, p.Captured, clipSeq != 0 ? clipSeq : null, image),
+                    });
+                }
+                bool history = ToolCatalog.IsHistoryOwner(exe) || (owner == 0 && context.Lineage.HistoryOpenSince(t, TimeSpan.FromSeconds(15)));
+                var range = exeName != null && exeName.Equals("EXCEL.EXE", StringComparison.OrdinalIgnoreCase) ? ExcelSelections.Of(pid) : null;
                 output.TryWrite(new RawEvent(SourceNames.Clipboard, t, "clipboard_update", new RawSubject("Clipboard"))
                 {
                     App = app,
                     PartialReason = partial,
-                    Payload = DesktopEvents.ClipboardPayload(formats, len, hash, exe),
+                    Payload = DesktopEvents.ClipboardPayload(formats, len, hash, exe, clipSeq != 0 ? clipSeq : null, history, range),
                 });
             }
             catch (Exception ex) { Health.RecordError($"{ex.GetType().Name}: {ex.Message}"); }
@@ -80,16 +102,17 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
         Health.Detail = $"timeouts={Interlocked.Read(ref _timeouts)} repeats={Interlocked.Read(ref _repeats)} optedOut={Interlocked.Read(ref _optedOut)}";
     }
 
-    private (List<string> formats, int? len, string? hash, string? partial, bool optedOut) ReadWithTimeout(bool readText, string? ownerExe)
+    private (List<string> formats, int? len, string? hash, string? partial, bool optedOut, (int w, int h)? image) ReadWithTimeout(bool readText, string? ownerExe, bool readImageSize)
     {
         var formats = new List<string>();
         int? len = null;
         string? hash = null;
         string? error = null;
         bool optedOut = false;
+        (int w, int h)? image = null;
         var t = new Thread(() =>
         {
-            try { (len, hash, optedOut) = ReadCore(formats, readText, ownerExe); }
+            try { (len, hash, optedOut) = ReadCore(formats, readText, ownerExe, readImageSize, out image); }
             catch (Exception ex) { error = ex.GetType().Name; }
         }) { IsBackground = true, Name = "wintrail-clipboard-read" };
         t.SetApartmentState(ApartmentState.STA);
@@ -97,12 +120,28 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
         // The reader closes the clipboard itself (CloseClipboard must come from the thread that opened it). Only
         // format enumeration and small flag reads run unless text hashing was enabled for a non-Office owner, so a
         // timeout here means the system was slow, not that an owner is rendering for us.
-        if (!t.Join(500)) { Interlocked.Increment(ref _timeouts); return ([], null, null, "clipboard_timeout", false); }
-        lock (formats) return (formats.ToList(), len, hash, error == null ? null : "clipboard_" + error, optedOut);
+        if (!t.Join(500)) { Interlocked.Increment(ref _timeouts); return ([], null, null, "clipboard_timeout", false, null); }
+        lock (formats) return (formats.ToList(), len, hash, error == null ? null : "clipboard_" + error, optedOut, image);
     }
 
-    private unsafe (int? len, string? hash, bool optedOut) ReadCore(List<string> formats, bool readText, string? ownerExe)
+    private const int CF_DIB = 8, CF_DIBV5 = 17;
+
+    /// <summary>Width and height of a capture's bitmap: the first 12 bytes of its BITMAPINFOHEADER, never the pixels.</summary>
+    private static unsafe (int w, int h)? DibSize(IReadOnlyCollection<string> formats)
     {
+        uint format = formats.Contains("CF_DIB") ? CF_DIB : formats.Contains("CF_DIBV5") ? CF_DIBV5 : 0u;
+        if (format == 0) return null;
+        var h = PInvoke.GetClipboardData(format);
+        if (h.IsNull || (long)(nuint)PInvoke.GlobalSize((HGLOBAL)(nint)h) < 12) return null;
+        var p = PInvoke.GlobalLock((HGLOBAL)(nint)h);
+        if (p == null) return null;
+        try { return CaptureRegion.DibSize(new ReadOnlySpan<byte>(p, 12)); }
+        finally { PInvoke.GlobalUnlock((HGLOBAL)(nint)h); }
+    }
+
+    private unsafe (int? len, string? hash, bool optedOut) ReadCore(List<string> formats, bool readText, string? ownerExe, bool readImageSize, out (int w, int h)? image)
+    {
+        image = null;
         bool opened = false;
         for (int i = 0; i < 10 && !(opened = PInvoke.OpenClipboard(default)); i++) Thread.Sleep(15);
         if (!opened) throw new IOException("OpenClipboard failed");
@@ -114,6 +153,7 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                 ? ClipboardPolicy.Decision.Skip // could not see every format: an opt-out marker may be among the rest
                 : ClipboardPolicy.Decide(scan.Formats, ReadDword(scan.CanIncludeInHistoryFormat), ReadDword(scan.CanUploadToCloudFormat), readText, ownerExe);
             if (decision == ClipboardPolicy.Decision.Skip) return (null, null, true);
+            if (readImageSize && LineageState.IsBitmapFormats(scan.Formats)) image = DibSize(scan.Formats);
             if (decision != ClipboardPolicy.Decision.FormatsAndText) return (null, null, false);
             var h = PInvoke.GetClipboardData(CF_UNICODETEXT);
             if (h.IsNull) return (null, null, false);

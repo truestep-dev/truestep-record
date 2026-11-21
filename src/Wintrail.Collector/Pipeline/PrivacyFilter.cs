@@ -84,7 +84,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             if (!allowed) { Dropped++; return null; }
             app = e.App with { Exe = exe, Title = Text(e.App.Title) };
         }
-        else if (e.Source is not (SourceNames.Recorder or SourceNames.Session) && !IsFileAllowed(e))
+        else if (e.Source is not (SourceNames.Recorder or SourceNames.Session) && !IsLineageFact(e) && !IsFileAllowed(e))
         {
             // app-less events are system facts (session, recording); file events need an allowed folder
             Dropped++;
@@ -116,13 +116,26 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             },
             Before = browser ? PageValue(e.Before, pageText) : Value(e.Before, values),
             After = browser ? PageValue(e.After, pageText) : Value(e.After, values),
-            Payload = AiPromptPayload(e.Payload, browser && pageText) ?? Payload(e.Payload),
+            Payload = AiPromptPayload(e.Payload, browser ? pageText : window, browser ? null : app?.Exe) ?? Payload(e.Payload),
         };
         // a browser event mapped with content names is flagged even when they were dropped here: the element table
         // entry the probe registered may hold them
         LastHadWindowData = browser ? pageText || e.Subject.HasContentNames
-            : values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain);
+            : (values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain)) || filtered.Payload?["promptText"] is JsonObject;
         return f with { Event = filtered };
+    }
+
+    /// <summary>App-less lineage facts (docs/lineage.md): a screen capture, and the clipboard change of a capture / OCR
+    /// tool or the clipboard history (or an image without an owner, after PrintScreen). Their sources leave out the
+    /// application (it need not be allowed); they hold formats, a clipboard number and the capture's windows only.</summary>
+    internal static bool IsLineageFact(RawEvent e)
+    {
+        if (e.Verb == "screen_capture") return true;
+        if (e.Verb != "clipboard_update" || e.Payload is not { } p) return false;
+        var owner = p["ownerExe"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        if (owner != null) return Sources.Lineage.ClipboardLineage.IsLineageTool(owner);
+        return p["formats"] is JsonArray formats
+            && Sources.Lineage.LineageState.IsBitmapFormats(formats.Select(x => x is JsonValue f && f.TryGetValue<string>(out var str) ? str : ""));
     }
 
     private bool IsFileAllowed(RawEvent e)
@@ -348,7 +361,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// only inside the value window at the event's time (by the value rule), else <c>NotRead</c>; a hash only when it
     /// has the shape of a keyed one; attachments with kind, name hash, size, modification time and clipboard sequence
     /// number only — never a name.</summary>
-    internal JsonObject? AiPromptPayload(JsonObject? payload, bool pageText)
+    internal JsonObject? AiPromptPayload(JsonObject? payload, bool pageText, string? desktopApp = null)
     {
         if (payload == null || payload["kind"] is not JsonValue k || !k.TryGetValue<string>(out var kind) || kind != "AiPrompt") return null;
         static string? S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
@@ -359,7 +372,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         var o = new JsonObject
         {
             ["kind"] = "AiPrompt",
-            ["site"] = Uri.TryCreate(S(payload["site"]), UriKind.Absolute, out var site) ? site.GetLeftPart(UriPartial.Authority) : "",
+            ["site"] = desktopApp ?? (Uri.TryCreate(S(payload["site"]), UriKind.Absolute, out var site) ? site.GetLeftPart(UriPartial.Authority) : ""),
             ["promptKind"] = promptKind != null && Sources.Browser.BrowserEventMap.PromptKinds.Contains(promptKind) ? promptKind : "other",
         };
         if (S(payload["promptHash"]) is { } h && AiHash.IsHash(h)) o["promptHash"] = h;
@@ -420,7 +433,8 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// moniker names) lose anything path-like, and every other string is treated as a label.</summary>
     internal string? PayloadString(string key, string s) => key switch
     {
-        "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" or "since" or "aiTurn" => s,
+        "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" or "since" or "aiTurn" or "windowRef" or "elementRef" or "via" => s,
+        "tool" => s == "PrintScreen" ? s : Path.GetFileName(s.Replace('\\', '/')),
         "exe" or "ownerExe" => Path.GetFileName(s.Replace('\\', '/')),
         "oldPath" => PathOf(s),
         "detail" or "error" => Diagnostic(ScrubPaths(s)),

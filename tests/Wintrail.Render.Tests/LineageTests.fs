@@ -96,6 +96,21 @@ let ``without clipSeq a paste is linked to the last clipboard change, as inferre
     Assert.True(match clip.link with Some(Link.Inferred _) -> true | _ -> false)
 
 [<Fact>]
+let ``an answer's copy button without a clipboard number links the change right after it`` () =
+    let evs =
+        sample ()
+        |> List.map (fun e ->
+            match e.payload with
+            | Some(Payload.Input(keys, ai, Some _, via, range)) when e.verb = "copy" && ai.IsSome -> { e with payload = Some(Payload.Input(keys, ai, None, via, range)) }
+            | _ -> e)
+    let n = build false evs (Target.Seq 13L) |> ok
+    let copy = n.from |> List.exactlyOne
+    Assert.Equal("copy", copy.kind)
+    match copy.link with
+    | Some(Link.Certain r) -> Assert.Contains("right after the answer's copy", r)
+    | l -> failwithf "expected certain, got %A" l
+
+[<Fact>]
 let ``JSON form of a lineage tree`` () =
     let n = build false (sample ()) (Target.Seq 18L) |> ok
     golden "lineage-clip.json" (Json.serializeIndented n)

@@ -74,7 +74,9 @@ internal sealed class ExcelAttachment
                 AppEventIds.WorkbookBeforeSave, AppEventIds.WorkbookAfterSave, AppEventIds.WorkbookBeforeClose,
                 AppEventIds.WorkbookActivate,
             };
-            if (_opt.Selection) wanted.Add(AppEventIds.SheetSelectionChange);
+            // always: the selection is kept (book, sheet, address only) so copies and pastes in Excel know their range
+            // (docs/lineage.md); written as events only with --selection
+            wanted.Add(AppEventIds.SheetSelectionChange);
             if (_opt.AllEvents) foreach (var k in AppEventIds.Names.Keys) wanted.Add(k);
 
             // Fail fast: verify our DISPIDs against Excel's own type library BEFORE subscribing.
@@ -157,6 +159,11 @@ internal sealed class ExcelAttachment
     private void Process(QueuedEvent ev)
     {
         if (_opt.IsPaused()) { Interlocked.Increment(ref _pausedSkipped); return; } // paused: no calls into Excel, nothing read
+        if (ev.DispId == AppEventIds.SheetSelectionChange && !_opt.Selection)
+        {
+            KeepSelection(ev);
+            return;
+        }
         var sw = Stopwatch.StartNew();
         string name = AppEventIds.Names.GetValueOrDefault(ev.DispId, $"0x{ev.DispId:X}");
         var info = new ExcelInfo();
@@ -231,6 +238,8 @@ internal sealed class ExcelAttachment
         ComTotalMs += sw.ElapsedMilliseconds;
         // Excel rejects calls while it is busy (RPC_E_CALL_REJECTED, e.g. "Save your changes?" during BeforeClose): keep
         // the event and name the workbook from the last one seen in this instance
+        if (ev.DispId == AppEventIds.SheetSelectionChange && partial == null)
+            Lineage.ExcelSelections.Set((int)Pid, new Lineage.ExcelRange(info.Book, info.Sheet, info.Address), ev.T);
         _books.Remember(info.Book, info.Path);
         if (partial != null && subjectKind is "Workbook" or "Sheet" or "Range") (info.Book, info.Path) = _books.Fill(info.Book, info.Path);
 
@@ -295,6 +304,21 @@ internal sealed class ExcelAttachment
             sb.Append(char.ToLowerInvariant(c));
         }
         return sb.ToString();
+    }
+
+    /// <summary>SheetSelectionChange without --selection: only the book, sheet and address of the new selection are
+    /// kept in memory (<see cref="Lineage.ExcelSelections"/>); nothing is written, no value is read.</summary>
+    private void KeepSelection(QueuedEvent ev)
+    {
+        try
+        {
+            var info = new ExcelInfo();
+            SheetAndBook(ev.Obj(0), info);
+            var target = ev.Obj(1);
+            if (!target.IsNull) info.Address = Dispatch.GetValue(target, "Range", "Address") as string;
+            Lineage.ExcelSelections.Set((int)Pid, new Lineage.ExcelRange(info.Book, info.Sheet, info.Address), ev.T);
+        }
+        catch (COMException) { Lineage.ExcelSelections.Forget((int)Pid); } // busy: better no range than a stale one
     }
 
     private static void SheetAndBook(ComBorrowed<object> sh, ExcelInfo info)

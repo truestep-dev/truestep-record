@@ -7,6 +7,7 @@ using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
 using Wintrail.Collector.Pipeline;
+using Wintrail.Collector.Sources.Lineage;
 
 namespace Wintrail.Collector.Sources.Desktop.Os;
 
@@ -30,13 +31,21 @@ public sealed class InputSource(DesktopContext context) : ISource
     public SourceHealth Health { get; } = new();
 
     private const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105,
-        WM_LBUTTONDOWN = 0x0201, WM_RBUTTONDOWN = 0x0204, WM_MBUTTONDOWN = 0x0207;
+        WM_LBUTTONDOWN = 0x0201, WM_LBUTTONUP = 0x0202, WM_RBUTTONDOWN = 0x0204, WM_MBUTTONDOWN = 0x0207;
 
     /// <summary>What a hook callback captures: the message, the key code or pointer position, and the OS time. Nothing
     /// else happens in the callback; the key code is classified (and dropped for typing) on the consumer thread.</summary>
     /// <remarks><c>Stamp</c> is a Stopwatch timestamp taken in the callback: the OS times in the hook structs come from
     /// GetTickCount (15.6 ms steps), too coarse to order a key before the dialog_close it caused a few ms later.</remarks>
-    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, long Stamp, nint Foreground = 0, bool Extended = false, Modifiers Mods = Modifiers.None);
+    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, long Stamp, nint Foreground = 0, bool Extended = false, Modifiers Mods = Modifiers.None, long ClipSeq = 0);
+
+    /// <summary>Keys whose press reads the clipboard sequence number in the hook (C, V, X, Insert, Delete: copy / paste /
+    /// cut with Ctrl or Shift), before the application acts on them.</summary>
+    internal static bool ReadsClipSeq(int vk) => vk is 'C' or 'V' or 'X' or KeyClassifier.VK_INSERT or KeyClassifier.VK_DELETE;
+
+    /// <summary>Set while a capture overlay is in front: the mouse hook then also queues the left button's release (its
+    /// position is the region's corner). Otherwise button releases are passed on untouched, as all movement is.</summary>
+    private volatile bool _captureArmed;
 
     /// <summary>Wall-clock time of a Stopwatch timestamp taken earlier (<paramref name="stamp"/>), given the wall clock
     /// <paramref name="now"/> read at Stopwatch time <paramref name="nowStamp"/>. Sub-millisecond resolution.</summary>
@@ -142,11 +151,11 @@ public sealed class InputSource(DesktopContext context) : ISource
         if (code >= 0)
         {
             uint msg = (uint)(nuint)wParam;
-            if (msg is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN) // movement, wheel, button-up: untouched
+            if (msg is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN || (msg == WM_LBUTTONUP && _captureArmed)) // movement, wheel, other button-ups: untouched
             {
                 long t0 = Stopwatch.GetTimestamp();
                 var s = (MSLLHOOKSTRUCT*)(nint)lParam;
-                Enqueue(new RawInput(true, msg, 0, s->pt.X, s->pt.Y, t0));
+                Enqueue(new RawInput(true, msg, 0, s->pt.X, s->pt.Y, t0, ClipSeq: msg == WM_LBUTTONDOWN ? CaptureOs.ClipSeq() : 0));
                 Delivery(s->time);
                 Measure(t0);
             }
@@ -160,8 +169,11 @@ public sealed class InputSource(DesktopContext context) : ISource
         {
             long t0 = Stopwatch.GetTimestamp();
             var s = (KBDLLHOOKSTRUCT*)(nint)lParam;
-            Enqueue(new RawInput(false, (uint)(nuint)wParam, (int)s->vkCode, 0, 0, t0, PInvoke.GetForegroundWindow(),
-                ((uint)s->flags & 0x01) != 0 /* LLKHF_EXTENDED */, ModifiersNow()));
+            uint msg = (uint)(nuint)wParam;
+            int vk = (int)s->vkCode;
+            Enqueue(new RawInput(false, msg, vk, 0, 0, t0, PInvoke.GetForegroundWindow(),
+                ((uint)s->flags & 0x01) != 0 /* LLKHF_EXTENDED */, ModifiersNow(),
+                msg is WM_KEYDOWN or WM_SYSKEYDOWN && ReadsClipSeq(vk) ? CaptureOs.ClipSeq() : 0));
             Delivery(s->time);
             Measure(t0);
         }
@@ -217,7 +229,7 @@ public sealed class InputSource(DesktopContext context) : ISource
 
         var slicer = new KeySlicer<KeyContext>();
         var clicks = new ClickClassifier(Win.DoubleClickTime(), Win.Metric(SYSTEM_METRICS_INDEX.SM_CXDOUBLECLK), Win.Metric(SYSTEM_METRICS_INDEX.SM_CYDOUBLECLK));
-        var deferred = new Queue<(DateTimeOffset t, KeyFact fact, KeyContext ctx)>();
+        var deferred = new Queue<(DateTimeOffset t, KeyFact fact, KeyContext ctx, long clipSeq)>();
         long lastStats = Environment.TickCount64;
         void Write(RawEvent? e)
         {
@@ -232,7 +244,7 @@ public sealed class InputSource(DesktopContext context) : ISource
             while (deferred.TryPeek(out var d) && (all || now - d.t >= KeyAttributionDelay))
             {
                 deferred.Dequeue();
-                Write(KeyEvent(d.fact.Verb!, d.t, d.ctx, d.fact.Keys, 1));
+                Write(KeyEvent(d.fact.Verb!, d.t, d.ctx, d.fact.Keys, 1, d.clipSeq));
             }
         }
         while (true)
@@ -249,7 +261,10 @@ public sealed class InputSource(DesktopContext context) : ISource
                     {
                         Write(Slice(slicer.Interrupt()));
                         var button = r.Message == WM_LBUTTONDOWN ? ClickClassifier.Button.Left : r.Message == WM_RBUTTONDOWN ? ClickClassifier.Button.Right : ClickClassifier.Button.Middle;
-                        if (clicks.Classify(button, t, r.X, r.Y) is { } verb) Write(Click(verb, t, r.X, r.Y, worker));
+                        if (r.Message == WM_LBUTTONUP) { CaptureUp(r.X, r.Y, t); continue; }
+                        if (r.Message == WM_LBUTTONDOWN) CaptureDown(r.X, r.Y, t);
+                        if (clicks.Classify(button, t, r.X, r.Y) is { } verb)
+                            foreach (var e in Click(verb, t, r.X, r.Y, r.ClipSeq, worker)) Write(e);
                         continue;
                     }
                     bool down = r.Message is WM_KEYDOWN or WM_SYSKEYDOWN;
@@ -263,12 +278,17 @@ public sealed class InputSource(DesktopContext context) : ISource
                     {
                         Write(Slice(slicer.Interrupt()));
                         if (fact.Kind is KeyKind.Copy or KeyKind.Cut) context.CopyInputSeen();
-                        deferred.Enqueue((t, fact, ctx));
+                        CaptureKey(fact.Keys, ctx, t);
+                        // a prompt sent with Enter in a desktop AI app: the composer is read now (it is emptied right after)
+                        if (fact.Keys == "Enter" && ctx.App is { } ai && ToolCatalog.IsAiChatApp(ai.Exe) && context.Allowed(ai.Exe))
+                            Write(AiPrompt(ctx, t, worker));
+                        deferred.Enqueue((t, fact, ctx, r.ClipSeq));
                     }
                 }
                 catch (Exception ex) { Health.RecordError($"{ex.GetType().Name}: {ex.Message}"); }
             }
             Flush(stopping);
+            CaptureElement(worker);
             Write(Slice(stopping ? slicer.Interrupt() : slicer.Tick(context.Clock())));
             if (Environment.TickCount64 - lastStats > 10_000) { lastStats = Environment.TickCount64; Health.Detail = Stats(worker); }
             if (stopping) break;
@@ -286,11 +306,29 @@ public sealed class InputSource(DesktopContext context) : ISource
 
     /// <summary>A keyboard fact, attributed to the element that had the focus when the key was pressed (the focus
     /// history at <paramref name="t"/>, not the focus now: the key may have opened a dialog that took the focus).</summary>
-    private RawEvent? KeyEvent(string verb, DateTimeOffset t, KeyContext ctx, string? keys, int count)
+    private RawEvent? KeyEvent(string verb, DateTimeOffset t, KeyContext ctx, string? keys, int count, long clipSeq = 0)
     {
         if (Attribute(ctx, context.Refs.FocusAt(t)) is not var (app, subject)) return null;
         if (!context.Allowed(app.Exe)) return null;
-        return new RawEvent(SourceNames.Input, t, verb, subject) { App = app, Payload = DesktopEvents.InputPayload(keys), Count = count };
+        var payload = verb is "copy" or "cut" or "paste"
+            ? ClipboardInput(verb, app, ctx.Foreground, clipSeq, null, keys)
+            : DesktopEvents.InputPayload(keys);
+        return new RawEvent(SourceNames.Input, t, verb, subject) { App = app, Payload = payload, Count = count };
+    }
+
+    /// <summary>The payload of a copy / cut / paste (docs/event-schema.md#lineage-fields): the clipboard number read in
+    /// the hook, how it was given, the Excel range (Excel's selection), the AI turn of a copy in a desktop AI app. A paste
+    /// of an image into a desktop AI app is remembered for its next prompt.</summary>
+    private System.Text.Json.Nodes.JsonObject ClipboardInput(string verb, RawApp app, long window, long clipSeq, string? via, string? keys = null)
+    {
+        var range = Path.GetFileName(app.Exe).Equals("EXCEL.EXE", StringComparison.OrdinalIgnoreCase) ? ExcelSelections.Of(app.Pid) : null;
+        string? aiTurn = null;
+        if (ToolCatalog.IsAiChatApp(app.Exe))
+        {
+            if (verb is "copy" or "cut") aiTurn = context.AiApps.LastTurn(window);
+            else if (clipSeq != 0) context.AiApps.Pasted(window, clipSeq, context.Lineage.IsBitmap(clipSeq) == true);
+        }
+        return DesktopEvents.InputPayload(keys, clipSeq != 0 ? clipSeq : null, via, aiTurn, range);
     }
 
     private RawSubject WindowSubject(nint top)
@@ -305,17 +343,43 @@ public sealed class InputSource(DesktopContext context) : ISource
     internal static RawSubject? KeySubject(FocusFact? focusAtKeyTime, int foregroundPid) =>
         focusAtKeyTime != null && focusAtKeyTime.Pid == foregroundPid ? focusAtKeyTime.Subject : null;
 
-    private RawEvent? Click(string verb, DateTimeOffset t, int x, int y, UiaWorker worker)
+    /// <summary>A click, and — when the clicked element is a Paste / Copy / Cut command (menu item, ribbon or toolbar
+    /// button, an AI answer's Copy button) — the paste / copy / cut it gives (<c>via: command</c>, right after the click,
+    /// so effects such as Excel's SheetChange are attributed to it). A click on a desktop AI app's Send button also
+    /// sends a prompt.</summary>
+    private IEnumerable<RawEvent> Click(string verb, DateTimeOffset t, int x, int y, long clipSeq, UiaWorker worker)
     {
+        if (ClickOnly(verb, t, x, y, worker, out var res, out var top) is not { } click) yield break;
+        yield return click;
+        if (verb != "click" || res == null || click.App is not { } app) yield break;
+        if (ClipboardCommands.Classify(res.Info.Name, res.Info.ControlTypeId) is { } command)
+        {
+            if (command is "copy" or "cut") context.CopyInputSeen();
+            yield return new RawEvent(SourceNames.Input, t + TimeSpan.FromTicks(1), command, click.Subject)
+            {
+                App = app,
+                AlsoFrom = [SourceNames.Uia],
+                Payload = ClipboardInput(command, app, top, clipSeq, "command"),
+            };
+        }
+        else if (ToolCatalog.IsAiChatApp(app.Exe) && AiAppTurns.IsSendButton(res.Info.Name, res.Info.ControlTypeId)
+                 && AiPrompt(new KeyContext(top, app.Pid, app, null), t + TimeSpan.FromTicks(1), worker) is { } prompt)
+            yield return prompt;
+    }
+
+    private RawEvent? ClickOnly(string verb, DateTimeOffset t, int x, int y, UiaWorker worker, out Resolved? res, out long topLevel)
+    {
+        res = null;
+        topLevel = 0;
         if (context.IsPaused) return null; // paused: no element lookup (the event would be discarded anyway)
         nint top = Win.Root(Win.FromPoint(x, y));
+        topLevel = top;
         if (top == 0) return null;
         int pid = Win.Pid(top);
         var exe = Processes.Exe(pid);
         if (!context.Allowed(exe)) return null;
         var app = Processes.App(pid, top);
         string? partial = null;
-        Resolved? res = null;
         if (context.Ping.IsSlow(pid, context.Clock())) partial = "target_slow";
         else if (!worker.TryRun(c => Resolve.FromPoint(c, x, y, top, context), out res, out var err)) partial = err;
         var topClass = Win.ClassName(top);
@@ -334,5 +398,144 @@ public sealed class InputSource(DesktopContext context) : ISource
             PartialReason = partial,
             Payload = DesktopEvents.InputPayload(null),
         };
+    }
+
+    // ------------------------------------------------------------------ screen captures (docs/lineage.md#screen-captures)
+
+    private int _downX, _downY;
+    private string? _overlayExe;
+    private List<TopWindow>? _zOrder;
+    private bool _centreTried = true;
+
+    /// <summary>A left press while a capture tool's overlay is in front (or under the pointer): the region's first
+    /// corner, and the windows in z-order now (the overlay and wintrail excluded). Arms the hook for the release.</summary>
+    private void CaptureDown(int x, int y, DateTimeOffset t)
+    {
+        _ = t;
+        if (!context.Options.ObserveCaptures || context.IsPaused) { _captureArmed = false; return; }
+        nint fg = Win.Foreground();
+        int pid = fg != 0 ? Win.Pid(fg) : 0;
+        var exe = Processes.Exe(pid);
+        if (!ToolCatalog.IsCaptureOverlay(exe))
+        {
+            nint under = Win.Root(Win.FromPoint(x, y));
+            pid = under != 0 ? Win.Pid(under) : 0;
+            exe = Processes.Exe(pid);
+        }
+        if (!ToolCatalog.IsCaptureOverlay(exe)) { _captureArmed = false; _zOrder = null; return; }
+        _overlayExe = Path.GetFileName(exe!.Replace('\\', '/'));
+        _downX = x;
+        _downY = y;
+        _zOrder = CaptureOs.ZOrder(new HashSet<int> { pid, Environment.ProcessId });
+        _captureArmed = true;
+    }
+
+    /// <summary>The release in the overlay: a drag is a region, a click a window (the one under the point).</summary>
+    private void CaptureUp(int x, int y, DateTimeOffset t)
+    {
+        _captureArmed = false;
+        if (_zOrder == null || _overlayExe == null) return;
+        var rect = CaptureRect.FromCorners(_downX, _downY, x, y);
+        bool drag = CaptureRegion.IsDrag(rect);
+        var region = drag ? rect : _zOrder.FirstOrDefault(w => w.Rect.Contains(x, y))?.Rect;
+        var hits = region is { } r ? CaptureRegion.Select(_zOrder, r) : [];
+        context.Lineage.StartCapture(new PendingCapture(t, _overlayExe, drag ? "region" : region != null ? "window" : "unknown", region,
+            hits.Select(h => CapturedEntry(h.Window)).ToList()));
+        _centreTried = !drag;
+        _zOrder = null;
+    }
+
+    /// <summary>A window under a capture as recorded: exe, ref and title for applications that are recorded, the
+    /// marker for the others (never-recorded applications, password managers).</summary>
+    private System.Text.Json.Nodes.JsonObject CapturedEntry(TopWindow w)
+    {
+        bool recorded = context.Allowed(w.Exe);
+        return CaptureRegion.CapturedEntry(recorded, w.Exe, recorded ? context.Refs.TopLevel(w.Hwnd, Win.ClassName((nint)w.Hwnd)) : null, recorded ? w.Title : null, null);
+    }
+
+    /// <summary>Capture keys: PrintScreen (full screen), Alt+PrintScreen (the window in front), Win+PrintScreen, and
+    /// Win+Shift+S (the snipping overlay, which then gives the region). Win+V opens the clipboard history.</summary>
+    private void CaptureKey(string? keys, KeyContext ctx, DateTimeOffset t)
+    {
+        if (keys == null || !context.Options.ObserveCaptures || context.IsPaused) return;
+        if (keys == "Win+V") { context.Lineage.HistoryOpened(t); return; }
+        string? mode = keys switch
+        {
+            "PrintScreen" or "Win+PrintScreen" or "Ctrl+PrintScreen" or "Shift+PrintScreen" => "fullscreen",
+            "Alt+PrintScreen" => "window",
+            "Shift+Win+S" => "unknown",
+            _ => null,
+        };
+        if (mode == null) return;
+        var captured = new List<System.Text.Json.Nodes.JsonObject>();
+        CaptureRect? rect = null;
+        if (mode != "unknown" && ctx.Foreground != 0)
+        {
+            var bounds = CaptureOs.Bounds((nint)ctx.Foreground);
+            captured.Add(CapturedEntry(new TopWindow(ctx.Foreground, ctx.Pid, ctx.App?.Exe, Win.Text((nint)ctx.Foreground), bounds ?? default)));
+            if (mode == "window") rect = bounds;
+        }
+        context.Lineage.StartCapture(new PendingCapture(t, mode == "unknown" ? "ScreenClippingHost.exe" : "PrintScreen", mode, rect, captured));
+        _centreTried = true;
+    }
+
+    /// <summary>Once the overlay is gone: the UI Automation element at the region's centre, when its application is
+    /// recorded and answers a ping (never while the overlay covers it).</summary>
+    private void CaptureElement(UiaWorker worker)
+    {
+        if (_centreTried) return;
+        var c = context.Lineage.Capture;
+        if (c?.Rect is not { } r) { _centreTried = true; return; }
+        if (ToolCatalog.IsCaptureOverlay(Processes.Exe(Win.Pid(Win.Foreground())))) return; // still in front
+        _centreTried = true;
+        if (context.Clock() - c.Time > TimeSpan.FromSeconds(5)) return;
+        var (cx, cy) = CaptureRegion.Centre(r);
+        nint top = Win.Root(Win.FromPoint(cx, cy));
+        if (top == 0) return;
+        int pid = Win.Pid(top);
+        var exe = Processes.Exe(pid);
+        if (!context.Allowed(exe) || context.Ping.IsSlow(pid, context.Clock()) || !Win.Ping(top, 200)) return;
+        if (!worker.TryRun(w => Resolve.FromPoint(w, cx, cy, top, context), out var res, out _) || res == null || res.Info.Pid != pid) return;
+        var topClass = Win.ClassName(top);
+        var topRef = context.Refs.TopLevel(top, topClass);
+        var subject = DesktopEvents.ElementSubject(res.Info, context.Refs, topRef, exe, topClass, Win.Text(top));
+        context.Lineage.UpdateCapture(p => p with
+        {
+            ElementRef = subject.Ref,
+            Captured = p.Captured.Select(e => (string?)e["windowRef"] == topRef && subject.Ref != null
+                ? CaptureRegion.CapturedEntry(true, (string?)e["exe"], topRef, (string?)e["title"], subject.Ref) : e).ToList(),
+        });
+    }
+
+    // ------------------------------------------------------------------ desktop AI apps (docs/lineage.md#desktop-ai-apps)
+
+    /// <summary>A prompt sent in a desktop AI app: the composer (the focused element) is read once, now, to classify and
+    /// hash it; the text is kept only while the value window is on (the privacy filter checks again by event time).</summary>
+    private RawEvent? AiPrompt(KeyContext ctx, DateTimeOffset t, UiaWorker worker)
+    {
+        if (ctx.App is not { } app || context.IsPaused || ctx.Foreground == 0) return null;
+        var exe = Path.GetFileName(app.Exe.Replace('\\', '/'));
+        string? text = null;
+        if (!context.Options.ValueDenyApps.Contains(exe) && !context.Ping.IsSlow(app.Pid, context.Clock()))
+            worker.TryRun(c => ComposerText(c, app.Pid), out text, out _);
+        bool keep = context.Options.TemporaryValues?.Invoke() == true;
+        var (subject, payload) = context.AiApps.Prompt(app.Exe, ctx.Foreground, Win.Text((nint)ctx.Foreground), text, keep);
+        text = null; // the text goes no further than the classifier, the hash and (in the value window) the payload
+        return new RawEvent(SourceNames.Input, t, "ai_prompt", subject with { TopLevelRef = context.Refs.TopLevel(ctx.Foreground, Win.ClassName((nint)ctx.Foreground)) })
+        {
+            App = app,
+            AlsoFrom = [SourceNames.Uia],
+            Payload = payload,
+        };
+    }
+
+    /// <summary>The focused element's value, when it is an editable, non-password element of <paramref name="pid"/>.</summary>
+    private static string? ComposerText(UiaWorker.Ctx c, int pid)
+    {
+        var e = c.Auto.GetFocusedElementBuildCache(c.Cache);
+        if (e == null) return null;
+        var info = Uia.Extract(e);
+        if (info.Pid != pid || info.IsPassword || !info.HasValue) return null;
+        return e.GetCurrentPropertyValue(UiaIds.ValueValue) as string;
     }
 }

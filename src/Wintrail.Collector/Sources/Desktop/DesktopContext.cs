@@ -13,7 +13,14 @@ public sealed class DesktopContext
         Options = options;
         Values = new ValuePolicy(options.ReadValues, options.ValueDenyApps, options.TemporaryValues);
         Ping = new ResponsivenessTracker(options.SlowThreshold, options.SlowBackoff);
+        AiApps = new AiAppTurns(Refs, options.AiHashKey);
     }
+
+    /// <summary>Lineage facts shared by the input and clipboard sources (capture in progress, Win+V, image clipboards).</summary>
+    public Lineage.LineageState Lineage { get; } = new();
+
+    /// <summary>AI chat turns of desktop AI apps (docs/lineage.md#desktop-ai-apps).</summary>
+    public AiAppTurns AiApps { get; }
 
     public DesktopOptions Options { get; }
     public RefRegistry Refs { get; } = new();

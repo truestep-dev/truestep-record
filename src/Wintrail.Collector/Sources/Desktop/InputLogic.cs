@@ -17,7 +17,7 @@ public enum KeyKind
     None,
     /// <summary>Typing (characters, Backspace, arrows, Home/End/PageUp/PageDown …): coalesced <c>key</c>, no content.</summary>
     Typing,
-    /// <summary>Enter, Escape, Delete or Tab (optionally with Shift): its own <c>key</c> with <c>keys</c>.</summary>
+    /// <summary>Enter, Escape, Delete, Tab or PrintScreen (optionally with Shift): its own <c>key</c> with <c>keys</c>.</summary>
     Command,
     /// <summary>A modifier combination (Ctrl / Alt / Win + key) or a function key: <c>shortcut</c> with <c>keys</c>.</summary>
     Shortcut,
@@ -50,7 +50,7 @@ public sealed class KeyClassifier
 {
     public const int VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12, VK_LWIN = 0x5B, VK_RWIN = 0x5C,
         VK_LSHIFT = 0xA0, VK_RSHIFT = 0xA1, VK_LCONTROL = 0xA2, VK_RCONTROL = 0xA3, VK_LMENU = 0xA4, VK_RMENU = 0xA5,
-        VK_TAB = 0x09, VK_RETURN = 0x0D, VK_ESCAPE = 0x1B, VK_INSERT = 0x2D, VK_DELETE = 0x2E, VK_F1 = 0x70, VK_F24 = 0x87;
+        VK_TAB = 0x09, VK_RETURN = 0x0D, VK_ESCAPE = 0x1B, VK_SNAPSHOT = 0x2C, VK_INSERT = 0x2D, VK_DELETE = 0x2E, VK_F1 = 0x70, VK_F24 = 0x87;
 
     private readonly HashSet<int> _down = [];
     public Modifiers Held { get; private set; }
@@ -139,7 +139,7 @@ public sealed class KeyClassifier
         {
             if (shift && vk == VK_INSERT) return new(KeyKind.Paste, "Shift+Insert");
             if (shift && vk == VK_DELETE) return new(KeyKind.Cut, "Shift+Delete");
-            if (vk is VK_RETURN or VK_ESCAPE or VK_DELETE or VK_TAB) return new(KeyKind.Command, ShortcutFormatter.Format(false, false, shift, false, vk));
+            if (vk is VK_RETURN or VK_ESCAPE or VK_DELETE or VK_TAB or VK_SNAPSHOT) return new(KeyKind.Command, ShortcutFormatter.Format(false, false, shift, false, vk));
             return new(KeyKind.Typing);
         }
         var keys = ShortcutFormatter.Format(ctrl, alt, shift, win, vk);

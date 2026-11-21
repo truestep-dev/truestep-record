@@ -413,6 +413,9 @@ and private copyFor (c: Ctx) (u: Event) =
                 c.events |> List.exists (fun e -> e.verb = "clipboard_update" && e.seq < u.seq && (match clipSeqOf e with Some n -> n > a && n < b | None -> false))
             if between then Some(cp, Link.Inferred(tr c "直前のコピー（間に別のクリップボード変更あり）" "the copy just before (another clipboard change in between)"))
             else Some(cp, Link.Certain(tr c "コピー後の最初のクリップボード変更（同じアプリ）" "the first clipboard change after the copy, same application"))
+        | None, _ when (match cp.payload with Some(Payload.Input(aiTurn = Some _)) -> true | _ -> false) && (u.t - cp.t).TotalSeconds <= 1.0 ->
+            // an answer's Copy button (the page's copy carries no clipboard number): the change right after it
+            Some(cp, Link.Certain(tr c "回答のコピー直後のクリップボード変更（同じアプリ、1 秒以内）" "the clipboard change right after the answer's copy (same application, within 1 s)"))
         | _ when u.causedBy = Some cp.seq ->
             Some(cp, Link.Inferred(tr c "直前のコピー（同じアプリ、2 秒以内）" "the copy just before (same application, within 2 s)"))
         | _ -> Some(cp, Link.Inferred(tr c $"{secondsBetween cp.t u.t} 秒前のコピー（同じアプリ）" $"the copy {secondsBetween cp.t u.t} s earlier (same application)"))

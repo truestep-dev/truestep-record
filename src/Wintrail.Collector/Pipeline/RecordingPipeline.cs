@@ -65,6 +65,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             _ => Interlocked.Increment(ref _channelDropped));
         var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage };
         var privacy = new PrivacyFilter(options.Privacy);
+        var linker = new LineageLinker();
         var encoder = new EventEncoder(options.RecordingId);
         var elements = options.Elements is { } catalog && options.SaveElements != null
             ? new ElementTableWriter(options.RecordingId, catalog, privacy) : null;
@@ -74,7 +75,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
 
         void Emit(FusedEvent f)
         {
-            f = WithKnownPath(f, options.Elements);
+            f = linker.Apply(WithKnownPath(f, options.Elements));
             if (privacy.Apply(f) is not { } ok) return;
             var o = encoder.Encode(ok);
             writer.Write(o, privacy.LastHadWindowData);

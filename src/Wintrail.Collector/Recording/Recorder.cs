@@ -102,6 +102,7 @@ public sealed class Recorder : IDisposable
                 KeepChromeChanges = config.KeepChromeChanges,
                 Folders = privacy.AllowedFolders,
                 Hash = privacyFilter.Hash,
+                AiHashKey = privacy.HashKey is { } aiKey ? AiHash.DeriveKey(aiKey) : null,
                 IsPaused = store.IsPaused,
                 Log = log,
             });
