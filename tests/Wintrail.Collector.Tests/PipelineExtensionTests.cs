@@ -106,3 +106,57 @@ public class PipelineExtensionTests
         Assert.Equal(json, Wintrail.Schema.Json.serializeIndented(table));           // round trip
     }
 }
+
+/// <summary>Review 2, minor 3: the pipeline noticed a pause up to a second late and wrote what happened meanwhile.</summary>
+public class PauseCutoffTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(9));
+    private static readonly RawApp App = new(1, "app.exe");
+
+    [Fact]
+    public void FusionDiscardsWhatIsHeldFromThePauseOn()
+    {
+        var f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500));
+        f.Push(new RawEvent(SourceNames.Input, T0, "key", new RawSubject("Element") { Ref = "e1" }) { App = App });
+        f.Push(new RawEvent(SourceNames.Input, T0.AddMilliseconds(600), "key", new RawSubject("Element") { Ref = "e1" }) { App = App });
+        f.Push(new RawEvent(SourceNames.Uia, T0.AddMilliseconds(700), "value_change", new RawSubject("Element") { Ref = "e1" }) { App = App });
+        var kept = f.FlushBefore(T0.AddMilliseconds(500), out int dropped);
+        Assert.Equal([T0], kept.Select(k => k.Event.Time));
+        Assert.Equal(2, dropped);
+        Assert.Equal(0, f.PendingCount);
+    }
+
+    private sealed class Typing(DateTimeOffset[] times) : ISource
+    {
+        public string Name => SourceNames.Input;
+        public SourceHealth Health { get; } = new();
+        public async Task RunAsync(System.Threading.Channels.ChannelWriter<RawEvent> output, CancellationToken ct)
+        {
+            foreach (var t in times) await output.WriteAsync(new RawEvent(SourceNames.Input, t, "key", new RawSubject("Element") { Ref = "e1" }) { App = App }, ct);
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+    }
+
+    [Fact]
+    public async Task EventsAfterThePauseBeganAreNotWrittenAlthoughThePauseIsNoticedLater()
+    {
+        var now = T0;
+        var pausedAt = T0.AddMilliseconds(400);
+        var src = new Typing([T0.AddMilliseconds(100), T0.AddMilliseconds(500), T0.AddMilliseconds(800)]);
+        var sw = new StringWriter();
+        using (var writer = new JsonlWriter(sw))
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
+            await new RecordingPipeline([src], new PipelineOptions
+            {
+                RecordingId = "rec-x",
+                Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" } },
+                Clock = () => now = now.AddMilliseconds(100),
+                IsPaused = () => now >= T0.AddMilliseconds(1200),   // noticed 800 ms after the pause began
+                PausedSince = () => pausedAt,
+            }, writer).RunAsync(cts.Token);
+        var keys = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => System.Text.Json.Nodes.JsonNode.Parse(l)!)
+            .Where(n => (string)n["verb"]! == "key").ToList();
+        var key = Assert.Single(keys);                                  // only the key before the pause
+        Assert.Equal(T0.AddMilliseconds(100), DateTimeOffset.Parse((string)key["t"]!, System.Globalization.CultureInfo.InvariantCulture));
+    }
+}

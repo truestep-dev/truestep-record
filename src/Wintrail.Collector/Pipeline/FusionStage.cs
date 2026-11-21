@@ -87,6 +87,16 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
         return all;
     }
 
+    /// <summary>Pausing: emits what happened before <paramref name="cutoff"/> and discards what is still held from that
+    /// moment on (the recorder notices a pause up to a second late). Returns the number discarded in <paramref name="dropped"/>.</summary>
+    public IReadOnlyList<FusedEvent> FlushBefore(DateTimeOffset cutoff, out int dropped)
+    {
+        var before = _pending.Where(p => p.FirstTime < cutoff).OrderBy(p => p.FirstTime).Select(ToFused).ToList();
+        dropped = _pending.Count - before.Count;
+        _pending.Clear();
+        return before;
+    }
+
     public int PendingCount => _pending.Count;
 
     private static FusedEvent ToFused(Pending p)

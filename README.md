@@ -23,7 +23,7 @@ events so it can help you understand where your time goes.
 | **No keystroke contents** | Input is recorded as a *fact* ("key", "click", "paste", or a shortcut such as Ctrl+S), never as typed text. |
 | **Values are not read by default** | Field and cell values are `NotRead` unless you enable value reading; read values are masked (type, length, keyed hash) unless you allowlist the application. Password fields are always masked. |
 | **Allowlist** | Nothing is recorded from an application until you allow it (`--allow EXCEL.EXE,...`). File events only for folders you list. Password managers are always excluded. |
-| **Pause** | `wintrail pause` (or the tray menu) stops recording immediately (events are discarded, not buffered) until `wintrail resume`. |
+| **Pause** | `wintrail pause` (or the tray menu) stops recording until `wintrail resume`: nothing from the moment of the pause on is written (the recorder notices the flag within a second and discards what it still holds from that moment; sources stop reading the clipboard, values and UI details). |
 | **Purge** | `wintrail purge --yes` deletes every recording *and* the hash key, so old hashes cannot be linked to new data. |
 | **Local only** | Recordings stay in `%LOCALAPPDATA%\wintrail`. wintrail never sends data anywhere. Claude sees only what you ask for through MCP. |
 

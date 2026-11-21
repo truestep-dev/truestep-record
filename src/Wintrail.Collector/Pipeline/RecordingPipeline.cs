@@ -25,6 +25,9 @@ public sealed class PipelineOptions
     public TimeSpan HealthInterval { get; init; } = TimeSpan.FromMinutes(1);
     /// <summary>Polled about once a second; true = pause (events are discarded, not buffered).</summary>
     public Func<bool> IsPaused { get; init; } = static () => false;
+    /// <summary>When the current pause began (null = unknown). Events still held from that moment on are discarded when
+    /// the pause is noticed.</summary>
+    public Func<DateTimeOffset?> PausedSince { get; init; } = static () => null;
     public Func<DateTimeOffset> Clock { get; init; } = static () => DateTimeOffset.Now;
     public Action<string> Log { get; init; } = static _ => { };
 }
@@ -119,7 +122,16 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                     bool p = options.IsPaused();
                     if (p != paused)
                     {
-                        EmitAll(fusion.FlushAll());
+                        if (p)
+                        {
+                            // the flag is polled once a second: what happened after the pause began is still held by
+                            // the fusion stage (1.5 s) and is discarded, not written
+                            var since = options.PausedSince() is { } s && s <= now ? s : now;
+                            EmitAll(fusion.FlushBefore(since, out _));
+                            while (channel.Reader.TryRead(out var late)) if (late.Time < since) EmitAll(fusion.Push(late));
+                            EmitAll(fusion.FlushBefore(since, out _));
+                        }
+                        else EmitAll(fusion.FlushAll());
                         paused = p;
                         Recorder("recording_state", new JsonObject { ["kind"] = "Recording", ["state"] = p ? "Paused" : "Resumed", ["reason"] = "user" });
                     }

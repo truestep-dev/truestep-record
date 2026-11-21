@@ -89,7 +89,7 @@ public sealed class Recorder : IDisposable
             });
             var sources = new List<ISource>
             {
-                new ExcelSource(ExcelSourceOptions.ForPrivacy(privacy.AllowsApp, config.ReadValues, denyValues, log)),
+                new ExcelSource(ExcelSourceOptions.ForPrivacy(privacy.AllowsApp, config.ReadValues, denyValues, log, () => desktop.IsPaused)),
             };
             sources.AddRange(DesktopSources.Create(desktop));
 
@@ -102,6 +102,7 @@ public sealed class Recorder : IDisposable
                 RecordingId = id,
                 Privacy = privacy,
                 IsPaused = store.IsPaused,
+                PausedSince = store.PausedSince,
                 Elements = desktop.Refs,
                 SaveElements = sink.SaveElements,
                 Log = log,

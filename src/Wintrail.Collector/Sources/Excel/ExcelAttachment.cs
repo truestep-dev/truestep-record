@@ -32,6 +32,7 @@ internal sealed class ExcelAttachment
     public long Processed, ProcessErrors, ComTotalMs;
 
     private readonly Func<int> _attachedCount;
+    private long _pausedSkipped;
 
     public ExcelAttachment(IntPtr xlMain, ExcelSourceOptions opt, Action<RawEvent> emit, SourceHealth health, ManualResetEvent stop, Func<int> attachedCount)
     {
@@ -113,7 +114,7 @@ internal sealed class ExcelAttachment
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
             if (sink != null)
                 _opt.Log($"detached from Excel pid={Pid}: invocations={sink.Invocations} (ignored={sink.Ignored}: not subscribed) " +
-                    $"processed={Processed} errors={ProcessErrors} byEvent={{{DescribeCounts(sink.CountsByDispId)}}} " +
+                    $"processed={Processed} errors={ProcessErrors} pausedSkipped={Interlocked.Read(ref _pausedSkipped)} byEvent={{{DescribeCounts(sink.CountsByDispId)}}} " +
                     $"droppedQueued={dropped} comLiveOnThread={liveOnThread} comReleaseErrors={ComLeakTracker.ReleaseErrors}" +
                     (AttachError != null ? $" error={AttachError}" : ""));
             Finished = true;
@@ -155,6 +156,7 @@ internal sealed class ExcelAttachment
     /// <summary>Handles one event. Only BORROWS the event's COM arguments (the QueuedEvent owns and releases them).</summary>
     private void Process(QueuedEvent ev)
     {
+        if (_opt.IsPaused()) { Interlocked.Increment(ref _pausedSkipped); return; } // paused: no calls into Excel, nothing read
         var sw = Stopwatch.StartNew();
         string name = AppEventIds.Names.GetValueOrDefault(ev.DispId, $"0x{ev.DispId:X}");
         var info = new ExcelInfo();

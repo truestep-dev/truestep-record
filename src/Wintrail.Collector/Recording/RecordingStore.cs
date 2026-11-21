@@ -50,6 +50,14 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
 
     public bool IsPaused(DateTimeOffset now) => ReadPause() is { } p && (p.Until is not { } until || now < until);
 
+    /// <summary>When the pause flag was last written (the start of the current pause), or null when not paused.</summary>
+    public DateTimeOffset? PausedSince()
+    {
+        if (!IsPaused()) return null;
+        try { return File.Exists(ControlFile) ? new DateTimeOffset(File.GetLastWriteTimeUtc(ControlFile), TimeSpan.Zero).ToLocalTime() : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     /// <summary>End of a timed pause (<c>wintrail</c> tray "Pause for 15 min"), or null (not paused, or until resumed).</summary>
     public DateTimeOffset? PausedUntil() => ReadPause()?.Until;
 

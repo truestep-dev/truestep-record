@@ -6,13 +6,17 @@ namespace Wintrail.Collector.Sources.Excel;
 
 public sealed class ExcelSourceOptions
 {
+    /// <summary>The recording is paused: events are not read from Excel (no COM calls, no cell values).</summary>
+    public Func<bool> IsPaused { get; init; } = static () => false;
+
     /// <summary>Attach to Excel at all. False when EXCEL.EXE is not allowed (<see cref="ForPrivacy"/>).</summary>
     public bool Enabled { get; init; } = true;
 
     /// <summary>Options that follow the user's choices: attach only when EXCEL.EXE is allowed; read cell values only
     /// when values are on and EXCEL.EXE is not on the value deny list.</summary>
-    public static ExcelSourceOptions ForPrivacy(Func<string, bool> isAllowed, bool readValues, IEnumerable<string> valueDenyApps, Action<string> log) => new()
+    public static ExcelSourceOptions ForPrivacy(Func<string, bool> isAllowed, bool readValues, IEnumerable<string> valueDenyApps, Action<string> log, Func<bool>? isPaused = null) => new()
     {
+        IsPaused = isPaused ?? (static () => false),
         Enabled = isAllowed("EXCEL.EXE"),
         ReadValues = readValues && !valueDenyApps.Contains("EXCEL.EXE", StringComparer.OrdinalIgnoreCase),
         Log = log,

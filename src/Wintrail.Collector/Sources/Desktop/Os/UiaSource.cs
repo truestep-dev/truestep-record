@@ -131,7 +131,7 @@ public sealed class UiaSource(DesktopContext context) : ISource
         using var worker = new UiaWorker("paths", _opt.UiaTimeout);
         await foreach (var (element, pid, elementRef, top, attempt) in _pathRequests.Reader.ReadAllAsync().ConfigureAwait(false))
         {
-            if (_stopping || context.Refs.HasPath(elementRef)) continue;
+            if (_stopping || context.Refs.HasPath(elementRef) || context.IsPaused) continue; // paused: no reads
             if (context.Ping.IsSlow(pid, context.Clock()))
             {
                 if (attempt < 3)
