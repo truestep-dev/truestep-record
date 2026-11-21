@@ -15,8 +15,14 @@ public static class FileRules
                || name.EndsWith(".crdownload", StringComparison.OrdinalIgnoreCase)
                || name.EndsWith(".partial", StringComparison.OrdinalIgnoreCase)
                || name.EndsWith(".part", StringComparison.OrdinalIgnoreCase)
-               || (name.StartsWith('~') && name.EndsWith(".TMP", StringComparison.OrdinalIgnoreCase));
+               || (name.StartsWith('~') && name.EndsWith(".TMP", StringComparison.OrdinalIgnoreCase))
+               || IsOfficeTempName(name);
     }
+
+    /// <summary>Office saves through a temp file named with 8 hex digits and no extension ("8FA87100"), then renames it
+    /// to the real name.</summary>
+    private static bool IsOfficeTempName(string name) =>
+        name.Length == 8 && name.All(char.IsAsciiHexDigit);
 
     /// <summary>
     /// Temporary files are not reported, except a rename to a real name (a finished download: x.crdownload → x.pdf;

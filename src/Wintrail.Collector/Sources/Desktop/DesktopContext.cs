@@ -40,6 +40,11 @@ public sealed class DesktopContext
     internal Action<long, int, string, string>? Subscribe { get; set; }
     internal Action<long>? Unsubscribe { get; set; }
 
+    private long _copyInputs;
+    /// <summary>Copy / cut inputs seen so far (the clipboard source uses it to tell a re-copy from a delayed render).</summary>
+    public long CopyInputs => Interlocked.Read(ref _copyInputs);
+    internal void CopyInputSeen() => Interlocked.Increment(ref _copyInputs);
+
     /// <summary>Whether wintrail may look into this application at all (the privacy allowlist).</summary>
     public bool Allowed(string? exe) =>
         exe != null && (Options.IsAppAllowed?.Invoke(Path.GetFileName(exe.Replace('\\', '/'))) ?? true);

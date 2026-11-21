@@ -113,7 +113,6 @@ public sealed class WinEventSource(DesktopContext context) : ISource
     // ------------------------------------------------------------------ enrichment thread
 
     private readonly Dictionary<string, RawValue> _lastValue = [];
-    private readonly Dictionary<nint, long> _dialogSummarized = [];
 
     private void Enrich(ChannelWriter<RawEvent> output, UiaWorker worker, CancellationToken ct)
     {
@@ -176,7 +175,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
 
         if (dialog && verb is "window_show" or "dialog_open")
         {
-            yield return DialogOpen(f, w, fact, ownerRoot, worker);
+            if (DialogOpen(f, w, fact, ownerRoot, worker) is { } open) yield return open;
             yield break;
         }
         if (dialog && verb == "dialog_close")
@@ -189,8 +188,9 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         var ev = DesktopEvents.Window(SourceNames.WinEvent, f.T, verb, fact, context.Refs);
         // Office and WPF dialogs raise no DIALOGSTART and may show before their title / owner state is set: open the
         // dialog on its first window event that identifies it
-        if (dialog && verb is "foreground" or "title_change" && !context.Refs.IsDialogOpen(ev.Subject.Ref!))
-            yield return DialogOpen(f, w, fact, ownerRoot, worker);
+        if (dialog && verb is "foreground" or "title_change" && !context.Refs.IsDialogOpen(ev.Subject.Ref!)
+            && DialogOpen(f, w, fact, ownerRoot, worker) is { } opened)
+            yield return opened;
         yield return ev;
         if (dialog && verb is "window_hide" or "window_destroy" && context.Refs.DialogClosed(ev.Subject.Ref!))
             yield return DesktopEvents.Window(SourceNames.WinEvent, f.T, "dialog_close", fact, context.Refs);
@@ -200,35 +200,45 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         {
             context.Unsubscribe?.Invoke(w);
             context.Refs.Forget(w);
-            _dialogSummarized.Remove(w);
+            _dialogFirst.Remove(w);
         }
     }
 
-    private RawEvent DialogOpen(Fact f, nint w, WindowFact fact, nint ownerRoot, UiaWorker worker)
+    /// <summary>First report of each dialog: when, and whether it had its contents.</summary>
+    private readonly Dictionary<nint, (DateTimeOffset t, long seenAt, bool complete)> _dialogFirst = [];
+    internal static readonly TimeSpan DialogFillIn = TimeSpan.FromSeconds(1);
+
+    /// <summary>dialog_open once per dialog (see <see cref="DialogReports"/>); null = nothing to write.</summary>
+    private RawEvent? DialogOpen(Fact f, nint w, WindowFact fact, nint ownerRoot, UiaWorker worker)
     {
+        long now = Environment.TickCount64;
+        bool open = _dialogFirst.TryGetValue(w, out var first) && context.Refs.IsDialogOpen(context.Refs.TopLevel(w, dialog: true));
+        if (open && (first.complete || now - first.seenAt >= DialogFillIn.TotalMilliseconds)) return null; // nothing to add: no UIA call
+
         List<DialogChild>? children = null;
         string? partial = null, container = null;
         var also = new List<string>();
-        long now = Environment.TickCount64;
-        bool recent = _dialogSummarized.TryGetValue(w, out var at) && now - at < 1000;
-        if (!recent)
+        if (context.Ping.IsSlow(f.Pid, context.Clock())) partial = "target_slow";
+        else if (worker.TryRun(c => Uia.DialogChildren(c, w), out var found, out var err))
         {
-            if (context.Ping.IsSlow(f.Pid, context.Clock())) partial = "target_slow";
-            else if (worker.TryRun(c => Uia.DialogChildren(c, w), out var found, out var err))
-            {
-                (children, container) = found;
-                also.Add(SourceNames.Uia);
-                if (_dialogSummarized.Count > 1000) _dialogSummarized.Clear();
-                _dialogSummarized[w] = now;
-            }
-            else partial = err;
+            (children, container) = found;
+            also.Add(SourceNames.Uia);
         }
+        else partial = err;
+
+        var action = DialogReports.Decide(open, first.complete, partial == null, TimeSpan.FromMilliseconds(now - first.seenAt), DialogFillIn);
+        if (action == DialogReports.Action.Skip) return null;
         if (string.IsNullOrEmpty(fact.Title) && !string.IsNullOrWhiteSpace(container)) fact = fact with { Title = container };
         var ownerApp = ownerRoot != 0 ? Processes.App(Win.Pid(ownerRoot), ownerRoot) : null;
-        var e = DesktopEvents.Window(SourceNames.WinEvent, f.T, "dialog_open", fact, context.Refs, children, ownerApp);
+        var t = action == DialogReports.Action.FillIn ? first.t : f.T; // same time: fused into the held first report
+        var e = DesktopEvents.Window(SourceNames.WinEvent, t, "dialog_open", fact, context.Refs, children, ownerApp);
         context.Refs.DialogOpened(e.Subject.Ref!);
-        // a report without children (repeat within 1 s) must not make the fused event partial or empty
-        return e with { AlsoFrom = also, PartialReason = partial, Payload = recent ? null : e.Payload };
+        if (_dialogFirst.Count > 1000) _dialogFirst.Clear();
+        _dialogFirst[w] = action == DialogReports.Action.FillIn ? (first.t, first.seenAt, true) : (f.T, now, partial == null);
+        // a fill-in reports UIA's content for the same fact: as a UIA report it is fused without counting as a repeat
+        return action == DialogReports.Action.FillIn
+            ? e with { Source = SourceNames.Uia, AlsoFrom = [SourceNames.WinEvent] }
+            : e with { AlsoFrom = also, PartialReason = partial };
     }
 
     private RawEvent? ElementEvent(Fact f, RawApp? app, string exe, UiaWorker worker)

@@ -227,6 +227,7 @@ public sealed class InputSource(DesktopContext context) : ISource
                     else
                     {
                         Write(Slice(slicer.Interrupt()));
+                        if (fact.Kind is KeyKind.Copy or KeyKind.Cut) context.CopyInputSeen();
                         deferred.Enqueue((t, fact, ctx));
                     }
                 }

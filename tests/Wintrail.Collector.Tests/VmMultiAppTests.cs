@@ -143,3 +143,65 @@ public class VmMultiAppTests
         Assert.False(new DesktopOptions().OfficeCommandBars);                         // dropped by default
     }
 }
+
+/// <summary>Follow-ups from the second multi-application run (wintrail-wt-multi2).</summary>
+public class VmMultiApp2Tests
+{
+    private static readonly DateTimeOffset T = new(2026, 11, 21, 6, 28, 0, TimeSpan.Zero);
+    private static readonly RawApp Notepad = new(1488, "notepad.exe", "*Untitled - Notepad", "Win32");
+
+    /// <summary>1: Notepad's Save As gave dialog_open twice (seq 39 partial uia_timeout with no buttons, seq 47 with
+    /// buttons 0.57 s later); Excel's Save As twice (seq 127, 138, both target_slow).</summary>
+    [Fact]
+    public void DialogOpenIsReportedOnceAndALateReadFillsItIn()
+    {
+        var fill = TimeSpan.FromSeconds(1);
+        Assert.Equal(DialogReports.Action.Emit, DialogReports.Decide(false, false, false, TimeSpan.Zero, fill));
+        Assert.Equal(DialogReports.Action.FillIn, DialogReports.Decide(true, false, true, TimeSpan.FromMilliseconds(573), fill)); // Notepad
+        Assert.Equal(DialogReports.Action.Skip, DialogReports.Decide(true, false, false, TimeSpan.FromMilliseconds(634), fill));  // Excel: still slow
+        Assert.Equal(DialogReports.Action.Skip, DialogReports.Decide(true, true, true, TimeSpan.FromMilliseconds(100), fill));
+        Assert.Equal(DialogReports.Action.Skip, DialogReports.Decide(true, false, true, TimeSpan.FromSeconds(2), fill));         // already written
+
+        // the fill-in carries the first report's time and is fused into it by the pipeline
+        var refs = new RefRegistry();
+        var fact = new WindowFact(0x1520534, "#32770", "Save As", Notepad, 0x21004A6, true);
+        var first = DesktopEvents.Window(SourceNames.WinEvent, T.AddSeconds(22.283), "dialog_open", fact, refs) with { PartialReason = "uia_timeout" };
+        var later = DesktopEvents.Window(SourceNames.WinEvent, T.AddSeconds(22.283), "dialog_open", fact, refs,
+            [new DialogChild(UiaIds.ButtonType, "Save"), new DialogChild(UiaIds.ButtonType, "Cancel"), new DialogChild(UiaIds.TextType, "Encoding:")], Notepad)
+            with { Source = SourceNames.Uia, AlsoFrom = [SourceNames.WinEvent] };
+        var fusion = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500));
+        fusion.Push(first);
+        fusion.Push(later);
+        var e = Assert.Single(fusion.FlushAll());
+        Assert.Equal(["Save", "Cancel"], e.Event.Payload!["buttons"]!.AsArray().Select(n => (string)n!));
+        Assert.Null(e.Event.PartialReason);
+        Assert.Equal(1, e.Count);
+        Assert.Equal([SourceNames.Uia, SourceNames.WinEvent], e.Sources);
+    }
+
+    /// <summary>2: Excel saved through "8FA87100" (created + changed, seq 176–177) before renaming it to invoice.xlsx.</summary>
+    [Theory]
+    [InlineData("file_created", @"C:\docs\8FA87100", false)]
+    [InlineData("file_changed", @"C:\docs\8FA87100", false)]
+    [InlineData("file_deleted", @"C:\docs\0a1b2c3d", false)]
+    [InlineData("file_renamed", @"C:\docs\invoice.xlsx", true)]          // the rename to the real name is kept
+    [InlineData("file_created", @"C:\docs\12345678.txt", true)]          // has an extension
+    [InlineData("file_created", @"C:\docs\DEADBEEFX", true)]             // 9 characters
+    [InlineData("file_created", @"C:\docs\invoice", true)]               // not hex
+    public void OfficeHexTempFilesAreNotReported(string verb, string path, bool report) =>
+        Assert.Equal(report, FileRules.Report(verb, path, null, false));
+
+    /// <summary>3: a second clipboard_update (seq 116) with the same hash and owner when Excel pasted (delayed render).</summary>
+    [Fact]
+    public void ClipboardRepeatsFromDelayedRenderingAreDropped()
+    {
+        var copied = new ClipboardReports.Content(1488, ["CF_UNICODETEXT", "CF_LOCALE", "CF_TEXT", "CF_OEMTEXT"], 10, "hmac:b3f8b65a68f1c6a0");
+        var rendered = copied with { Formats = ["CF_TEXT", "CF_UNICODETEXT", "CF_LOCALE", "CF_OEMTEXT"] };
+        Assert.True(ClipboardReports.IsRepeat(copied, rendered, copyInputSincePrevious: false));
+        Assert.False(ClipboardReports.IsRepeat(copied, rendered, copyInputSincePrevious: true));     // Ctrl+C again: a real copy
+        Assert.False(ClipboardReports.IsRepeat(copied, copied with { TextHash = "hmac:0000000000000000" }, false));
+        Assert.False(ClipboardReports.IsRepeat(copied, copied with { OwnerPid = 6300 }, false));
+        Assert.False(ClipboardReports.IsRepeat(copied, copied with { Formats = ["CF_UNICODETEXT", "HTML Format"] }, false));
+        Assert.False(ClipboardReports.IsRepeat(null, copied, false));
+    }
+}

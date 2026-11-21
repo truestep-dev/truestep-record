@@ -19,7 +19,9 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
     public SourceHealth Health { get; } = new();
     private readonly Channel<(nint owner, DateTimeOffset t)> _updates = Channel.CreateBounded<(nint, DateTimeOffset)>(
         new BoundedChannelOptions(100) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
-    private long _timeouts;
+    private long _timeouts, _repeats;
+    private ClipboardReports.Content? _previous;
+    private long _copiesAtPrevious;
 
     public async Task RunAsync(ChannelWriter<RawEvent> output, CancellationToken ct)
     {
@@ -58,6 +60,11 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                 if (!context.Allowed(exe)) continue;
                 var app = Processes.App(pid, top);
                 var (formats, len, hash, partial) = ReadWithTimeout(context.Options.ClipboardText);
+                var content = new ClipboardReports.Content(pid, formats, len, hash);
+                long copies = context.CopyInputs;
+                bool repeat = partial == null && ClipboardReports.IsRepeat(_previous, content, copies != _copiesAtPrevious);
+                if (partial == null) { _previous = content; _copiesAtPrevious = copies; }
+                if (repeat) { Interlocked.Increment(ref _repeats); continue; } // a delayed render, not a new copy
                 Health.LastEventAt = t;
                 output.TryWrite(new RawEvent(SourceNames.Clipboard, t, "clipboard_update", new RawSubject("Clipboard"))
                 {
@@ -68,7 +75,7 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
             }
             catch (Exception ex) { Health.RecordError($"{ex.GetType().Name}: {ex.Message}"); }
         }
-        Health.Detail = $"timeouts={Interlocked.Read(ref _timeouts)}";
+        Health.Detail = $"timeouts={Interlocked.Read(ref _timeouts)} repeats={Interlocked.Read(ref _repeats)}";
     }
 
     private (List<string> formats, int? len, string? hash, string? partial) ReadWithTimeout(bool readText)

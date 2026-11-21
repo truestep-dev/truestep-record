@@ -185,3 +185,38 @@ public static class DesktopEvents
         return o;
     }
 }
+
+/// <summary>
+/// One dialog_open per dialog. Several WinEvents report the same dialog (window show, EVENT_SYSTEM_DIALOGSTART,
+/// foreground), sometimes more than the fusion window (300 ms) apart, e.g. when the first UIA read timed out.
+/// </summary>
+public static class DialogReports
+{
+    public enum Action { Emit, FillIn, Skip }
+
+    /// <summary>
+    /// <see cref="Action.Emit"/> the first report. A later report is a <see cref="Action.FillIn"/> — written with the
+    /// first report's time, so the fusion stage merges it into the event it still holds — only when the first one had no
+    /// content, this one has, and the first is recent enough to still be held (<paramref name="fillInWindow"/>, below
+    /// the pipeline's reorder hold). Everything else is skipped.
+    /// </summary>
+    public static Action Decide(bool alreadyOpen, bool firstComplete, bool thisComplete, TimeSpan sinceFirst, TimeSpan fillInWindow) =>
+        !alreadyOpen ? Action.Emit
+        : !firstComplete && thisComplete && sinceFirst < fillInWindow ? Action.FillIn
+        : Action.Skip;
+}
+
+/// <summary>
+/// Clipboard repeats. Rendering a delay-rendered format (Excel pasting text that Notepad copied) updates the clipboard
+/// again with the same content: the same owner, formats, length and hash as the previous update, with no copy / cut
+/// input in between. Such a repeat is not reported.
+/// </summary>
+public static class ClipboardReports
+{
+    public sealed record Content(int OwnerPid, IReadOnlyList<string> Formats, int? TextLen, string? TextHash);
+
+    public static bool IsRepeat(Content? previous, Content current, bool copyInputSincePrevious) =>
+        previous != null && !copyInputSincePrevious
+        && previous.OwnerPid == current.OwnerPid && previous.TextLen == current.TextLen && previous.TextHash == current.TextHash
+        && previous.Formats.OrderBy(f => f, StringComparer.Ordinal).SequenceEqual(current.Formats.OrderBy(f => f, StringComparer.Ordinal));
+}

@@ -150,7 +150,13 @@ interop FlaUI also builds on).
   `EVENT_SYSTEM_DIALOGSTART` are opened on their first window event. Buttons and texts are read once per dialog from its
   direct children, stepping into a lone container pane at most 3 times (Office dialogs wrap their content in one) —
   children-only queries, never a subtree search; a container's name is the title when the window has no text.
-  `owner` is the owning application and `modal` whether the owner window is disabled. Office's shadow windows
+  `owner` is the owning application and `modal` whether the owner window is disabled. `dialog_open` is written once
+  per dialog: a later report (show after DIALOGSTART) whose UIA read succeeded where the first one failed is fused into
+  the first while it is still held; other repeats are dropped.
+* **Clipboard repeats:** an update with the same owner, formats, length and hash as the previous one and no copy / cut
+  key in between (a delayed render when another application pastes) is not reported.
+* **Temporary files:** Office lock files (`~$…`), `.tmp`, partial downloads and Office's 8-hex-digit extensionless save
+  files (`8FA87100`) are not reported, except a rename to a real name. Office's shadow windows
   (`MSO_BORDEREFFECT_WINDOW_CLASS`) and Excel's cell tooltips are not reported.
 * **Office command bars:** value and name changes inside the Ribbon, the status bar and the quick-access toolbar
   (windows below an `MsoCommandBar`; checked before any UIA call, with the `Ribbon` / `Status Bar` path as a second
