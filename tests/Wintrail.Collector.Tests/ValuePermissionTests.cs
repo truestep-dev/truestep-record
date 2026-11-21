@@ -83,13 +83,32 @@ public sealed class ValuePermissionTests : IDisposable
     [InlineData("注文番号 20261201-0042 / 請求書 1234567890", "注文番号 20261201-0042 / 請求書 1234567890")]
     [InlineData("card 4111 1111 1111 1111 ok", "card [card] ok")]
     [InlineData("4111-1111-1111-1111", "[card]")]
-    [InlineData("4111111111111112", "4111111111111112")]          // not Luhn-valid: an ordinary number
+    [InlineData("ID 00123456789018", "ID 00[my-number]")]
     [InlineData("MyNumber 123456789018", "MyNumber [my-number]")]
     [InlineData("1234 5678 9018", "[my-number]")]
     [InlineData("123456789012", "123456789012")]                  // wrong check digit
     [InlineData("tel 03-1234-5678 mail a.b@example.co.jp", "tel 03-1234-5678 mail [email]")]
     public void ValueTextMasksOnlyCardsMyNumbersAndEmails(string input, string expected) =>
         Assert.Equal(expected, PrivacyFilter.RedactValue(input));
+
+    /// <summary>A card number with other digits around it (expiry, CVC, a number before it) is still masked: every
+    /// Luhn-valid 13-19 digit part of a digit run is. Neighbouring digits may be masked with it (privacy first).</summary>
+    [Theory]
+    [InlineData("4111 1111 1111 1111 12/28")]
+    [InlineData("4111-1111-1111-1111 123")]
+    [InlineData("No. 7 4111111111111111")]
+    [InlineData("Karte 41111111111111110000 gültig")]
+    [InlineData("5500 0000 0000 0004 / 0425 / 737")]
+    [InlineData("98765 378282246310005")]
+    public void CardNumbersNextToOtherDigitsAreMasked(string input)
+    {
+        var shown = PrivacyFilter.RedactValue(input);
+        Assert.Contains("[card]", shown);
+        var digits = string.Concat(shown.Where(char.IsAsciiDigit));
+        foreach (var card in new[] { "4111111111111111", "5500000000000004", "378282246310005" })
+            Assert.DoesNotContain(card, digits);
+        Assert.DoesNotContain("1111 1111", shown);
+    }
 
     [Fact]
     public void WindowValuesUseTheValueRuleAndEverythingElseTheLabelRule()

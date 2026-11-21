@@ -161,6 +161,7 @@ let ``context pack from the recording, with exclusions and a budget`` () =
     let small = Observe.context home.Store "" "x" "howto" 120 "" 400 "ja"
     Assert.Contains("分量の上限", small)
     Assert.StartsWith("UNKNOWN TEMPLATE", Observe.context home.Store "" "" "nope" 15 "" 0 "en")
+    Assert.StartsWith("UNKNOWN LANGUAGE fr.", Observe.context home.Store "" "" "howto" 15 "" 0 "fr")
 
 [<Fact>]
 let ``the context tool cannot capture: its description says so and it has no capture parameter`` () =

@@ -105,9 +105,12 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
 * **Values keep their numbers.** Order, invoice and customer numbers are why you record values, so the 7-digit rule
   for labels does not apply to them. A value recorded in the window (and a value in a capture of the window in front)
   is redacted by the **value rule** instead: the profile directory becomes `~`, e-mail addresses `[email]`,
-  payment-card-like numbers (13–19 digits, optionally separated by spaces or hyphens, with a valid Luhn checksum)
-  `[card]`, My Number-like numbers (12 digits with a valid check digit) `[my-number]`, and the text is capped at 200
-  characters. Everything else — titles, labels, dialog texts, paths, and values of `--allow-values` applications —
+  payment-card-like numbers `[card]` and My Number-like numbers `[my-number]`, and the text is capped at 200
+  characters. Within every run of digits (single spaces or hyphens between them allowed), each 13–19-digit part with
+  a valid Luhn checksum is a card and each 12-digit part with a valid My Number check digit is a My Number — so a card
+  number followed by its expiry or CVC, or preceded by other digits, is still masked. This errs on the side of
+  masking: a long order number (13 digits or more) often contains such a part by chance and is then masked too;
+  numbers of up to 11 digits are never masked. Everything else — titles, labels, dialog texts, paths, and values of `--allow-values` applications —
   keeps the label rule (`[number]` for 7+ digit runs), in and out of the window.
 * **Stored like everything else** — encrypted in `wintrail.db` — but value-bearing events of such a period
   (`value_change`, `text_change`, `name_change`, `sheet_change`) are deleted after 7 days.

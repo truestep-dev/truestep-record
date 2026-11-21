@@ -190,14 +190,47 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     public static string RedactValue(string s)
     {
         s = Email().Replace(s, "[email]");
-        s = DigitRun().Replace(s, m =>
+        return DigitRun().Replace(s, m => MaskNumbersIn(m.Value));
+    }
+
+    /// <summary>
+    /// Within one run of digits (separated by single spaces or hyphens), masks every 13–19-digit sub-sequence that is
+    /// Luhn-valid as <c>[card]</c> and every 12-digit sub-sequence with a valid My Number check digit as
+    /// <c>[my-number]</c> (cards first), so a card number followed or preceded by other digits (an expiry month, a
+    /// CVC, an order number) is still masked. The masked digits and the separators between them become one token;
+    /// the other digits stay.
+    /// </summary>
+    internal static string MaskNumbersIn(string run)
+    {
+        var pos = new List<int>();
+        for (int i = 0; i < run.Length; i++) if (char.IsAsciiDigit(run[i])) pos.Add(i);
+        var digits = string.Concat(pos.Select(i => run[i]));
+        var label = new byte[digits.Length]; // 0 = keep, 1 = card, 2 = my number
+        for (int len = 13; len <= 19 && len <= digits.Length; len++)
+            for (int a = 0; a + len <= digits.Length; a++)
+                if (LuhnValid(digits.Substring(a, len)))
+                    for (int k = a; k < a + len; k++) label[k] = 1;
+        for (int a = 0; a + 12 <= digits.Length; a++)
+            if (MyNumberValid(digits.Substring(a, 12)))
+                for (int k = a; k < a + 12; k++) if (label[k] == 0) label[k] = 2;
+        if (label.All(l => l == 0)) return run;
+        var sb = new StringBuilder();
+        int d = 0;
+        for (int i = 0; i < run.Length; i++)
         {
-            var digits = string.Concat(m.Value.Where(char.IsAsciiDigit));
-            if (digits.Length is >= 13 and <= 19 && LuhnValid(digits)) return "[card]";
-            if (digits.Length == 12 && MyNumberValid(digits)) return "[my-number]";
-            return m.Value;
-        });
-        return s;
+            if (!char.IsAsciiDigit(run[i]))
+            {
+                // a separator between two masked digits of the same kind is part of the token
+                bool inside = d > 0 && d < label.Length && label[d - 1] != 0 && label[d - 1] == label[d];
+                if (!inside) sb.Append(run[i]);
+                continue;
+            }
+            var l = label[d];
+            if (l == 0) sb.Append(run[i]);
+            else if (d == 0 || label[d - 1] != l) sb.Append(l == 1 ? "[card]" : "[my-number]");
+            d++;
+        }
+        return sb.ToString();
     }
 
     /// <summary>Luhn checksum (payment cards).</summary>
@@ -232,7 +265,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     }
 
     /// <summary>Digit runs, optionally separated by single spaces or hyphens (candidates for card / My Number).</summary>
-    [GeneratedRegex(@"(?<![\d])\d(?:[- ]?\d){11,18}(?![\d])")]
+    [GeneratedRegex(@"(?<![\d])\d(?:[- ]?\d){11,}(?![\d])")]
     private static partial Regex DigitRun();
 
     private RawValue? Value(RawValue? v, ValueMode mode) => v switch

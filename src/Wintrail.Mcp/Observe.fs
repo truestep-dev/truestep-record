@@ -56,10 +56,10 @@ let context (store: Store) (recording: string) (goal: string) (template: string)
     match Context.tryTemplate (if String.IsNullOrWhiteSpace template then "howto" else template) with
     | None -> $"UNKNOWN TEMPLATE {template}. Use one of: howto, error, improve."
     | Some tpl ->
-        let lang =
+        let parsed =
             if String.IsNullOrWhiteSpace lang then Some(Context.Lang.ofCulture Globalization.CultureInfo.CurrentUICulture)
             else Context.Lang.tryParse lang
-        match lang with
+        match parsed with
         | None -> $"UNKNOWN LANGUAGE {lang}. Use ja or en."
         | Some l ->
             withRecording store recording (fun id evs skipped ->
