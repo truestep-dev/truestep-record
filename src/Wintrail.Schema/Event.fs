@@ -78,8 +78,11 @@ type SubjectKind =
     | Ime
     | Recording
     | Source
+    /// One turn of an AI chat (a prompt and its answer), in a browser or a desktop app; ref prefix `a` (`a12`).
+    | AiTurn
 
-/// What the event is about. `ref` is a short, recording-local reference (`w12` window, `e12` element, `d3` dialog);
+/// What the event is about. `ref` is a short, recording-local reference (`w12` window, `e12` element, `d3` dialog,
+/// `t4` browser tab, `a2` AI chat turn);
 /// the element table maps it to a durable descriptor.
 /// `path`: for Element subjects a FlaUI-XPath-style path relative to the top-level window (see `ElementPath`), e.g.
 /// "/Pane[@AutomationId='form']/Edit[@Name='Customer']"; for File / Workbook subjects the file path, with `~` for the
@@ -158,6 +161,43 @@ type DialogOwner =
       exe: string
       title: string option }
 
+/// An Excel range by workbook, sheet and address (`$B$3`), as in the `Excel` payload. On `copy` / `cut`: the range
+/// that was copied (the selection at that moment); on `paste`: the selection pasted into; on `clipboard_update`: the
+/// range on the clipboard (owner Excel).
+type RangeRef =
+    { book: string option
+      sheet: string option
+      address: string option }
+
+/// A screen rectangle in physical screen coordinates, rounded to multiples of 8 pixels.
+type ScreenRect =
+    { x: int
+      y: int
+      width: int
+      height: int }
+
+/// A top-level window under a screen capture's region at capture time (largest overlap first, at most 3).
+/// `exe` is "(not recorded app)" for an application that is not recorded (then nothing else is set).
+type CapturedWindow =
+    { exe: string
+      windowRef: string option
+      /// The window title, redacted like every title.
+      title: string option
+      /// The UI Automation element at the region's centre, when the application is recorded and responsive.
+      elementRef: string option }
+
+/// Something attached to an AI prompt. `kind`: "image" | "file" | "clipboard_image". Never the content.
+type AiAttachment =
+    { kind: string
+      /// Keyed HMAC (32 hex) of the file name (docs/lineage.md#keyed-hashes).
+      nameHash: string option
+      size: int64 option
+      mtime: DateTimeOffset option
+      /// For a pasted image: the clipboard sequence number at paste time (links it to its clipboard update).
+      clipSeq: int64 option
+      /// For a chosen file: the ref of the file-dialog / file subject it came from, when known.
+      fileRef: string option }
+
 /// Verb-family specific data. `kind` names the family; `verb` (on the event) names the action.
 /// See docs/event-schema.md for which verbs use which payload.
 [<RequireQualifiedAccess>]
@@ -178,9 +218,22 @@ type Payload =
     | Element of property: string option * frameworkId: string option
     /// click, double_click, right_click, key, shortcut, paste, copy, cut: the FACT of an input, never key contents.
     /// The verb carries the kind; `keys` is only set for shortcuts (e.g. "Ctrl+S").
-    | Input of keys: string option
-    /// clipboard_update: formats, size and keyed hash only.
-    | Clipboard of formats: string list * textLen: int option * textHash: string option * ownerExe: string option
+    /// Lineage fields (copy / cut / paste only): `clipSeq` = the clipboard sequence number (GetClipboardSequenceNumber)
+    /// when the input happened; `via` = "command" when a Paste / Copy / Cut command was invoked from a menu, the
+    /// ribbon or a button instead of keys; `aiTurn` = the `a…` ref of the AI answer a copy was made in; `range` =
+    /// the Excel range copied from / pasted into.
+    | Input of keys: string option * clipSeq: int64 option * via: string option * aiTurn: string option * range: RangeRef option
+    /// clipboard_update: formats, size and keyed hash only. `clipSeq` = the clipboard sequence number of this content
+    /// (a paste with the same `clipSeq` pasted exactly this); `history` = put back from the clipboard history (Win+V)
+    /// rather than copied; `range` = the Excel range on the clipboard (owner Excel).
+    | Clipboard of
+        formats: string list *
+        textLen: int option *
+        textHash: string option *
+        ownerExe: string option *
+        clipSeq: int64 option *
+        history: bool option *
+        range: RangeRef option
     /// file_created, file_changed, file_deleted, file_renamed (only inside allowlisted folders)
     | File of oldPath: string option * size: int64 option
     /// sheet_change, sheet_activate, workbook_open, workbook_new, workbook_activate, workbook_before_save,
@@ -216,6 +269,34 @@ type Payload =
         dropped: int64 *
         errors: int64 *
         detail: string option
+    /// ai_prompt: the user sent a prompt to an AI chat (subject: its `AiTurn`). `site` (web host) or `app` (desktop
+    /// exe); `promptKind`: "ocr" | "transcribe" | "translate" | "table" | "summarize" | "extract" | "code" | "other",
+    /// classified locally at send time (shared/prompt-kinds.json); `promptHash` / `conversationHash`: keyed HMAC (32
+    /// hex) of the prompt text / the conversation id; `promptText`: `Text` only inside the value window, else
+    /// `NotRead`; `turnIndex`: 1-based turn within the conversation.
+    | AiPrompt of
+        site: string option *
+        app: string option *
+        promptKind: string *
+        promptHash: string option *
+        promptText: ValueRepr option *
+        attachments: AiAttachment list *
+        conversationHash: string option *
+        turnIndex: int option
+    /// ai_answer: the answer of a turn was shown / finished (subject: the same `AiTurn` as its ai_prompt).
+    | AiAnswer of turnIndex: int option * conversationHash: string option
+    /// screen_capture (subject: Process named after the tool). `tool` = the capture tool's exe or "PrintScreen";
+    /// `mode`: "region" | "window" | "fullscreen" | "unknown"; `rect` = the captured region; `captured` = the windows
+    /// under it; `clipSeq` = the clipboard sequence number of the bitmap it produced; `imageWidth` / `imageHeight` = the
+    /// bitmap's size (from its header only, never pixels).
+    | ScreenCapture of
+        tool: string *
+        mode: string *
+        rect: ScreenRect option *
+        captured: CapturedWindow list *
+        clipSeq: int64 option *
+        imageWidth: int option *
+        imageHeight: int option
 
 /// One normalized event. One JSON object per line in `events.jsonl`.
 type Event =
@@ -290,6 +371,10 @@ module Verbs =
 
     let isInput (verb: string) = input.Contains verb
 
+    /// Acts of the user that are not input facts: they are effects of an input (they can have a `causedBy`), but their
+    /// actor is always the user. Sending an AI prompt, taking a screen capture.
+    let userActs = set [ "ai_prompt"; "screen_capture" ]
+
     /// Session family (payload Session).
     let session =
         set
@@ -306,14 +391,14 @@ module Verbs =
 [<RequireQualifiedAccess>]
 module Actor =
     /// Derives who acted, in this order:
-    /// 1. input-family verbs and `mark` (a bookmark the user placed) -> User;
+    /// 1. input-family verbs, `mark` (a bookmark the user placed) and `Verbs.userActs` (ai_prompt, screen_capture) -> User;
     /// 2. an effect whose cause is in the same process (causeConfidence sameElement / sameProcess) -> User;
     /// 3. session verbs, recording_state, source_health, and Session / Recording / Source / File subjects -> System;
     /// 4. any other event of an application process -> App;
     /// 5. otherwise unknown (None).
     let derive (verb: string) (subjectKind: SubjectKind) (hasApp: bool) (cause: CauseConfidence option) : Actor option =
         match cause with
-        | _ when Verbs.isInput verb || verb = "mark" -> Some Actor.User
+        | _ when Verbs.isInput verb || verb = "mark" || Verbs.userActs.Contains verb -> Some Actor.User
         | Some(CauseConfidence.SameElement | CauseConfidence.SameProcess) -> Some Actor.User
         | _ when
             Verbs.session.Contains verb
@@ -352,4 +437,4 @@ module Actor =
             match derive verb k hasApp cause with
             | Some a -> names.[a]
             | None -> null
-        | None -> if Verbs.isInput verb then "user" elif hasApp then "app" else null
+        | None -> if Verbs.isInput verb || Verbs.userActs.Contains verb then "user" elif hasApp then "app" else null

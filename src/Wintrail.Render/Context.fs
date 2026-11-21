@@ -442,15 +442,15 @@ let describe (lang: Lang) (elements: ElementTable option) (windows: ValueSpan li
     | "click", _ -> withSubj "クリック" "clicked"
     | "double_click", _ -> withSubj "ダブルクリック" "double-clicked"
     | "right_click", _ -> withSubj "右クリック" "right-clicked"
-    | "key", Some(Payload.Input(Some k)) -> (tr lang $"キー {k}" $"key {k}" + (if subj = "" then "" else " " + subj))
+    | "key", Some(Payload.Input(keys = Some k)) -> (tr lang $"キー {k}" $"key {k}" + (if subj = "" then "" else " " + subj))
     | "key", _ ->
         let n = defaultArg e.count 1
         (tr lang $"文字入力（{n}回、内容は記録なし）" $"typing ({n}x, contents not recorded)" + (if subj = "" then "" else " " + subj))
-    | "shortcut", Some(Payload.Input(Some k)) -> (tr lang $"ショートカット {k}" $"shortcut {k}" + (if subj = "" then "" else " " + subj))
+    | "shortcut", Some(Payload.Input(keys = Some k)) -> (tr lang $"ショートカット {k}" $"shortcut {k}" + (if subj = "" then "" else " " + subj))
     | "paste", _ -> withSubj "貼り付け" "pasted into"
     | "copy", _ -> withSubj "コピー" "copied from"
     | "cut", _ -> withSubj "切り取り" "cut from"
-    | "clipboard_update", Some(Payload.Clipboard(formats, len, _, owner)) ->
+    | "clipboard_update", Some(Payload.Clipboard(formats, len, _, owner, _, _, _)) ->
         let what =
             match len with
             | Some l -> tr lang $"テキスト {l}文字" $"text, {l} chars"
@@ -738,7 +738,7 @@ let private appsSection (c: Ctx) =
         c.win
         |> List.choose (fun e ->
             match e.payload with
-            | Some(Payload.Clipboard(_, _, Some h, owner)) ->
+            | Some(Payload.Clipboard(_, _, Some h, owner, _, _, _)) ->
                 let src = owner |> Option.orElse (appOf e)
                 c.win
                 |> List.filter (fun v ->
@@ -804,7 +804,7 @@ let private groupKey (e: Event) =
         | "sheet_change", Some(Payload.Excel(book, sheet, _, _, _, _, _, _, _)) -> Some($"{book}|{sheet}")
         | ("key" | "value_change" | "text_change" | "name_change" | "title_change"), _ ->
             match e.verb, e.payload with
-            | "key", Some(Payload.Input(Some _)) -> None // named keys (Enter, Tab) stay separate
+            | "key", Some(Payload.Input(keys = Some _)) -> None // named keys (Enter, Tab) stay separate
             | _ -> e.subject.ref |> Option.orElse e.subject.name
         | _ -> None
     target |> Option.map (fun t -> $"{defaultArg (appOf e) String.Empty}|{e.verb}|{t}")
@@ -964,7 +964,7 @@ let private dataSection (c: Ctx) =
     // clipboard flow
     for clip in c.win |> List.filter (fun e -> e.verb = "clipboard_update") do
         match clip.payload with
-        | Some(Payload.Clipboard(_, len, hash, owner)) ->
+        | Some(Payload.Clipboard(_, len, hash, owner, _, _, _)) ->
             let src = owner |> Option.orElse (appOf clip) |> Option.defaultValue "?"
             let nextClip = c.win |> List.tryFind (fun e -> e.verb = "clipboard_update" && e.seq > clip.seq) |> Option.map (fun e -> e.seq) |> Option.defaultValue Int64.MaxValue
             let pastes = c.win |> List.filter (fun e -> e.verb = "paste" && e.seq > clip.seq && e.seq < nextClip)

@@ -108,6 +108,17 @@ let private subject (e: Event) =
 let private buttonList (buttons: string list) =
     "[" + String.Join(", ", buttons |> List.map Text.quote) + "]"
 
+/// A clipboard sequence number (links a paste to the clipboard content it pasted).
+let private clip (n: int64) = $"clip#{n}"
+
+/// `'Sheet'!$B$3` (or the book when there is no sheet).
+let private rangeText (r: RangeRef) =
+    match r.sheet, r.address with
+    | Some sh, Some a -> Some(Text.quote sh + "!" + Text.token a)
+    | None, Some a -> Some(Text.token a)
+    | Some sh, None -> Some(Text.quote sh)
+    | None, None -> r.book |> Option.map Text.quote
+
 let private details (e: Event) =
     match e.payload with
     | Some(Payload.Dialog(_, _, buttons, text, owner, modal)) ->
@@ -119,15 +130,43 @@ let private details (e: Event) =
           | Some o, Some a when o.exe = a.exe -> ()
           | Some o, _ -> yield "owner " + o.exe
           | None, _ -> () ]
-    | Some(Payload.Input(Some keys)) -> [ keys ]
-    | Some(Payload.Clipboard(formats, len, hash, owner)) ->
+    | Some(Payload.Input(keys, clipSeq, via, aiTurn, range)) ->
+        [ yield! Option.toList keys
+          if via = Some "command" then yield "(command)"
+          yield! range |> Option.bind rangeText |> Option.toList
+          match aiTurn with
+          | Some a -> yield "answer " + Text.token a
+          | None -> ()
+          yield! clipSeq |> Option.map clip |> Option.toList ]
+    | Some(Payload.Clipboard(formats, len, hash, owner, clipSeq, history, range)) ->
         [ yield String.Join("+", formats |> List.truncate 2 |> List.map Text.token)
           match len with
           | Some l -> yield value (ValueRepr.Masked("text", l, hash))
           | None -> ()
           match owner with
           | Some o -> yield "from " + o
-          | None -> () ]
+          | None -> ()
+          yield! range |> Option.bind rangeText |> Option.toList
+          if history = Some true then yield "[history]"
+          yield! clipSeq |> Option.map clip |> Option.toList ]
+    | Some(Payload.AiPrompt(site, app, kind, _, text, attachments, _, turn)) ->
+        [ yield Text.token kind
+          yield! site |> Option.orElse app |> Option.map Text.token |> Option.toList
+          match turn with
+          | Some n -> yield $"turn {n}"
+          | None -> ()
+          for a in attachments |> List.truncate 3 do
+              yield "+" + Text.token a.kind + (a.clipSeq |> Option.map (fun c -> " " + clip c) |> Option.defaultValue "")
+          match text with
+          | Some(ValueRepr.Text _ as v) -> yield value v
+          | _ -> () ]
+    | Some(Payload.AiAnswer(turn, _)) -> turn |> Option.map (fun n -> $"turn {n}") |> Option.toList
+    | Some(Payload.ScreenCapture(tool, mode, _, captured, clipSeq, _, _)) ->
+        [ yield Text.token tool
+          yield Text.token mode
+          for w in captured do
+              yield "of " + w.exe + (w.title |> Option.map (fun t -> " " + Text.quote t) |> Option.defaultValue "")
+          yield! clipSeq |> Option.map clip |> Option.toList ]
     | Some(Payload.File(oldPath, size)) ->
         [ match oldPath with
           | Some o -> yield "from " + Text.quotePath o
@@ -170,7 +209,6 @@ let private details (e: Event) =
     | Some(Payload.Element(Some role, _)) when e.verb = "alert_show" -> [ Text.token role ]
     | Some(Payload.Window _)
     | Some(Payload.Element _)
-    | Some(Payload.Input None)
     | Some(Payload.Process None)
     | None -> []
 

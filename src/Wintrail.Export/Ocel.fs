@@ -161,11 +161,38 @@ let private payloadAttributes (p: Payload) : Attribute list =
     let b n v = Some { name = n; value = Value.Boolean v }
     let opt f n v = v |> Option.bind (f n)
     match p with
-    | Payload.Input keys -> [ opt s "keys" keys ]
+    | Payload.Input(keys, clipSeq, via, aiTurn, range) ->
+        [ opt s "keys" keys
+          opt i "clipSeq" clipSeq
+          opt s "via" via
+          opt s "aiTurn" aiTurn
+          opt s "book" (range |> Option.bind (fun r -> r.book))
+          opt s "sheet" (range |> Option.bind (fun r -> r.sheet))
+          opt s "address" (range |> Option.bind (fun r -> r.address)) ]
     | Payload.Element(property, _) -> [ opt s "property" property ]
     | Payload.Window(_, _, modal) -> [ opt b "modal" modal ]
     | Payload.Dialog _ -> []
-    | Payload.Clipboard _ -> []
+    | Payload.Clipboard(clipSeq = clipSeq; history = history) -> [ opt i "clipSeq" clipSeq; opt b "history" history ]
+    | Payload.AiPrompt(site, app, kind, promptHash, _, attachments, conversationHash, turnIndex) ->
+        [ opt s "site" site
+          opt s "aiApp" app
+          s "promptKind" kind
+          opt s "promptHash" promptHash
+          opt s "conversationHash" conversationHash
+          opt i "turnIndex" (turnIndex |> Option.map int64)
+          (if attachments.IsEmpty then None else i "attachments" (int64 attachments.Length)) ]
+    | Payload.AiAnswer(turnIndex, conversationHash) ->
+        [ opt i "turnIndex" (turnIndex |> Option.map int64); opt s "conversationHash" conversationHash ]
+    | Payload.ScreenCapture(tool, mode, rect, _, clipSeq, w, h) ->
+        [ s "tool" tool
+          s "mode" mode
+          opt i "rectX" (rect |> Option.map (fun r -> int64 r.x))
+          opt i "rectY" (rect |> Option.map (fun r -> int64 r.y))
+          opt i "rectWidth" (rect |> Option.map (fun r -> int64 r.width))
+          opt i "rectHeight" (rect |> Option.map (fun r -> int64 r.height))
+          opt i "clipSeq" clipSeq
+          opt i "imageWidth" (w |> Option.map int64)
+          opt i "imageHeight" (h |> Option.map int64) ]
     | Payload.File(_, size) -> [ opt i "size" size ]
     | Payload.Excel(_, _, address, cells, areas, _, hasFormula, saveAsUI, success) ->
         [ opt s "address" address
@@ -299,13 +326,13 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
     /// Clipboard items are keyed by the keyed text hash (equal text = one item); without a hash, one item per update.
     let clipboardKey (e: Event) =
         match e.payload with
-        | Some(Payload.Clipboard(_, _, Some hash, _)) -> "clipboard:" + hash
+        | Some(Payload.Clipboard(_, _, Some hash, _, _, _, _)) -> "clipboard:" + hash
         | _ -> "clipboard:" + Common.eventId e
 
     let clipboard (e: Event) =
         let o = get ObjectType.ClipboardItem (clipboardKey e)
         match e.payload with
-        | Some(Payload.Clipboard(formats, textLen, textHash, ownerExe)) ->
+        | Some(Payload.Clipboard(formats, textLen, textHash, ownerExe, _, _, _)) ->
             setStatic o "textHash" textHash
             if not (o.attributes.Exists(fun a -> a.name = "textLen")) then
                 textLen
@@ -324,7 +351,7 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
         events
         |> List.choose (fun e ->
             match e.subject.kind, e.payload with
-            | SubjectKind.Clipboard, Some(Payload.Clipboard(_, _, Some hash, _)) -> Some(hash, "clipboard:" + hash)
+            | SubjectKind.Clipboard, Some(Payload.Clipboard(_, _, Some hash, _, _, _, _)) -> Some(hash, "clipboard:" + hash)
             | _ -> None)
         |> List.distinctBy fst
         |> dict

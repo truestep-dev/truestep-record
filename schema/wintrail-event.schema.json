@@ -75,7 +75,8 @@
         "Process",
         "Ime",
         "Recording",
-        "Source"
+        "Source",
+        "AiTurn"
       ]
     },
     "subject": {
@@ -86,7 +87,7 @@
         },
         "ref": {
           "type": "string",
-          "description": "Recording-local short reference (w12, e12, d3). See the element table for durable descriptors."
+          "description": "Recording-local short reference (w12, e12, d3, t4 browser tab, a2 AI chat turn). See the element table for durable descriptors."
         },
         "topLevelRef": {
           "type": "string",
@@ -187,6 +188,114 @@
     "hmac": {
       "type": "string",
       "pattern": "^hmac:[0-9a-f]{16,64}$"
+    },
+    "keyedHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "Keyed HMAC-SHA256 (first 16 bytes, lowercase hex) of normalized text (docs/lineage.md#keyed-hashes)."
+    },
+    "clipSeq": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Clipboard sequence number (GetClipboardSequenceNumber) of the window station."
+    },
+    "rangeRef": {
+      "type": "object",
+      "description": "An Excel range: workbook, sheet, address.",
+      "properties": {
+        "book": {
+          "type": "string"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "address": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "screenRect": {
+      "type": "object",
+      "description": "Screen rectangle (physical pixels, rounded to multiples of 8).",
+      "properties": {
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "additionalProperties": false
+    },
+    "capturedWindow": {
+      "type": "object",
+      "description": "A top-level window under a screen capture's region. exe '(not recorded app)' = an application that is not recorded.",
+      "properties": {
+        "exe": {
+          "type": "string"
+        },
+        "windowRef": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "elementRef": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exe"
+      ],
+      "additionalProperties": false
+    },
+    "aiAttachment": {
+      "type": "object",
+      "description": "Something attached to an AI prompt (never its content).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "image",
+            "file",
+            "clipboard_image"
+          ]
+        },
+        "nameHash": {
+          "$ref": "#/$defs/keyedHash"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mtime": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "clipSeq": {
+          "$ref": "#/$defs/clipSeq"
+        },
+        "fileRef": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
     },
     "dialogOwner": {
       "type": "object",
@@ -322,6 +431,25 @@
             "keys": {
               "type": "string",
               "description": "Only for shortcuts, e.g. 'Ctrl+S'. Never typed text."
+            },
+            "clipSeq": {
+              "$ref": "#/$defs/clipSeq",
+              "description": "copy / cut / paste: the clipboard sequence number when the input happened."
+            },
+            "via": {
+              "enum": [
+                "command"
+              ],
+              "description": "A Paste / Copy / Cut command invoked from a menu, the ribbon or a button (absent = keys)."
+            },
+            "aiTurn": {
+              "type": "string",
+              "pattern": "^a[0-9]+$",
+              "description": "copy / cut: the AI chat turn (a… ref) whose answer was copied."
+            },
+            "range": {
+              "$ref": "#/$defs/rangeRef",
+              "description": "copy / cut: the Excel range copied; paste: the range pasted into."
             }
           },
           "required": [
@@ -349,6 +477,17 @@
             },
             "ownerExe": {
               "type": "string"
+            },
+            "clipSeq": {
+              "$ref": "#/$defs/clipSeq"
+            },
+            "history": {
+              "type": "boolean",
+              "description": "Put back from the clipboard history (Win+V), not copied."
+            },
+            "range": {
+              "$ref": "#/$defs/rangeRef",
+              "description": "The Excel range on the clipboard (owner Excel)."
             }
           },
           "required": [
@@ -556,6 +695,127 @@
             "state",
             "dropped",
             "errors"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "ai_prompt: the user sent a prompt to an AI chat.",
+          "properties": {
+            "kind": {
+              "const": "AiPrompt"
+            },
+            "site": {
+              "type": "string"
+            },
+            "app": {
+              "type": "string"
+            },
+            "promptKind": {
+              "enum": [
+                "ocr",
+                "transcribe",
+                "translate",
+                "table",
+                "summarize",
+                "extract",
+                "code",
+                "other"
+              ]
+            },
+            "promptHash": {
+              "$ref": "#/$defs/keyedHash"
+            },
+            "promptText": {
+              "$ref": "#/$defs/valueRepr",
+              "description": "Text only inside the value window; else NotRead."
+            },
+            "attachments": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/aiAttachment"
+              }
+            },
+            "conversationHash": {
+              "$ref": "#/$defs/keyedHash"
+            },
+            "turnIndex": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "kind",
+            "promptKind",
+            "attachments"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "ai_answer: the answer of a turn was shown / finished.",
+          "properties": {
+            "kind": {
+              "const": "AiAnswer"
+            },
+            "turnIndex": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "conversationHash": {
+              "$ref": "#/$defs/keyedHash"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "screen_capture: a screen capture, what it captured (windows, never pixels) and the bitmap it put on the clipboard.",
+          "properties": {
+            "kind": {
+              "const": "ScreenCapture"
+            },
+            "tool": {
+              "type": "string"
+            },
+            "mode": {
+              "enum": [
+                "region",
+                "window",
+                "fullscreen",
+                "unknown"
+              ]
+            },
+            "rect": {
+              "$ref": "#/$defs/screenRect"
+            },
+            "captured": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/capturedWindow"
+              },
+              "maxItems": 3
+            },
+            "clipSeq": {
+              "$ref": "#/$defs/clipSeq"
+            },
+            "imageWidth": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "imageHeight": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "tool",
+            "mode",
+            "captured"
           ],
           "additionalProperties": false
         }
