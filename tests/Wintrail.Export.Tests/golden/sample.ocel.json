@@ -110,6 +110,14 @@
         {
           "name": "name",
           "type": "string"
+        },
+        {
+          "name": "nameHash",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "integer"
         }
       ]
     },
@@ -157,6 +165,14 @@
         {
           "name": "ownerExe",
           "type": "string"
+        },
+        {
+          "name": "clipSeq",
+          "type": "integer"
+        },
+        {
+          "name": "history",
+          "type": "boolean"
         }
       ]
     },

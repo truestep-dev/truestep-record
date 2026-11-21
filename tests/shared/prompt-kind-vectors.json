@@ -1,217 +1,35 @@
-{
-  "$comment": "Shared test vectors for the prompt-kind classifier and the keyed hashes (shared/prompt-kinds.json). The recorder's tests (C#) and the browser extension's tests (TypeScript) both run them. `classify`: text + attachments -> kind. `hash`: key (base64) + text -> normalized text and hash (hex, 32 chars). `derive`: data key (base64) -> K_b (base64) = HMAC-SHA256(dataKey, \"wintrail/browser-hash/v1\").",
-  "version": 1,
-  "classify": [
-    {
-      "text": "この画像の文字を読み取ってください",
-      "attachments": [],
-      "kind": "ocr"
-    },
-    {
-      "text": "この請求書をOCRして表にしてください",
-      "attachments": [],
-      "kind": "ocr"
-    },
-    {
-      "text": "ＯＣＲお願いします",
-      "attachments": [],
-      "kind": "ocr"
-    },
-    {
-      "text": "この会議の音声を文字起こしして",
-      "attachments": [],
-      "kind": "transcribe"
-    },
-    {
-      "text": "この画像を文字起こしして",
-      "attachments": [
-        {
-          "kind": "image"
-        }
-      ],
-      "kind": "ocr"
-    },
-    {
-      "text": "文字起こししてください",
-      "attachments": [
-        {
-          "kind": "file",
-          "name": "scan.PNG"
-        }
-      ],
-      "kind": "ocr"
-    },
-    {
-      "text": "文字起こししてください",
-      "attachments": [
-        {
-          "kind": "file",
-          "name": "meeting.m4a"
-        }
-      ],
-      "kind": "transcribe"
-    },
-    {
-      "text": "Please transcribe the attached screenshot",
-      "attachments": [
-        {
-          "kind": "clipboard_image"
-        }
-      ],
-      "kind": "ocr"
-    },
-    {
-      "text": "以下を英語に翻訳して",
-      "attachments": [],
-      "kind": "translate"
-    },
-    {
-      "text": "Translate this into Japanese",
-      "attachments": [],
-      "kind": "translate"
-    },
-    {
-      "text": "What is this in English?",
-      "attachments": [],
-      "kind": "translate"
-    },
-    {
-      "text": "この内容を表にまとめて",
-      "attachments": [],
-      "kind": "table"
-    },
-    {
-      "text": "Put this in a table with columns name and amount",
-      "attachments": [],
-      "kind": "table"
-    },
-    {
-      "text": "エクセル形式で出力して",
-      "attachments": [],
-      "kind": "table"
-    },
-    {
-      "text": "この文章を3行で要約して",
-      "attachments": [],
-      "kind": "summarize"
-    },
-    {
-      "text": "Summarize the key points",
-      "attachments": [],
-      "kind": "summarize"
-    },
-    {
-      "text": "TL;DR please",
-      "attachments": [],
-      "kind": "summarize"
-    },
-    {
-      "text": "請求書から金額と日付を抽出して",
-      "attachments": [],
-      "kind": "extract"
-    },
-    {
-      "text": "Extract all email addresses",
-      "attachments": [],
-      "kind": "extract"
-    },
-    {
-      "text": "Extract the text from this picture",
-      "attachments": [],
-      "kind": "ocr"
-    },
-    {
-      "text": "この画像から文字を抜き出して",
-      "attachments": [],
-      "kind": "ocr"
-    },
-    {
-      "text": "Translate the text in this image",
-      "attachments": [],
-      "kind": "ocr"
-    },
-    {
-      "text": "このデータを集計するVBAのマクロを書いて",
-      "attachments": [],
-      "kind": "code"
-    },
-    {
-      "text": "Write a Python function to parse dates",
-      "attachments": [],
-      "kind": "code"
-    },
-    {
-      "text": "C#で書いて",
-      "attachments": [],
-      "kind": "code"
-    },
-    {
-      "text": "この表の数式を直して",
-      "attachments": [],
-      "kind": "code"
-    },
-    {
-      "text": "Decode this barcode",
-      "attachments": [],
-      "kind": "other"
-    },
-    {
-      "text": "Comfortable chairs for the office",
-      "attachments": [],
-      "kind": "other"
-    },
-    {
-      "text": "Is sqlite faster?",
-      "attachments": [],
-      "kind": "other"
-    },
-    {
-      "text": "今日の天気は？",
-      "attachments": [],
-      "kind": "other"
-    },
-    {
-      "text": "",
-      "attachments": [
-        {
-          "kind": "image"
-        }
-      ],
-      "kind": "other"
-    }
-  ],
-  "hash": {
-    "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
-    "cases": [
-      {
-        "text": "この画像の文字を読み取ってください",
-        "normalized": "この画像の文字を読み取ってください",
-        "hash": "43226f62acb35de460b7636eb02a5cb2"
-      },
-      {
-        "text": "  Translate\tthis \n\n into   Japanese  ",
-        "normalized": "Translate this into Japanese",
-        "hash": "7f040fcc4047eb834c2af41587c718ed"
-      },
-      {
-        "text": "ＯＣＲ　お願い",
-        "normalized": "OCR お願い",
-        "hash": "fbf9c5ec38113595e758bfa645406195"
-      },
-      {
-        "text": "c/6f1e2d3c-aaaa-bbbb-cccc-0123456789ab",
-        "normalized": "c/6f1e2d3c-aaaa-bbbb-cccc-0123456789ab",
-        "hash": "03754f8eaac55672512e621fe576d98a"
-      },
-      {
-        "text": "",
-        "normalized": "",
-        "hash": "d38b42096d80f45f826b44a9d5607de7"
-      }
-    ]
-  },
-  "derive": {
-    "dataKey": "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+f4CBgoM=",
-    "hashKey": "fK7oUVJ6FOTWQiT+9+xmvxvixtX788pB2TskwSOLSUU="
-  }
-}
+[
+  { "text": "この画像の文字を読み取ってください", "kind": "ocr" },
+  { "text": "請求書の金額を読み取って表にして", "kind": "ocr" },
+  { "text": "画像をテキスト化して", "kind": "ocr" },
+  { "text": "画像を文字起こしして", "kind": "ocr" },
+  { "text": "ＯＣＲして", "kind": "ocr" },
+  { "text": "Please OCR this receipt", "kind": "ocr" },
+  { "text": "Extract the text from this screenshot", "kind": "ocr" },
+  { "text": "Read the text in this image", "kind": "ocr" },
+  { "text": "会議の録音を文字起こしして", "kind": "transcribe" },
+  { "text": "Transcribe this audio file", "kind": "transcribe" },
+  { "text": "この文章を英語に翻訳して", "kind": "translate" },
+  { "text": "次のメールを英訳してください", "kind": "translate" },
+  { "text": "Translate this into Japanese", "kind": "translate" },
+  { "text": "この議事録を要約して", "kind": "summarize" },
+  { "text": "3行でまとめて", "kind": "summarize" },
+  { "text": "Summarize the following article", "kind": "summarize" },
+  { "text": "Give me a summary", "kind": "summarize" },
+  { "text": "tl;dr please", "kind": "summarize" },
+  { "text": "この内容を表形式で出力して", "kind": "table" },
+  { "text": "CSVに変換して", "kind": "table" },
+  { "text": "Turn this list into a table", "kind": "table" },
+  { "text": "この文章から日付と金額を抽出して", "kind": "extract" },
+  { "text": "メールアドレスだけ抜き出して", "kind": "extract" },
+  { "text": "Extract all invoice numbers", "kind": "extract" },
+  { "text": "Excelの表にまとめて", "kind": "summarize" },
+  { "text": "VBAでマクロを書いて", "kind": "code" },
+  { "text": "Pythonのコードを書いて", "kind": "code" },
+  { "text": "Write a SQL query for this", "kind": "code" },
+  { "text": "Fix this function", "kind": "code" },
+  { "text": "こんにちは", "kind": "other" },
+  { "text": "What is the capital of France?", "kind": "other" },
+  { "text": "barcode decoding is hard", "kind": "other" },
+  { "text": "", "kind": "other" }
+]

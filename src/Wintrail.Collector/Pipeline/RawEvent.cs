@@ -36,6 +36,9 @@ public sealed record RawSubject(string Kind)
     public string? ClassName { get; init; }
     public string? Path { get; init; }
     public string? Url { get; init; }
+    /// <summary>AiTurn subjects: keyed hash of the conversation id (32 hex), and the 1-based turn index.</summary>
+    public string? ConversationHash { get; init; }
+    public int? TurnIndex { get; init; }
 
     /// <summary>Refs of ancestors that act for this element (e.g. the Button around the clicked Text). Not written; the
     /// encoder treats an effect on one of them as <c>sameElement</c>.</summary>

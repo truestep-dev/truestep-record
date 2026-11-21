@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 
 const src = new URL('../src/', import.meta.url);
-const files = readdirSync(src).filter((f) => f.endsWith('.ts'));
+// every source file, the AI-chat adapters in src/ai/ included
+const files = (readdirSync(src, { recursive: true }) as string[]).map((f) => f.replaceAll('\\', '/')).filter((f) => f.endsWith('.ts'));
 
 const FORBIDDEN: [RegExp, string][] = [
   [/\.click\(/, 'click()'],
@@ -20,7 +21,13 @@ const FORBIDDEN: [RegExp, string][] = [
   [/location\.(assign|replace|reload)|location\.href\s*=|history\.(push|replace)State|window\.open/, 'navigation'],
   [/eval\(|new Function|import\(\s*['"`]http/, 'remote / dynamic code'],
   [/fetch\(|XMLHttpRequest|WebSocket|sendBeacon/, 'network'],
+  // attachments are described by name, size and time only: never read a file's (or a clipboard item's) contents
+  [/FileReader|\.arrayBuffer\(|\.bytes\(\)|\.stream\(\)|\.text\(\)|createObjectURL|getAsString|clipboard\.read|readText\(/, 'file / clipboard contents'],
 ];
+
+test('the scanner sees the AI-chat sources', () => {
+  for (const f of ['ai/observer.ts', 'ai/adapters.ts', 'ai/hash.ts', 'ai/classify.ts']) assert.ok(files.includes(f), f);
+});
 
 for (const f of files) {
   test(`${f} does not act on the page`, () => {

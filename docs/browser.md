@@ -56,7 +56,7 @@ The digest adds the pages visited and the page alerts / validation errors
 | Direction | one way for events (page → recorder); the only messages towards the extension are the policy and status | the extension cannot be commanded to act; there is no message that makes it click, type, navigate or change the page |
 | Source of truth | the recorder: allowed domains, the value window, pause and JS-dialog observation come from `wintrail record` options or the tray settings; the host passes the policy to the extension on connect and on every change | one place to decide what is recorded, like the application allow list |
 | Default | nothing observed: no content script runs anywhere until a domain is allowed **and** the user granted the extension access to that domain | mirrors the application allow list |
-| Schema | no new fields: schema 0.2 as it is, with new verbs (an open set) and a new ref prefix `t…` for tabs | see [Mapping to the event schema](#mapping-to-the-event-schema) and the open question about a `Page` subject kind |
+| Schema | no new fields for ordinary pages: schema 0.2 as it is, with new verbs (an open set) and a new ref prefix `t…` for tabs; AI chats add the `AiTurn` subject and two payloads (additive) | see [Mapping to the event schema](#mapping-to-the-event-schema), [AI chats](#ai-chats) and the open question about a `Page` subject kind |
 
 ## Policy: domains, values, pause
 
@@ -210,6 +210,77 @@ Hence **off by default**. Without it, the native dialog that Chromium draws may 
 (UI Automation) as a dialog of the browser process, with its title (e.g. "orders.example.com says") and buttons.
 `beforeunload` prompts are not wrapped.
 
+## AI chats
+
+The question this answers later: *where did this value come from?* — "copied from the answer of turn 3 of a
+chatgpt.com conversation, whose prompt was an OCR prompt with an attached image". On an AI chat site **that the user
+allowed like any other site** (`--allow-domain chatgpt.com`; AI sites get no exception from the domain gate and the
+grant), the probe reports three more facts:
+
+| Fact | DOM signal | Verb | What is sent |
+|---|---|---|---|
+| prompt sent | Enter (without Shift, not while the IME composes) in the composer, or a click on the send button — confirmed by a new user message (or the composer emptying) within 5 s | `ai_prompt` | turn index, prompt kind, keyed prompt hash, attachments (kind, keyed name hash, size, modification time), conversation hash; the prompt text only inside the value window |
+| answer written | the turn's assistant message exists, is not empty and is no longer streaming (no stop button, the site's own streaming flag off) after a quiet period of 1.5 s without changes | `ai_answer` | turn index, conversation hash |
+| copy from an answer | a click on an answer's copy button, or a `copy` event whose selection lies inside one answer | `copy` | the copy button (or the answer) as the element, turn index, conversation hash |
+
+* **Sites:** `chatgpt.com` (and `chat.openai.com`), `claude.ai`, `gemini.google.com`, `copilot.microsoft.com`. Each has
+  an adapter (`browser-extension/src/ai/adapters.ts`) that lists where the site keeps its composer, send / stop / copy
+  buttons and user / assistant messages — stable attributes first (`data-message-author-role`, `data-testid`,
+  `data-is-streaming`, `aria-label`, custom element names such as `user-query` / `model-response`), then generic
+  fallbacks (a `contenteditable` textbox, buttons labelled *Send* / *送信*, *Stop* / *停止*, *Copy* / *コピー*). The
+  sites change their markup without notice; the adapters will drift.
+* **When the adapter does not understand the page** (no composer found: a login page, a redesign), the page is
+  *unrecognised*: nothing AI-specific is reported, the ordinary page events continue, and the health shows
+  `ai adapter: chatgpt.com unrecognised` (options page: *AI chats*; recorder: the `Browser` source health detail).
+  When the composer is found but the user messages are not, the page is *partial*: prompts are still reported, with a
+  turn counted in the page (`partial`), and answers / copies are matched to the last assistant message.
+* **Turn index** — 1-based: the number of user messages up to the prompt (an answer and a copy take the number of user
+  messages before them). Sites that unload old messages of long conversations (virtualized lists) can make it too small.
+* **Conversation** — the id in the URL (`/c/<id>`, `/chat/<id>`, `/app/<id>`, `/chats/<id>`), sent only as a keyed
+  hash. A new chat gets its id a moment after the first send: the prompt waits for it (URL change) up to 5 s and is
+  sent without a conversation hash otherwise. The recorder gives a turn one `a…` ref per (conversation hash, turn) —
+  so the prompt, its answer and every copy out of it share a ref, also across tabs — and per (tab, page, turn) when
+  there is no conversation hash.
+* **Prompt kind** — keyword rules in `shared/prompt-kinds.json` (ja / en; `ocr`, `transcribe`, `translate`,
+  `summarize`, `table`, `extract`, `code`, else `other`), shared with the recorder's other sources and tested with
+  `tests/shared/prompt-kind-vectors.json`. The text is normalized (NFKC, lower case); Japanese terms match anywhere,
+  English ones at the start of a word; the first kind in the list order wins ("画像の文字を読み取って表にして" is `ocr`).
+* **Hashes** — HMAC-SHA256, first 16 bytes as 32 hex characters, under a key the recorder sends in the policy
+  (`hashKey`, base64): `AiHash.DeriveKey` of the installation key, a purpose-bound sub-key, so the key that reaches the
+  browser cannot reproduce the installation's value hashes. Prompt: of the text in NFC with white-space runs as one
+  space, trimmed; conversation: of `<origin>|<id>`; attachment: of the file name in NFC. The extension imports the key
+  as a non-extractable WebCrypto key; it derives nothing itself, and **without a key it sends no hash at all** (never
+  an unkeyed one); the service worker and the recorder drop hashes when no key was handed out, and anything that is not
+  32 lower-case hex characters. Vectors: `browser-extension/test/vectors/ai-hash.json` (TypeScript and C#).
+* **Attachments** — a file chosen in the site's file input (`change`), files dropped on the page (`drop`), files pasted
+  into the composer (`paste`; images become `clipboard_image`). Only `File.name` (hashed), `size` and `lastModified`
+  are read — never the contents (the no-actions test also rejects `FileReader`, `arrayBuffer()`, `text()`,
+  `createObjectURL` and clipboard reads in the sources). A pasted image is linked to the clipboard by the recorder:
+  the input hook's paste carries the clipboard sequence number (`clipSeq`). Attachments removed again before sending
+  are not noticed.
+* **Prompt text** — read in the content script only to classify and hash; it leaves the page only inside the value
+  window (`promptText`), and the recorder keeps it only when the window was on at the event's time (value rule:
+  e-mail addresses, cards and My Numbers masked, 200 characters), never for a browser on the value deny list.
+* **Copies** — the page reports `copy` with the turn; the recorder fuses it with the input hook's Ctrl+C `copy` (same
+  browser process, 300 ms) and keeps both sides' payload fields (`aiTurn` from the page, the clipboard sequence number
+  from the hook). A hook copy in a browser with a connected host waits up to 3 s for the page's report, like a click.
+  A click on a copy button gives no key press: its `copy` stands alone and is linked to the clipboard change by time.
+* **Streaming** does not spam: while an answer is written the probe watches the page (one extra `MutationObserver`,
+  only between a send and the end of its answer, at most 3 minutes) and looks at the answer only after 1.5 s
+  without changes; one `ai_answer` per turn. Regenerated answers and answers to prompts sent elsewhere (another
+  device) are not reported.
+
+### Checking the adapters on the real sites
+
+The tests run on minimal DOM snapshots written to mimic each site (`browser-extension/test/fixtures/*.html`); they
+drift from the real sites. To check an adapter without an account, save a real conversation page from a logged-in
+browser (*Save page as → Webpage, Complete*), serve the saved folder from a local web server under the site's
+host name (a `hosts` entry `127.0.0.1 chatgpt.com` and a local HTTPS server with a self-signed certificate, or simpler:
+allow `localhost` and temporarily add `localhost` to the adapter's `hosts` in a development build), then type into the
+saved composer and click its buttons: the saved page has no scripts that answer, so simulate the answer by editing the
+DOM in DevTools (add an assistant message, remove the stop button) and watch `wintrail view`. The options page shows
+whether the adapter recognised the page.
+
 ## Mapping to the event schema
 
 No new fields; schema 0.2 as is.
@@ -230,8 +301,20 @@ No new fields; schema 0.2 as is.
 | `payload` | `Element` (`property`: `value`, `checked`, `aria-invalid`, the role for `alert_show`; `frameworkId`: `DOM`); `Input` for `click`; `Dialog` (`title` = `alert` / `confirm` / `prompt`, `buttons` `["OK"]` or `["OK", "Cancel"]`, `text` empty — the message is `after`, filtered like every page text); none for `navigate` / `tab_activate` |
 
 New verbs (verbs are an open set; listed in [event-schema.md](event-schema.md#verbs-and-payloads)): `navigate`,
-`tab_activate`, `submit`, `alert_show`. Reused: `click`, `double_click`, `invoke`, `focus`, `value_change`, `toggle_change`,
-`itemstatus_change`, `title_change`, `dialog_open`, `dialog_close`.
+`tab_activate`, `submit`, `alert_show`, `ai_prompt`, `ai_answer`. Reused: `click`, `double_click`, `invoke`, `focus`,
+`value_change`, `toggle_change`, `itemstatus_change`, `title_change`, `dialog_open`, `dialog_close`, `copy`.
+
+AI chats ([AI chats](#ai-chats)): `ai_prompt` and `ai_answer` have an `AiTurn` subject (`ref` `a…`, `topLevelRef`
+the tab, `url`, `conversationHash`, `turnIndex`) and the payloads `AiPrompt` (`site`, `promptKind`, `promptHash?`,
+`promptText` — `Text` inside the value window, else `NotRead` —, `attachments[]` of `{kind, nameHash?, size?, mtime?,
+clipSeq?}`) and `AiAnswer` (`turnIndex`); a `copy` out of an answer is an input on the copy button (or the answer)
+with payload `Input` and `aiTurn` = the turn's `a…` ref.
+
+```text
++3.210 #14  ai>     a1 turn 3 "https://chatgpt.com/c/:id" ocr +image(50.9KB) +clipboard_image(8.8KB) clip#41 (msedge.exe)
++9.870 #15  ai<     a1 turn 3 "https://chatgpt.com/c/:id" (msedge.exe)
++12.400 #16 copy    e7 Button "Copy" from a1 (msedge.exe)
+```
 
 ### Fusion with the desktop sources
 
@@ -287,6 +370,9 @@ reports still fuse and nothing is written ahead of the click.
 * **One way:** the host and the recorder never send anything that makes the extension act. The extension has no
   code path that clicks, types, focuses, navigates, submits or modifies the DOM; a test greps the content script's
   sources for such calls.
+* **The AI hash key:** the policy carries a purpose-bound hash key for AI chats (`hashKey`, see [AI chats](#ai-chats)),
+  only to content scripts of allowed pages, imported as a non-extractable WebCrypto key. It is derived from the
+  installation key and cannot reproduce the installation's value hashes.
 * **No remote code:** everything is bundled; the extension's CSP is the MV3 default (`script-src 'self'`), and it
   makes no network requests.
 * **Validation on every hop:** the host checks the framing and size and relays nothing but objects with a known
@@ -304,8 +390,10 @@ reports still fuse and nothing is written ahead of the click.
   page and reported to the recorder as `source_health` detail).
 * Batching: the service worker sends every 250 ms or at 50 events.
 * The recorder side runs on the thread pool, one task per browser connection; it only parses, maps and enqueues.
-* `source_health` of `Browser` reports the connections, events, rejected events (origin not allowed, malformed) and
-  what was dropped in the browser (rate limit), in the host (no recorder) and in the channel. Without allowed sites the
+* `source_health` of `Browser` reports the connections, events, rejected events (origin not allowed, malformed),
+  what was dropped in the browser (rate limit), in the host (no recorder) and in the channel, and AI chat sites whose
+  page the adapter did not understand (`ai adapter: chatgpt.com unrecognised`).
+ Without allowed sites the
   source is `Disabled` (it still listens, so the extension can show that a recorder runs).
 
 ## Install

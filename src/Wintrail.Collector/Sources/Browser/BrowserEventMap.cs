@@ -13,15 +13,26 @@ public sealed record BrowserClient(string Exe, int Pid);
 /// again what the extension already checked: a known verb, an allowed http(s) origin, sane sizes; reduces the URL
 /// again. Page text (alerts, validation messages, field values, dialog messages) becomes <see cref="RawValue.Plain"/>,
 /// which the privacy filter keeps only inside the value window; fixed words (on / off / invalid / OK / Cancel) are labels.
+/// AI-chat facts (<c>ai_prompt</c>, <c>ai_answer</c>, a <c>copy</c> from an answer) get an <c>AiTurn</c> subject with an
+/// <c>a…</c> ref; their hashes are kept only when the recorder handed the extension a key (<paramref name="hashKeyed"/>):
+/// a hash that arrives without one cannot be a keyed hash and is dropped.
 /// Thread-safe (one mapper serves every browser connection).
 /// </summary>
-public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<DateTimeOffset> clock, IValuePermission? values = null, IReadOnlySet<string>? valueDenyApps = null)
+public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<DateTimeOffset> clock, IValuePermission? values = null, IReadOnlySet<string>? valueDenyApps = null, bool hashKeyed = false)
 {
     public static readonly IReadOnlySet<string> Verbs = new HashSet<string>
     {
         "navigate", "tab_activate", "title_change", "click", "double_click", "invoke", "submit", "value_change", "toggle_change", "focus",
-        "itemstatus_change", "alert_show", "dialog_open", "dialog_close",
+        "itemstatus_change", "alert_show", "dialog_open", "dialog_close", "ai_prompt", "ai_answer", "copy",
     };
+
+    /// <summary>Prompt kinds of the keyword classifier (shared/prompt-kinds.json); anything else becomes <c>other</c>.</summary>
+    public static readonly IReadOnlySet<string> PromptKinds = new HashSet<string> { "ocr", "transcribe", "translate", "summarize", "table", "extract", "code", "other" };
+
+    /// <summary>Attachment kinds of an AI prompt.</summary>
+    public static readonly IReadOnlySet<string> AttachmentKinds = new HashSet<string> { "image", "file", "clipboard_image" };
+
+    public const int MaxAttachments = 10;
 
     /// <summary>Events older than this (a stalled tab, a changed clock) are written at the time they arrived.</summary>
     public static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(10);
@@ -84,6 +95,8 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
                     return Str(d["message"], MaxText) is { } msg ? e with { After = new RawValue.Plain(msg) } : e;
                 return d["result"] is JsonValue rv && rv.TryGetValue<bool>(out var ok) ? e with { After = new RawValue.Label(ok ? "OK" : "Cancel") } : e;
             }
+            case "ai_prompt" or "ai_answer" or "copy":
+                return Ai(verb, ev, client, tab, frame, doc, title, tabRef, url, time, E);
         }
 
         if (ev["el"] is not JsonObject el) return null;
@@ -119,6 +132,62 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
             _ => null,
         };
     }
+
+    /// <summary>The AI-chat facts. <c>ai</c> = <c>{turn, conv?, kind?, hash?, text?, attachments?}</c> (the extension's
+    /// src/ai/observer.ts). A <c>copy</c> is reported only from an answer: without <c>ai</c> it is rejected.</summary>
+    private RawEvent? Ai(string verb, JsonObject ev, BrowserClient client, long tab, long frame, string doc, string? title, string tabRef, string url, DateTimeOffset time, Func<RawSubject, RawEvent> E)
+    {
+        if (ev["ai"] is not JsonObject ai || Num(ai["turn"]) is not { } turn || turn < 1 || turn > 100_000) return null;
+        var conv = hashKeyed && Str(ai["conv"], 64) is { } c && AiHash.IsHash(c) ? c : null;
+        // the same turn of the same conversation is one subject, also from another tab; without a conversation hash
+        // the turn is local to the page (tab + document)
+        var identity = conv != null ? $"conv|{conv}|{turn}" : $"page|{client.Exe}|{client.Pid}|{tab}|{frame}|{doc}|{turn}";
+        var turnSubject = new RawSubject("AiTurn") { Ref = refs.AiTurn(identity), TopLevelRef = tabRef, Url = url, ConversationHash = conv, TurnIndex = (int)turn };
+        switch (verb)
+        {
+            case "ai_answer":
+                return E(turnSubject) with { Payload = new JsonObject { ["kind"] = "AiAnswer", ["turnIndex"] = turn } };
+            case "copy":
+            {
+                bool contentNames = values?.IsActive(time) == true && valueDenyApps?.Contains(client.Exe) != true;
+                var subject = ev["el"] is JsonObject el ? Element(el, client, tab, frame, doc, title, tabRef, url, contentNames) : null;
+                return E(subject ?? turnSubject) with { Payload = new JsonObject { ["kind"] = "Input", ["aiTurn"] = turnSubject.Ref } };
+            }
+        }
+        var kind = Str(ai["kind"], 20) is { } k && PromptKinds.Contains(k) ? k : "other";
+        var payload = new JsonObject
+        {
+            ["kind"] = "AiPrompt",
+            ["site"] = SiteOf(url),
+            ["promptKind"] = kind,
+        };
+        if (hashKeyed && Str(ai["hash"], 64) is { } h && AiHash.IsHash(h)) payload["promptHash"] = h;
+        // page text: the privacy filter keeps it only inside the value window (by event time)
+        payload["promptText"] = Str(ai["text"], MaxText) is { Length: > 0 } text ? new JsonObject { ["kind"] = "Text", ["text"] = text } : "NotRead";
+        var attachments = new JsonArray();
+        if (ai["attachments"] is JsonArray list)
+            foreach (var a in list.OfType<JsonObject>().Take(MaxAttachments))
+                if (Attachment(a) is { } att) attachments.Add(att);
+        payload["attachments"] = attachments;
+        return E(turnSubject) with { Payload = payload };
+    }
+
+    /// <summary>One attachment as recorded: kind, keyed name hash, size, modification time (ISO 8601). Never a name;
+    /// the clipboard sequence number of a pasted image is the recorder's to set (fusion with the hook's paste).</summary>
+    private JsonObject? Attachment(JsonObject a)
+    {
+        if (Str(a["kind"], 20) is not { } kind || !AttachmentKinds.Contains(kind)) return null;
+        var o = new JsonObject { ["kind"] = kind };
+        if (hashKeyed && Str(a["nameHash"], 64) is { } nh && AiHash.IsHash(nh)) o["nameHash"] = nh;
+        if (Num(a["size"]) is { } size && size >= 0) o["size"] = size;
+        if (Num(a["mtime"]) is { } mt && mt > 0 && mt < 253402300799000)
+            o["mtime"] = DateTimeOffset.FromUnixTimeMilliseconds(mt).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        return o;
+    }
+
+    /// <summary>The chat site: scheme + host (+ port) of the reduced URL.</summary>
+    internal static string SiteOf(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Authority) : url;
 
     private static readonly HashSet<string> LiveRoles = ["alert", "alertdialog", "status", "log", "live"];
 

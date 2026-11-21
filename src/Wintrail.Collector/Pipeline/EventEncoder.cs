@@ -72,6 +72,8 @@ public sealed class EventEncoder(string recordingId, TimeSpan? causalWindow = nu
         void Add(string k, string? v) { if (v != null) o[k] = v; }
         Add("ref", s.Ref); Add("topLevelRef", s.TopLevelRef); Add("name", s.Name); Add("controlType", s.ControlType); Add("automationId", s.AutomationId);
         Add("className", s.ClassName); Add("path", s.Path); Add("url", s.Url);
+        Add("conversationHash", s.ConversationHash);
+        if (s.TurnIndex is { } turn) o["turnIndex"] = turn;
         return o;
     }
 

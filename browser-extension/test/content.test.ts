@@ -13,7 +13,7 @@ const dom = new JSDOM(`<!doctype html><html><head><title>受注管理</title></h
 
 const sent: PageEvent[] = [];
 let listener: ((m: unknown) => unknown) | null = null;
-let hello: ContentPolicy = { type: 'content-policy', observe: true, values: false, valuesUntil: null, dialogs: false };
+let hello: ContentPolicy = { type: 'content-policy', observe: true, values: false, valuesUntil: null, dialogs: false, hashKey: null };
 
 const g = globalThis as Record<string, unknown>;
 for (const k of ['window', 'document', 'location', 'MutationObserver', 'CustomEvent', 'Node']) g[k] = (dom.window as unknown as Record<string, unknown>)[k];
@@ -55,7 +55,7 @@ test('an alert appearing is reported as a fact, without text outside the value w
 });
 
 test('validation errors: aria-invalid on and off; the message only inside the value window', async () => {
-  hello = { type: 'content-policy', observe: true, values: true, valuesUntil: Date.now() + 60_000, dialogs: true };
+  hello = { type: 'content-policy', observe: true, values: true, valuesUntil: Date.now() + 60_000, dialogs: true, hashKey: null };
   listener!({ type: 'policy-changed' });
   await wait(10);
   sent.length = 0;

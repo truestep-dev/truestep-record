@@ -238,7 +238,30 @@ to the running recorder. Filtering happens in the extension **and again** in the
 * **It never acts.** The extension does not click, type, focus, navigate, submit or modify pages; nothing the recorder
   sends can make it. The only change to a page's environment is the opt-in JS-dialog wrapper (see browser.md).
 
+### AI chats
+
+On an allowed AI chat site (ChatGPT, Claude, Gemini, Copilot — allowed like any other site, no exception) the probe
+records where content came from and went to, not the content ([browser.md](browser.md#ai-chats)):
+
+* **Kept:** that a prompt was sent, its **kind** (a keyword classification: `ocr`, `translate`, `summarize`, …), a
+  **keyed hash** of the prompt text, the **turn index**, a **keyed hash of the conversation id**, and per attachment
+  its kind (`image`, `file`, `clipboard_image`), a **keyed hash of the file name**, its **size** and **modification
+  time**; that the answer of a turn appeared; that something was copied out of the answer of a turn.
+* **Prompt text** only inside the value window (by event time, value rule, 200 characters), never for a browser on
+  the value deny list. Outside the window the prompt is read in the page only to classify and hash it and never leaves
+  the page.
+* **Never:** the answer's text, attachment file names, **file contents** (the probe reads a file's name, size and
+  modification time only, never its bytes), clipboard contents, conversation ids or titles in clear.
+* **Keyed hashes only.** The hash key is a purpose-bound sub-key of the installation key, handed to the extension by
+  the recorder; it cannot reproduce the installation's value hashes. Hashes match only within the same installation.
+  Without the key the extension sends no hash at all — never an unkeyed hash, which would allow guessing short
+  prompts and common file names. The key lives in the browser's renderer process of the allowed chat page while it is
+  observed: a compromised renderer could read it and compute hashes of guesses, so treat these hashes like the
+  clipboard hashes (they match equal content; they do not hide content that is easy to guess).
+* **When the site's page is not understood** (a redesign), nothing AI-specific is recorded; the health shows it.
+
 ## Paths, URLs, executables
+
 
 * Executables are recorded by file name only (`EXCEL.EXE`), never with their installation path.
 * The user profile directory is written as `~` (`~\Documents\invoice.xlsx`) — in paths and wherever it appears in

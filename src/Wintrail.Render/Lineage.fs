@@ -498,7 +498,9 @@ and private aiTurnNodes (c: Ctx) (a: string) (limit: int64) : Node option =
     match answer, prompt with
     | None, None -> None
     | Some ans, _ ->
-        let turnText = match ans.payload with Some(Payload.AiAnswer(turnIndex = Some n)) -> tr c $"、{n} 回目" $", turn {n}" | _ -> ""
+        let turnIndex =
+            ans.subject.turnIndex |> Option.orElse (match ans.payload with Some(Payload.AiAnswer n) -> Some n | _ -> None)
+        let turnText = match turnIndex with Some n -> tr c $"、{n} 回目" $", turn {n}" | None -> ""
         let from =
             match prompt with
             | Some p -> [ promptNode c p (Some(Link.Certain(tr c "同じターン" "same turn"))) ]
@@ -510,10 +512,11 @@ and private aiTurnNodes (c: Ctx) (a: string) (limit: int64) : Node option =
 and private promptNode (c: Ctx) (p: Event) (link: Link option) : Node =
     guard c p (fun () ->
         match p.payload with
-        | Some(Payload.AiPrompt(site, app, kind, _, text, attachments, conv, turn)) ->
-            let place = site |> Option.orElse app |> Option.defaultValue (where c p)
-            let turnText = match turn with Some n -> tr c $"、{n} 回目" $", turn {n}" | None -> ""
-            let textPart = match text with Some(ValueRepr.Text t) -> " " + Text.quote t | _ -> ""
+        | Some(Payload.AiPrompt(site, kind, _, text, attachments)) ->
+            let place = match Catalog.hostOf site with Some h -> h | None -> site
+            let conv = p.subject.conversationHash
+            let turnText = match p.subject.turnIndex with Some n -> tr c $"、{n} 回目" $", turn {n}" | None -> ""
+            let textPart = match text with ValueRepr.Text t -> " " + Text.quote t | _ -> ""
             let attachText =
                 if attachments.IsEmpty then "" else tr c $"、添付 {attachments.Length} 件" $", {attachments.Length} attachment(s)"
             let fromAttachments = attachments |> List.map (attachmentNode c p)
@@ -523,7 +526,7 @@ and private promptNode (c: Ctx) (p: Event) (link: Link option) : Node =
                 else
                     let previous =
                         c.events
-                        |> List.filter (fun e -> e.verb = "ai_prompt" && e.seq < p.seq && (match e.payload with Some(Payload.AiPrompt(conversationHash = h)) -> h = conv && conv.IsSome | _ -> false))
+                        |> List.filter (fun e -> e.verb = "ai_prompt" && e.seq < p.seq && e.subject.conversationHash = conv && conv.IsSome)
                         |> List.tryLast
                         |> Option.map (fun e -> e.seq)
                         |> Option.defaultValue 0L

@@ -173,7 +173,7 @@ let private payloadAttributes (p: Payload) : Attribute list =
     let b n v = Some { name = n; value = Value.Boolean v }
     let opt f n v = v |> Option.bind (f n)
     match p with
-    | Payload.Input(keys, clipSeq, via, aiTurn, range) ->
+    | Payload.Input(keys, aiTurn, clipSeq, via, range) ->
         [ opt s "keys" keys
           opt i "clipSeq" clipSeq
           opt s "via" via
@@ -181,20 +181,13 @@ let private payloadAttributes (p: Payload) : Attribute list =
           opt s "book" (range |> Option.bind (fun r -> r.book))
           opt s "sheet" (range |> Option.bind (fun r -> r.sheet))
           opt s "address" (range |> Option.bind (fun r -> r.address)) ]
+    | Payload.AiPrompt(site, kind, hash, _, attachments) ->
+        [ s "site" site; s "promptKind" kind; opt s "promptHash" hash; i "attachments" (int64 attachments.Length) ]
+    | Payload.AiAnswer turn -> [ i "turnIndex" (int64 turn) ]
     | Payload.Element(property, _) -> [ opt s "property" property ]
     | Payload.Window(_, _, modal) -> [ opt b "modal" modal ]
     | Payload.Dialog _ -> []
     | Payload.Clipboard(clipSeq = clipSeq; history = history) -> [ opt i "clipSeq" clipSeq; opt b "history" history ]
-    | Payload.AiPrompt(site, app, kind, promptHash, _, attachments, conversationHash, turnIndex) ->
-        [ opt s "site" site
-          opt s "aiApp" app
-          s "promptKind" kind
-          opt s "promptHash" promptHash
-          opt s "conversationHash" conversationHash
-          opt i "turnIndex" (turnIndex |> Option.map int64)
-          (if attachments.IsEmpty then None else i "attachments" (int64 attachments.Length)) ]
-    | Payload.AiAnswer(turnIndex, conversationHash) ->
-        [ opt i "turnIndex" (turnIndex |> Option.map int64); opt s "conversationHash" conversationHash ]
     | Payload.ScreenCapture(tool, mode, rect, _, clipSeq, w, h) ->
         [ s "tool" tool
           s "mode" mode
@@ -367,16 +360,13 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
 
     let fillAiTurn (o: ObjectBuilder) (e: Event) =
         match e.payload with
-        | Some(Payload.AiPrompt(site, app, kind, _, _, _, conv, turn)) ->
-            setStatic o "site" site
-            setStatic o "app" app
+        | Some(Payload.AiPrompt(site = site; promptKind = kind)) ->
+            setStatic o "site" (Some site)
             setStatic o "promptKind" (Some kind)
-            setStatic o "conversationHash" conv
-            addInt o "turnIndex" (turn |> Option.map int64)
-        | Some(Payload.AiAnswer(turn, conv)) ->
-            setStatic o "conversationHash" conv
-            addInt o "turnIndex" (turn |> Option.map int64)
         | _ -> ()
+        setStatic o "app" (e.app |> Option.map (fun a -> a.exe))
+        setStatic o "conversationHash" e.subject.conversationHash
+        addInt o "turnIndex" (e.subject.turnIndex |> Option.map int64)
         // answered by the application (the browser for a site; the site is an attribute)
         e.app |> Option.iter (fun a -> addRel o.relationships (application a.exe a.tech).id "answered_by")
 
@@ -524,7 +514,7 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                   | Some { book = Some b } -> Some(workbook b None)
                   | _ -> None
               match e.verb, e.payload with
-              | ("copy" | "cut"), Some(Payload.Input(_, _, _, ai, range)) ->
+              | ("copy" | "cut"), Some(Payload.Input(_, ai, _, _, range)) ->
                   match producedBy e with
                   | Some u ->
                       let item = clipboard u
@@ -536,7 +526,7 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                           | None, None -> subjectObject
                       source |> Option.iter (fun s -> addRel item.relationships s.id "copied_from")
                   | None -> ()
-              | "paste", Some(Payload.Input(_, Some n, _, _, range)) ->
+              | "paste", Some(Payload.Input(_, _, Some n, _, range)) ->
                   match updateByClipSeq.TryGetValue n with
                   | true, u when u.seq < e.seq ->
                       let item = clipboard u

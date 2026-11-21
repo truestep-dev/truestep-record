@@ -86,6 +86,8 @@ let marker (e: Event) =
     | "tab_activate", _ -> "tab"
     | "submit", _ -> "submit"
     | "alert_show", _ -> "alert"
+    | "ai_prompt", _ -> "ai>"
+    | "ai_answer", _ -> "ai<"
     | "recording_state", _ -> "rec"
     | "source_health", _ -> "health"
     | v, _ -> v
@@ -98,6 +100,7 @@ let private subject (e: Event) =
     [ s.ref
       (match s.kind with
        | SubjectKind.Element -> s.controlType |> Option.map Text.token
+       | SubjectKind.AiTurn -> s.turnIndex |> Option.map (fun i -> $"turn {i}")
        | _ -> None)
       Text.quoteOpt s.name
       s.automationId |> Option.map (fun a -> "#" + Text.token a) ]
@@ -130,14 +133,29 @@ let private details (e: Event) =
           | Some o, Some a when o.exe = a.exe -> ()
           | Some o, _ -> yield "owner " + o.exe
           | None, _ -> () ]
-    | Some(Payload.Input(keys, clipSeq, via, aiTurn, range)) ->
+    | Some(Payload.Input(keys, aiTurn, clipSeq, via, range)) ->
         [ yield! Option.toList keys
           if via = Some "command" then yield "(command)"
           yield! range |> Option.bind rangeText |> Option.toList
           match aiTurn with
-          | Some a -> yield "answer " + Text.token a
+          | Some a -> yield "from " + Text.token a
           | None -> ()
           yield! clipSeq |> Option.map clip |> Option.toList ]
+    | Some(Payload.AiPrompt(_, kind, _, text, attachments)) -> // the site is the URL shown before
+        [ yield Text.token kind
+          match text with
+          | ValueRepr.Text _ -> yield value text
+          | _ -> ()
+          for a in List.truncate 3 attachments do
+              yield
+                "+" + Text.token a.kind
+                + (match a.size with
+                   | Some b -> "(" + Text.size b + ")"
+                   | None -> "")
+                + (match a.clipSeq with
+                   | Some c -> $" clip#{c}"
+                   | None -> "") ]
+    | Some(Payload.AiAnswer _) -> []
     | Some(Payload.Clipboard(formats, len, hash, owner, clipSeq, history, range)) ->
         [ yield String.Join("+", formats |> List.truncate 2 |> List.map Text.token)
           match len with
@@ -149,18 +167,6 @@ let private details (e: Event) =
           yield! range |> Option.bind rangeText |> Option.toList
           if history = Some true then yield "[history]"
           yield! clipSeq |> Option.map clip |> Option.toList ]
-    | Some(Payload.AiPrompt(site, app, kind, _, text, attachments, _, turn)) ->
-        [ yield Text.token kind
-          yield! site |> Option.orElse app |> Option.map Text.token |> Option.toList
-          match turn with
-          | Some n -> yield $"turn {n}"
-          | None -> ()
-          for a in attachments |> List.truncate 3 do
-              yield "+" + Text.token a.kind + (a.clipSeq |> Option.map (fun c -> " " + clip c) |> Option.defaultValue "")
-          match text with
-          | Some(ValueRepr.Text _ as v) -> yield value v
-          | _ -> () ]
-    | Some(Payload.AiAnswer(turn, _)) -> turn |> Option.map (fun n -> $"turn {n}") |> Option.toList
     | Some(Payload.ScreenCapture(tool, mode, _, captured, clipSeq, _, _)) ->
         [ yield Text.token tool
           yield Text.token mode

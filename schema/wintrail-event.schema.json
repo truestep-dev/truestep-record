@@ -111,6 +111,16 @@
         },
         "url": {
           "type": "string"
+        },
+        "conversationHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$",
+          "description": "AiTurn subjects: keyed hash (HMAC-SHA256, first 16 bytes as hex) of the conversation id; absent without a hash key."
+        },
+        "turnIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "AiTurn subjects: 1-based index of the turn (the n-th prompt) in its conversation."
         }
       },
       "required": [
@@ -189,11 +199,6 @@
       "type": "string",
       "pattern": "^hmac:[0-9a-f]{16,64}$"
     },
-    "keyedHash": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{32}$",
-      "description": "Keyed HMAC-SHA256 (first 16 bytes, lowercase hex) of normalized text (docs/lineage.md#keyed-hashes)."
-    },
     "clipSeq": {
       "type": "integer",
       "minimum": 0,
@@ -261,39 +266,6 @@
       },
       "required": [
         "exe"
-      ],
-      "additionalProperties": false
-    },
-    "aiAttachment": {
-      "type": "object",
-      "description": "Something attached to an AI prompt (never its content).",
-      "properties": {
-        "kind": {
-          "enum": [
-            "image",
-            "file",
-            "clipboard_image"
-          ]
-        },
-        "nameHash": {
-          "$ref": "#/$defs/keyedHash"
-        },
-        "size": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "mtime": {
-          "$ref": "#/$defs/timestamp"
-        },
-        "clipSeq": {
-          "$ref": "#/$defs/clipSeq"
-        },
-        "fileRef": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "kind"
       ],
       "additionalProperties": false
     },
@@ -432,6 +404,10 @@
               "type": "string",
               "description": "Only for shortcuts, e.g. 'Ctrl+S'. Never typed text."
             },
+            "aiTurn": {
+              "type": "string",
+              "description": "copy from an AI chat answer: the a… ref of that turn."
+            },
             "clipSeq": {
               "$ref": "#/$defs/clipSeq",
               "description": "copy / cut / paste: the clipboard sequence number when the input happened."
@@ -441,11 +417,6 @@
                 "command"
               ],
               "description": "A Paste / Copy / Cut command invoked from a menu, the ribbon or a button (absent = keys)."
-            },
-            "aiTurn": {
-              "type": "string",
-              "pattern": "^a[0-9]+$",
-              "description": "copy / cut: the AI chat turn (a… ref) whose answer was copied."
             },
             "range": {
               "$ref": "#/$defs/rangeRef",
@@ -633,6 +604,70 @@
           "type": "object",
           "properties": {
             "kind": {
+              "const": "AiPrompt"
+            },
+            "site": {
+              "type": "string",
+              "description": "Origin of the chat site (reduced URL origin), or the executable of a desktop AI app."
+            },
+            "promptKind": {
+              "enum": [
+                "ocr",
+                "transcribe",
+                "translate",
+                "summarize",
+                "table",
+                "extract",
+                "code",
+                "other"
+              ]
+            },
+            "promptHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$",
+              "description": "Keyed hash of the normalized prompt text."
+            },
+            "promptText": {
+              "$ref": "#/$defs/valueRepr",
+              "description": "Text only inside the value window, else NotRead."
+            },
+            "attachments": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/aiAttachment"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "site",
+            "promptKind",
+            "promptText",
+            "attachments"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "AiAnswer"
+            },
+            "turnIndex": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "kind",
+            "turnIndex"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
               "const": "Mark"
             },
             "label": {
@@ -695,79 +730,6 @@
             "state",
             "dropped",
             "errors"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "description": "ai_prompt: the user sent a prompt to an AI chat.",
-          "properties": {
-            "kind": {
-              "const": "AiPrompt"
-            },
-            "site": {
-              "type": "string"
-            },
-            "app": {
-              "type": "string"
-            },
-            "promptKind": {
-              "enum": [
-                "ocr",
-                "transcribe",
-                "translate",
-                "table",
-                "summarize",
-                "extract",
-                "code",
-                "other"
-              ]
-            },
-            "promptHash": {
-              "$ref": "#/$defs/keyedHash"
-            },
-            "promptText": {
-              "$ref": "#/$defs/valueRepr",
-              "description": "Text only inside the value window; else NotRead."
-            },
-            "attachments": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/aiAttachment"
-              }
-            },
-            "conversationHash": {
-              "$ref": "#/$defs/keyedHash"
-            },
-            "turnIndex": {
-              "type": "integer",
-              "minimum": 1
-            }
-          },
-          "required": [
-            "kind",
-            "promptKind",
-            "attachments"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "description": "ai_answer: the answer of a turn was shown / finished.",
-          "properties": {
-            "kind": {
-              "const": "AiAnswer"
-            },
-            "turnIndex": {
-              "type": "integer",
-              "minimum": 1
-            },
-            "conversationHash": {
-              "$ref": "#/$defs/keyedHash"
-            }
-          },
-          "required": [
-            "kind"
           ],
           "additionalProperties": false
         },
@@ -1215,6 +1177,40 @@
       "format": "date-time",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
       "description": "ISO 8601 local time with offset, e.g. 2026-12-01T09:00:01.234+09:00."
+    },
+    "aiAttachment": {
+      "type": "object",
+      "description": "A file or image attached to an AI prompt: never its name or contents.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "image",
+            "file",
+            "clipboard_image"
+          ]
+        },
+        "nameHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$",
+          "description": "Keyed hash of the file name."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mtime": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "clipSeq": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The clipboard sequence number a pasted image came from (set by the recorder)."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
     }
   }
 }

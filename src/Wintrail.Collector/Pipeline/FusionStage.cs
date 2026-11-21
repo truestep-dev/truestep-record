@@ -92,7 +92,7 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     public TimeSpan PageWait { get; init; } = TimeSpan.FromSeconds(3);
 
     private TimeSpan HoldOf(Pending p) =>
-        WaitForPage != null && p.Reporters.Count == 1 && !p.Reporters.Contains(SourceNames.Browser) && MouseClicks.Contains(p.Merged.Verb)
+        WaitForPage != null && p.Reporters.Count == 1 && !p.Reporters.Contains(SourceNames.Browser) && (MouseClicks.Contains(p.Merged.Verb) || p.Merged.Verb == "copy")
         && WaitForPage(p.Merged) && PageWait > Hold
             ? PageWait : Hold;
 
@@ -211,10 +211,21 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
             Time = other.Time,
             App = page.App is { } a ? a with { Title = a.Title ?? other.App?.Title } : other.App,
             Subject = page.Subject with { AncestorRefs = aliases.Where(x => x != page.Subject.Ref).Distinct().ToList() },
-            Payload = page.Payload ?? other.Payload,
+            Payload = MergePayload(page.Payload, other.Payload),
             PartialReason = page.PartialReason ?? other.PartialReason,
         };
         if (p.Merged.Payload != null) p.PayloadRank = SourceNames.RankOf(SourceNames.Browser);
+    }
+
+    /// <summary>Both sides' payload fields: the page's win, the other side adds what the page does not know (a
+    /// <c>copy</c> from an AI answer carries the page's <c>aiTurn</c> and the hook's clipboard fields).</summary>
+    internal static JsonObject? MergePayload(JsonObject? page, JsonObject? other)
+    {
+        if (page == null || other == null) return page ?? other;
+        var merged = (JsonObject)page.DeepClone();
+        foreach (var (k, v) in other)
+            if (!merged.ContainsKey(k)) merged[k] = v?.DeepClone();
+        return merged;
     }
 
     private static int BestRank(RawEvent e) => e.AlsoFrom.Count == 0 ? SourceNames.RankOf(e.Source) : e.AlsoFrom.Append(e.Source).Min(SourceNames.RankOf);

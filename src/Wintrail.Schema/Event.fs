@@ -78,7 +78,7 @@ type SubjectKind =
     | Ime
     | Recording
     | Source
-    /// One turn of an AI chat (a prompt and its answer), in a browser or a desktop app; ref prefix `a` (`a12`).
+    /// One turn of an AI chat (a prompt and its answer), in a browser or a desktop AI app; ref prefix `a` (`a12`).
     | AiTurn
 
 /// What the event is about. `ref` is a short, recording-local reference (`w12` window, `e12` element, `d3` dialog,
@@ -98,7 +98,20 @@ type Subject =
       automationId: string option
       className: string option
       path: string option
-      url: string option }
+      url: string option
+      /// AiTurn subjects: keyed hash (HMAC-SHA256, 32 hex) of the conversation id; absent without a hash key.
+      conversationHash: string option
+      /// AiTurn subjects: 1-based index of the turn (the n-th prompt) in its conversation.
+      turnIndex: int option }
+
+/// One file or image attached to an AI prompt: never its name or contents, only a keyed hash of the name, the size
+/// and the modification time; `clipSeq` links a pasted image to the clipboard it came from (set by the recorder).
+type AiAttachment =
+    { kind: string
+      nameHash: string option
+      size: int64 option
+      mtime: DateTimeOffset option
+      clipSeq: int64 option }
 
 /// A value as recorded. Values are NOT read by default; when a value is read it is masked unless the user allowlisted it.
 [<RequireQualifiedAccess>]
@@ -186,18 +199,6 @@ type CapturedWindow =
       /// The UI Automation element at the region's centre, when the application is recorded and responsive.
       elementRef: string option }
 
-/// Something attached to an AI prompt. `kind`: "image" | "file" | "clipboard_image". Never the content.
-type AiAttachment =
-    { kind: string
-      /// Keyed HMAC (32 hex) of the file name (docs/lineage.md#keyed-hashes).
-      nameHash: string option
-      size: int64 option
-      mtime: DateTimeOffset option
-      /// For a pasted image: the clipboard sequence number at paste time (links it to its clipboard update).
-      clipSeq: int64 option
-      /// For a chosen file: the ref of the file-dialog / file subject it came from, when known.
-      fileRef: string option }
-
 /// Verb-family specific data. `kind` names the family; `verb` (on the event) names the action.
 /// See docs/event-schema.md for which verbs use which payload.
 [<RequireQualifiedAccess>]
@@ -218,11 +219,11 @@ type Payload =
     | Element of property: string option * frameworkId: string option
     /// click, double_click, right_click, key, shortcut, paste, copy, cut: the FACT of an input, never key contents.
     /// The verb carries the kind; `keys` is only set for shortcuts (e.g. "Ctrl+S").
+    /// `aiTurn`: on a `copy` from an AI chat answer, the `a…` ref of that turn.
     /// Lineage fields (copy / cut / paste only): `clipSeq` = the clipboard sequence number (GetClipboardSequenceNumber)
     /// when the input happened; `via` = "command" when a Paste / Copy / Cut command was invoked from a menu, the
-    /// ribbon or a button instead of keys; `aiTurn` = the `a…` ref of the AI answer a copy was made in; `range` =
-    /// the Excel range copied from / pasted into.
-    | Input of keys: string option * clipSeq: int64 option * via: string option * aiTurn: string option * range: RangeRef option
+    /// ribbon or a button instead of keys; `range` = the Excel range copied from / pasted into.
+    | Input of keys: string option * aiTurn: string option * clipSeq: int64 option * via: string option * range: RangeRef option
     /// clipboard_update: formats, size and keyed hash only. `clipSeq` = the clipboard sequence number of this content
     /// (a paste with the same `clipSeq` pasted exactly this); `history` = put back from the clipboard history (Win+V)
     /// rather than copied; `range` = the Excel range on the clipboard (owner Excel).
@@ -257,6 +258,13 @@ type Payload =
     | Responsiveness of state: Responsiveness * pingMs: int
     /// process_start, process_exit
     | Process of exitCode: int option
+    /// ai_prompt: a prompt sent in an AI chat. `promptKind` is a keyword classification ("ocr", "transcribe",
+    /// "translate", "summarize", "table", "extract", "code", "other"); `promptHash` a keyed hash of the prompt text;
+    /// `promptText` the text only inside the value window (else NotRead). `site`: the web host, or for a desktop AI app
+    /// its executable (e.g. "ChatGPT.exe").
+    | AiPrompt of site: string * promptKind: string * promptHash: string option * promptText: ValueRepr * attachments: AiAttachment list
+    /// ai_answer: the answer of a turn appeared (finished streaming).
+    | AiAnswer of turnIndex: int
     /// mark: a user-placed bookmark in the recording
     | Mark of label: string
     /// recording_state: start / pause / resume / stop of the recording itself; values_on / values_off: the edges of the
@@ -269,22 +277,6 @@ type Payload =
         dropped: int64 *
         errors: int64 *
         detail: string option
-    /// ai_prompt: the user sent a prompt to an AI chat (subject: its `AiTurn`). `site` (web host) or `app` (desktop
-    /// exe); `promptKind`: "ocr" | "transcribe" | "translate" | "table" | "summarize" | "extract" | "code" | "other",
-    /// classified locally at send time (shared/prompt-kinds.json); `promptHash` / `conversationHash`: keyed HMAC (32
-    /// hex) of the prompt text / the conversation id; `promptText`: `Text` only inside the value window, else
-    /// `NotRead`; `turnIndex`: 1-based turn within the conversation.
-    | AiPrompt of
-        site: string option *
-        app: string option *
-        promptKind: string *
-        promptHash: string option *
-        promptText: ValueRepr option *
-        attachments: AiAttachment list *
-        conversationHash: string option *
-        turnIndex: int option
-    /// ai_answer: the answer of a turn was shown / finished (subject: the same `AiTurn` as its ai_prompt).
-    | AiAnswer of turnIndex: int option * conversationHash: string option
     /// screen_capture (subject: Process named after the tool). `tool` = the capture tool's exe or "PrintScreen";
     /// `mode`: "region" | "window" | "fullscreen" | "unknown"; `rect` = the captured region; `captured` = the windows
     /// under it; `clipSeq` = the clipboard sequence number of the bitmap it produced; `imageWidth` / `imageHeight` = the
@@ -339,7 +331,9 @@ module Subject =
           automationId = None
           className = None
           path = None
-          url = None }
+          url = None
+          conversationHash = None
+          turnIndex = None }
 
 module Event =
     /// A minimal event with the current schema version; set the other fields with `{ ev with ... }`.

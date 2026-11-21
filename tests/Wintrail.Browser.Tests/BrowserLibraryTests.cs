@@ -396,3 +396,71 @@ public sealed class HostRelayTests : IAsyncDisposable
         await _browserReads.DisposeAsync();
     }
 }
+
+public class AiHashTests
+{
+    private static readonly JsonObject Vectors = JsonNode.Parse(File.ReadAllText(Repo.At("browser-extension/test/vectors/ai-hash.json")))!.AsObject();
+
+    [Fact]
+    public void TheSharedVectorsMatchTheExtension()
+    {
+        var install = Convert.FromBase64String(Vectors["installationKey"]!.GetValue<string>());
+        var key = AiHash.DeriveKey(install);
+        Assert.Equal(Vectors["key"]!.GetValue<string>(), Convert.ToBase64String(key));
+        foreach (var c in Vectors["cases"]!.AsArray().OfType<JsonObject>())
+        {
+            string S(string k) => c[k]!.GetValue<string>();
+            var h = S("fn") switch
+            {
+                "prompt" => AiHash.Prompt(key, S("text")),
+                "conversation" => AiHash.Conversation(key, S("site"), S("id")),
+                "name" => AiHash.Name(key, S("name")),
+                _ => throw new InvalidOperationException(S("fn")),
+            };
+            Assert.Equal(S("hash"), h);
+            Assert.True(AiHash.IsHash(h));
+        }
+    }
+
+    [Fact]
+    public void OnlyTheKeyedShapeCountsAsAHash()
+    {
+        Assert.False(AiHash.IsHash(null));
+        Assert.False(AiHash.IsHash("hmac:0123456789abcdef"));
+        Assert.False(AiHash.IsHash("0123456789ABCDEF0123456789ABCDEF"));
+        Assert.True(AiHash.IsHash("0123456789abcdef0123456789abcdef"));
+        // the browser's key is a sub-key: it never reproduces the installation's value hashes
+        var install = new byte[32];
+        Assert.NotEqual(install, AiHash.DeriveKey(install));
+    }
+
+    [Fact]
+    public void ThePolicyCarriesTheKeyAsBase64AndDropsMalformedOnes()
+    {
+        var key = AiHash.DeriveKey(new byte[32]);
+        var p = new BrowserPolicy { Recorder = true, Domains = ["chatgpt.com"], HashKey = key };
+        var json = p.ToJson();
+        Assert.Equal(Convert.ToBase64String(key), json["hashKey"]!.GetValue<string>());
+        var back = BrowserPolicy.FromJson(json)!;
+        Assert.Equal(key, back.HashKey);
+        Assert.True(back.SameAs(p));
+        Assert.False(back.SameAs(p with { HashKey = null }));
+        Assert.Null(new BrowserPolicy().ToJson()["hashKey"]);
+        foreach (var bad in new JsonNode?[] { "c2hvcnQ=", "not base64!", 42, new string('A', 200) })
+        {
+            var j = p.ToJson();
+            j["hashKey"] = bad?.DeepClone();
+            Assert.Null(BrowserPolicy.FromJson(j)!.HashKey);
+        }
+    }
+
+    [Fact]
+    public void TheHostRelaysOnlyWellFormedAdapterHealth()
+    {
+        var ai = HostRelay.AiHealth(new JsonObject { ["chatgpt.com"] = "unrecognised", ["claude.ai"] = "ok", ["x y"] = "ok", ["gemini.google.com"] = "rm -rf", ["*.evil"] = "ok" })!;
+        Assert.Equal(2, ai.Count);
+        Assert.Equal("unrecognised", ai["chatgpt.com"]!.GetValue<string>());
+        Assert.Null(HostRelay.AiHealth(new JsonArray()));
+        Assert.Null(HostRelay.AiHealth(new JsonObject { ["a.example"] = 3 }));
+    }
+}

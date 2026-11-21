@@ -24,7 +24,8 @@ public sealed class RefRegistry : IElementCatalog
     private readonly Dictionary<string, long> _elementTop = [];
     private readonly Dictionary<string, string> _renderedPaths = [];
     private readonly List<(DateTimeOffset t, FocusFact f)> _focus = [];
-    private int _w, _d, _e;
+    private int _w, _d, _e, _a;
+    private readonly Dictionary<string, string> _aiTurns = [];
     public const int FocusHistory = 64;
 
     /// <summary>Upper bound on remembered elements (a very long recording starts new refs after this; old refs stay valid in the file).</summary>
@@ -38,6 +39,18 @@ public sealed class RefRegistry : IElementCatalog
     public int DescriptionCount { get { lock (_lock) return Descriptions.Count; } }
 
     private LruCache<string, ElementDescription> Descriptions => _descriptions ??= new(MaxDescriptions);
+
+    /// <summary>The <c>a…</c> ref of one AI-chat turn, by an identity the source chooses (e.g. the browser probe:
+    /// conversation hash + turn index). Created on first use; the same identity gives the same ref for the recording.</summary>
+    public string AiTurn(string identity)
+    {
+        lock (_lock)
+        {
+            if (_aiTurns.TryGetValue(identity, out var r)) return r;
+            if (_aiTurns.Count > 10_000) _aiTurns.Clear();
+            return _aiTurns[identity] = $"a{++_a}";
+        }
+    }
 
     /// <summary>The ref of a top-level window or dialog (created on first use).</summary>
     public string TopLevel(long hwnd, bool dialog = false)

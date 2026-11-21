@@ -6,6 +6,9 @@ import { clickVerb, cooldownDelay, DIALOG_EVENT, pageShownAt } from './protocol.
 import { actionable, describe, elementKeys, errorMessage, isHidden, isSensitive, LIVE_SELECTOR, liveRole, valueOf } from './describe.ts';
 import { clean } from './redact.ts';
 import { reduceUrl } from './url.ts';
+import { adapterFor } from './ai/adapters.ts';
+import { importHashKey } from './ai/hash.ts';
+import { AiObserver, type AiHealth } from './ai/observer.ts';
 
 declare global {
   // eslint-disable-next-line no-var
@@ -18,7 +21,7 @@ declare global {
 
   const doc = Math.random().toString(36).slice(2, 10);
   const keyOf = elementKeys();
-  let policy: ContentPolicy = { type: 'content-policy', observe: false, values: false, valuesUntil: null, dialogs: false };
+  let policy: ContentPolicy = { type: 'content-policy', observe: false, values: false, valuesUntil: null, dialogs: false, hashKey: null };
   let attached = false;
   let lastUrl: string | null = null;
   let lastFocus = 0;
@@ -46,6 +49,35 @@ declare global {
     } catch {
       detach(); // the extension was reloaded or removed: this copy is orphaned
     }
+  }
+
+  // --- AI chats (src/ai/): only on a known chat site, only in the top frame, only while the page is observed ---
+
+  let hashKey: CryptoKey | null = null;
+  let hashKeyText: string | null = null;
+  const adapter = window.top === window ? adapterFor(location.hostname) : null;
+  const ai = adapter
+    ? new AiObserver(adapter, document, {
+        send,
+        values,
+        describe: desc,
+        key: () => hashKey,
+        health: (state: AiHealth) => {
+          try {
+            chrome.runtime.sendMessage({ type: 'ai-health', state }).catch(() => {});
+          } catch {
+            // orphaned copy
+          }
+        },
+        now: () => Date.now(),
+      })
+    : null;
+
+  /** The hash key comes with the policy; it is imported once per value (non-extractable). */
+  async function useKey(text: string | null): Promise<void> {
+    if (text === hashKeyText) return;
+    hashKeyText = text;
+    hashKey = await importHashKey(text);
   }
 
   const el = (target: EventTarget | null): Element | null =>
@@ -108,6 +140,7 @@ declare global {
       lastUrl = u;
       send('navigate', at, { title: clean(document.title, 300) });
     }
+    ai?.urlChanged();
   }
 
   /** The first navigate: when the page was shown, not when this script attached. */
@@ -260,6 +293,7 @@ declare global {
     lastUrl = null;
     firstNavigate();
     for (const f of Array.from(document.querySelectorAll('[aria-invalid]')).slice(0, 10)) invalid.set(f, f.getAttribute('aria-invalid') !== 'false');
+    ai?.attach();
   }
 
   function detach(): void {
@@ -278,6 +312,7 @@ declare global {
     observer.disconnect();
     for (const t of liveTimers.values()) clearTimeout(t);
     liveTimers.clear();
+    ai?.detach();
   }
 
   function apply(p: unknown): void {
@@ -289,10 +324,15 @@ declare global {
       values: c.values === true,
       valuesUntil: typeof c.valuesUntil === 'number' ? c.valuesUntil : null,
       dialogs: c.dialogs === true,
+      hashKey: typeof c.hashKey === 'string' ? c.hashKey : null,
     };
-    if (policy.observe) attach();
-    else detach();
+    if (policy.observe) void useKey(policy.hashKey).then(() => { if (policy.observe) attach(); });
+    else {
+      detach();
+      void useKey(null);
+    }
   }
+
 
   /** Asks the service worker what this frame may do (it decides by this frame's own URL). */
   function hello(): void {

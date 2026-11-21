@@ -88,7 +88,7 @@ let ``without clipSeq a paste is linked to the last clipboard change, as inferre
         sample ()
         |> List.map (fun e ->
             match e.payload with
-            | Some(Payload.Input(keys, Some _, via, ai, range)) when e.verb = "paste" -> { e with payload = Some(Payload.Input(keys, None, via, ai, range)) }
+            | Some(Payload.Input(keys, ai, Some _, via, range)) when e.verb = "paste" -> { e with payload = Some(Payload.Input(keys, ai, None, via, range)) }
             | _ -> e)
     let n = build false evs (Target.Seq 15L) |> ok
     let clip = n.from |> List.exactlyOne

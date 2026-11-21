@@ -32,7 +32,7 @@ Current version: **`schemaVersion` = "0.2"** (draft, under discussion with downs
 | `session` | string | recording id, `rec-YYYYMMDD-HHMMSS-xxxx` |
 | `source` | `Source[]` | contributing sources, richest first |
 | `app` | `{pid, exe, title?, tech?}` | `exe` is a file name, never a path; `tech` is `AppTech` |
-| `subject` | `{kind, ref?, topLevelRef?, name?, controlType?, automationId?, className?, path?, url?}` | what the event is about |
+| `subject` | `{kind, ref?, topLevelRef?, name?, controlType?, automationId?, className?, path?, url?, conversationHash?, turnIndex?}` | what the event is about (`conversationHash` / `turnIndex`: `AiTurn` subjects only) |
 | `verb` | string | snake_case action (open set, see below) |
 | `actor` | `"user"` \| `"app"` \| `"system"` | who acted, derived by wintrail (absent = unknown); see *Causality and actor* |
 | `before`, `after` | `ValueRepr` | for changes |
@@ -49,8 +49,8 @@ Enumerations (fieldless unions):
 * `AppTech`: `Win32` `Wpf` `WinForms` `Vb6` `Delphi` `Java` `Chromium` `Office` `Uwp` `Unknown`
 * `SubjectKind`: `Window` `Dialog` `Element` `Clipboard` `File` `Workbook` `Sheet` `Range` `Session` `Process` `Ime` `Recording` `Source` `AiTurn`
 
-`subject.ref` is a short, recording-local reference: `w…` window, `e…` element, `d…` dialog, `t…` browser tab, `a…` AI chat turn
-(browser probe). `subject.url` never contains a query string or fragment; browser-probe URLs are also reduced to
+`subject.ref` is a short, recording-local reference: `w…` window, `e…` element, `d…` dialog, `t…` browser tab
+(browser probe), `a…` one turn (prompt + answer) of an AI chat. `subject.url` never contains a query string or fragment; browser-probe URLs are also reduced to
 origin + path with identifier- and name-like segments written as `:id` / `:email` / `:name` / `:q`; the one exception
 to "no fragment" is a single-page application's hash route (`#/orders/:id`), reduced the same way
 ([browser.md](browser.md#urls-and-titles)).
@@ -66,6 +66,11 @@ It is absent when the source does not know the top level (and on windows and dia
 * **Element** subjects: an element path, see [Element paths](#element-paths).
 * **File** / **Workbook** subjects: the file path, with `~` for the user profile directory
   (`~\Documents\invoices\invoice-2026-12.xlsx`).
+
+**AiTurn** subjects ([browser.md](browser.md#ai-chats)) are one turn of an AI chat: `ref` `a…` (one per conversation
+and turn: the prompt, its answer and copies out of it share it), `topLevelRef` the browser tab, `url` the reduced chat
+URL, `conversationHash` a keyed hash (HMAC-SHA256, first 16 bytes as 32 lower-case hex characters) of the conversation
+id — absent when the id is not known or no hash key was available —, `turnIndex` the 1-based turn (the n-th prompt).
 
 ### `ValueRepr`
 
@@ -95,8 +100,6 @@ verbs written or reserved today, by family:
 | **Dialog** | `dialog_open` `dialog_close` | `Dialog`: `title?`, `className?`, `buttons[]`, `text[]`, `owner?` (`{pid, exe, title?}`), `modal?` |
 | **Session** | `session_lock` `session_unlock` `remote_connect` `remote_disconnect` `console_connect` `console_disconnect` `logoff` `power_suspend` `power_resume` | `Session`: `sessionId?` |
 | **Clipboard** | `clipboard_update` | `Clipboard`: `formats[]`, `textLen?`, `textHash?`, `ownerExe?`, `clipSeq?`, `history?`, `range?` |
-| **AI chat** (subject `AiTurn`, `a…`) | `ai_prompt` | `AiPrompt`: `site?` `app?` `promptKind` `promptHash?` `promptText?` `attachments[]` `conversationHash?` `turnIndex?` |
-| | `ai_answer` | `AiAnswer`: `turnIndex?` `conversationHash?` |
 | **Screen capture** (subject `Process` named after the tool) | `screen_capture` | `ScreenCapture`: `tool` `mode` `rect?` `captured[]` `clipSeq?` `imageWidth?` `imageHeight?` |
 | **File** (allowlisted folders only) | `file_created` `file_changed` `file_deleted` `file_renamed` | `File`: `oldPath?`, `size?` |
 | **Excel** (COM AppEvents, snake_case) | `sheet_change` `sheet_activate` `workbook_open` `new_workbook` `workbook_activate` `workbook_before_save` `workbook_after_save` `workbook_before_close` … | `Excel`: `book?` `sheet?` `address?` `cells?` `areas?` `values?` `hasFormula?` `saveAsUI?` `success?` |
@@ -104,6 +107,7 @@ verbs written or reserved today, by family:
 | **Process** | `app_responsiveness` | `Responsiveness`: `state` (`Responsive` `Slow` `NotResponding`), `pingMs` |
 | | `process_start` `process_exit` | `Process`: `exitCode?` |
 | **Browser page** (browser probe, [browser.md](browser.md)) | `navigate` `tab_activate` (subject: the tab, `Window` `t…`), `submit` `alert_show` (subject: a DOM element); also `click` `invoke` `focus` `value_change` `toggle_change` `itemstatus_change` `title_change` `dialog_open` `dialog_close` | none (`navigate`, `tab_activate`); `Element` with `frameworkId` `DOM` (`property`: `value`, `checked`, `aria-invalid`, or the live role for `alert_show`); `Input`; `Dialog` |
+| **AI chat** (browser probe, [browser.md](browser.md#ai-chats)) | `ai_prompt` `ai_answer` (subject: `AiTurn` `a…`); `copy` out of an answer (subject: the copy button or the answer element) | `AiPrompt`: `site` (origin), `promptKind` (`ocr` `transcribe` `translate` `summarize` `table` `extract` `code` `other`), `promptHash?` (32 hex, keyed), `promptText` (`ValueRepr`: `Text` only inside the value window, else `NotRead`), `attachments[]` of `{kind` (`image` `file` `clipboard_image`)`, nameHash?, size?, mtime?, clipSeq?}`; `AiAnswer`: `turnIndex`; `Input` with `aiTurn` (the turn's `a…` ref) on the copy |
 | **Recorder** | `mark` | `Mark`: `label` |
 | | `recording_state` | `Recording`: `state` (`Started` `Paused` `Resumed` `Stopped`), `reason?` |
 | | `values_on` `values_off` | `Recording`: `state` (`Started` for on, `Stopped` for off), `reason?` (on: `"15 min, until 10:20:00"`; off: `expired` `stopped` `restarted` `paused` `session` `recording stopped`), `since?` (off: the window's start). Edges of the user's time-boxed value recording ([context.md](context.md#value-recording)). `subject.ref` = `"v-<id>"` pairs the on and off of one window (a renewal writes the old window's off after the new window's on); `t` = the window's own start and end. Values of events between them (by time) may be `Text`. `actor`: `system` |
@@ -159,13 +163,10 @@ recordings have none of them.
 A paste from the Office Clipboard pane or the Win+V history pastes content whose `clipboard_update` may be older or
 missing; a paste whose `clipSeq` matches no update is "unknown" for lineage.
 
-**AI chat turns** (`ai_prompt` / `ai_answer`, subject `{kind: "AiTurn", ref: "a…"}`) are written by the browser probe
-(AI chat sites) and by the recorder's desktop AI-app observer (ChatGPT, Claude, Microsoft Copilot apps). One ref per
-turn (prompt + answer); `turnIndex` counts turns per conversation (1-based) and `conversationHash` is the keyed hash of
-the conversation id (from the URL or the window). `promptKind` is decided locally at send time by the shared classifier
-(`shared/prompt-kinds.json`); the prompt text itself is kept only inside the value window (`promptText`, by the value
-rule), never otherwise. `attachments`: `{kind: "image" | "file" | "clipboard_image", nameHash?, size?, mtime?, clipSeq?,
-fileRef?}` — never content.
+**AI chat turns** (`ai_prompt` / `ai_answer`, subject `AiTurn`, see *AiTurn subjects* above) come from the browser
+probe and from the recorder's desktop AI-app observer (ChatGPT, Claude and Microsoft Copilot apps; `site` is then the
+app's executable). The recorder sets `clipSeq` on a `clipboard_image` attachment: the clipboard number of the image
+pasted into the prompt, which links it to its `clipboard_update` (and, through that, to a `screen_capture`).
 
 **Screen captures** (`screen_capture`): `tool` is the capture tool's executable (`ScreenClippingHost.exe`,
 `SnippingTool.exe`, `ShareX.exe`, `Greenshot.exe`, `Lightshot.exe`, `PowerToys.TextExtractor.exe`) or `"PrintScreen"`;
@@ -174,9 +175,8 @@ the top-level windows under it at capture time (`{exe, windowRef?, title?, eleme
 most 3; an application that is not recorded is `{"exe": "(not recorded app)"}`); `clipSeq` the bitmap's clipboard
 update; `imageWidth` / `imageHeight` from the bitmap header (never pixels).
 
-Keyed hashes (`promptHash`, `conversationHash`, `nameHash`) are 32 lowercase hex characters: HMAC-SHA256 with a key
-derived from the store's data key, over the NFKC-normalized, whitespace-collapsed text (see
-[lineage.md](lineage.md#keyed-hashes)). They are not the `hmac:` value hashes (`key.bin`).
+Keyed hashes (`promptHash`, `conversationHash`, `nameHash`) are 32 lowercase hex characters without a prefix
+(`AiHash` in `Wintrail.Browser`; docs/browser.md#ai-chats); they are not the `hmac:` value hashes.
 
 ### Element paths
 
@@ -447,16 +447,19 @@ last responsiveness. The fold is pure and deterministic: the same events always 
 * Additive within the 0.2 draft (no shape change): the browser probe's verbs `navigate`, `tab_activate`, `submit`,
   `alert_show` and the `t…` ref prefix for browser tabs; the `Browser` source was already in the enumeration.
 
+* Additive within the 0.2 draft: AI chats — `SubjectKind` `AiTurn` with the `a…` ref prefix and the optional subject
+  fields `conversationHash` / `turnIndex`; verbs `ai_prompt` / `ai_answer` with the payloads `AiPrompt` / `AiAnswer`;
+  the optional `Input` field `aiTurn`.
+
 * Additive within the 0.2 draft: `HealthState` `Disabled` — a source turned off by the user's settings (no folder for
   file events, Excel not allowed, the responsiveness ping disabled). Unlike `Unavailable` (the source cannot see), it
   is not a problem.
 
-* Additive within the 0.2 draft (lineage, [lineage.md](lineage.md)): `SubjectKind` `AiTurn` (ref prefix `a…`); verbs
-  `ai_prompt`, `ai_answer`, `screen_capture` with the new payload cases `AiPrompt`, `AiAnswer`, `ScreenCapture`;
-  optional fields `clipSeq`, `via`, `aiTurn`, `range` on `Input` and `clipSeq`, `history`, `range` on `Clipboard`
-  ([Lineage fields](#lineage-fields)). `ai_prompt` and `screen_capture` are `Verbs.userActs`: their `actor` is always
+* Additive within the 0.2 draft (lineage, [lineage.md](lineage.md)): the verb `screen_capture` with the payload
+  `ScreenCapture`; optional fields `clipSeq`, `via`, `range` on `Input` and `clipSeq`, `history`, `range` on
+  `Clipboard` ([Lineage fields](#lineage-fields)). `ai_prompt` and `screen_capture` are `Verbs.userActs`: their `actor` is always
   `user` (rule 1 of `Actor.derive`), while they can still carry a `causedBy` (the Enter / click that sent the prompt).
-  For F# consumers the `Input` and `Clipboard` cases gained fields (match them by name: `Payload.Input(keys = k)`).
+  For F# consumers the `Input` and `Clipboard` cases gained fields (match them by name: `Payload.Input(keys = k)`; field order of `Input`: `keys`, `aiTurn`, `clipSeq`, `via`, `range`).
 
 ### Stability promises
 

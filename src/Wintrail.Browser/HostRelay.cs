@@ -77,7 +77,7 @@ public sealed class HostRelay(Stream fromBrowser, Stream toBrowser, Func<Cancell
                     break;
                 case "status":
                     if (_recorder != null)
-                        await ToRecorder(new JsonObject { ["type"] = "status", ["dropped"] = Num(m["dropped"]), ["hostDropped"] = Dropped }, ct).ConfigureAwait(false);
+                        await ToRecorder(new JsonObject { ["type"] = "status", ["dropped"] = Num(m["dropped"]), ["hostDropped"] = Dropped, ["ai"] = AiHealth(m["ai"]) }, ct).ConfigureAwait(false);
                     break;
             }
         }
@@ -195,6 +195,20 @@ public sealed class HostRelay(Stream fromBrowser, Stream toBrowser, Func<Cancell
         try { await Framing.WriteAsync(s, m, ct).ConfigureAwait(false); return true; }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidDataException) { return false; }
         finally { _recorderWrite.Release(); }
+    }
+
+    /// <summary>States an AI-chat site adapter reports (docs/browser.md#ai-chats).</summary>
+    public static readonly IReadOnlySet<string> AiStates = new HashSet<string> { "ok", "unrecognised", "partial" };
+
+    /// <summary>The extension's AI adapter health, rebuilt: at most 8 sites (host names), each a known state.</summary>
+    public static JsonObject? AiHealth(JsonNode? n)
+    {
+        if (n is not JsonObject o) return null;
+        var r = new JsonObject();
+        foreach (var (site, state) in o.Take(8))
+            if (DomainList.Normalize(site) is { } host && !host.StartsWith('*') && Str(state, 16) is { } st && AiStates.Contains(st))
+                r[host] = st;
+        return r.Count == 0 ? null : r;
     }
 
     private static string? Str(JsonNode? n, int max) =>

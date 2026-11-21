@@ -51,15 +51,15 @@ let everyPayload: Payload list =
       Payload.Dialog(Some "Done", Some "#32770", [ "OK" ], [ "Done" ], Some { pid = 1; exe = "app.exe"; title = Some "App" }, Some true)
       Payload.Element(Some "Value", Some "Win32")
       Payload.Input(Some "Ctrl+S", None, None, None, None)
-      Payload.Input(None, Some 4711L, Some "command", Some "a3", Some { book = Some "b.xlsx"; sheet = Some "S"; address = Some "$B$3" })
+      Payload.Input(None, Some "a3", Some 4711L, Some "command", Some { book = Some "b.xlsx"; sheet = Some "S"; address = Some "$B$3" })
+      Payload.AiPrompt("https://chatgpt.com", "ocr", Some "0123456789abcdef0123456789abcdef", ValueRepr.NotRead,
+                       [ { kind = "image"; nameHash = Some "0123456789abcdef0123456789abcdef"; size = Some 1024L
+                           mtime = Some(DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours 9.)); clipSeq = None }
+                         { kind = "clipboard_image"; nameHash = None; size = None; mtime = None; clipSeq = Some 7L } ])
+      Payload.AiPrompt("https://claude.ai", "other", None, ValueRepr.Text "hi", [])
+      Payload.AiAnswer 3
       Payload.Clipboard([ "CF_UNICODETEXT" ], Some 3, Some "hmac:0123456789abcdef", None, None, None, None)
       Payload.Clipboard([ "CF_DIB" ], None, None, Some "EXCEL.EXE", Some 4712L, Some true, Some { book = Some "b.xlsx"; sheet = None; address = Some "$A$1:$B$2" })
-      Payload.AiPrompt(Some "chatgpt.com", None, "ocr", Some "0123456789abcdef0123456789abcdef", Some ValueRepr.NotRead,
-                       [ { kind = "clipboard_image"; nameHash = None; size = None; mtime = None; clipSeq = Some 4712L; fileRef = None }
-                         { kind = "file"; nameHash = Some "fedcba9876543210fedcba9876543210"; size = Some 2048L
-                           mtime = Some(DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.FromHours 9.)); clipSeq = None; fileRef = Some "d4" } ],
-                       Some "00112233445566778899aabbccddeeff", Some 3)
-      Payload.AiAnswer(Some 3, None)
       Payload.ScreenCapture("ScreenClippingHost.exe", "region", Some { x = 80; y = 120; width = 640; height = 200 },
                             [ { exe = "OrderApp.exe"; windowRef = Some "w4"; title = Some "Orders"; elementRef = Some "e9" }
                               { exe = "(not recorded app)"; windowRef = None; title = None; elementRef = None } ],
