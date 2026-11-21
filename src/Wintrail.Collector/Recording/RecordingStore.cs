@@ -51,29 +51,80 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
     /// <summary>End of a timed pause (<c>wintrail</c> tray "Pause for 15 min"), or null (not paused, or until resumed).</summary>
     public DateTimeOffset? PausedUntil() => ReadPause()?.Until;
 
+    /// <summary>Where read failures of the pause flag are reported (once per run of failures).</summary>
+    public Action<string>? Log { get; set; }
+
+    private readonly Lock _pauseLock = new();
+    private (bool Paused, DateTimeOffset? Until)? _lastPause; // last state read or written by this instance
+    private bool _pauseKnown, _pauseReadFailing;
+
+    /// <summary>The pause flag. Fails closed: when <c>control.json</c> exists but cannot be read or parsed (being
+    /// replaced, locked, damaged), the last state this instance saw is kept, and with none, the recording counts as
+    /// paused (until resumed) — an unreadable flag never resumes recording.</summary>
     private (bool Paused, DateTimeOffset? Until)? ReadPause()
     {
+        (bool, DateTimeOffset?)? state;
         try
         {
-            if (!File.Exists(ControlFile)) return null;
-            using var doc = JsonDocument.Parse(File.ReadAllText(ControlFile));
-            var root = doc.RootElement;
-            if (!(root.TryGetProperty("paused", out var p) && p.ValueKind == JsonValueKind.True)) return null;
-            DateTimeOffset? until = root.TryGetProperty("until", out var u) && u.ValueKind == JsonValueKind.String
-                && DateTimeOffset.TryParse(u.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null;
-            return (true, until);
+            if (!File.Exists(ControlFile)) state = null;
+            else
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(ControlFile));
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) throw new JsonException("control.json is not a JSON object");
+                state = !(root.TryGetProperty("paused", out var p) && p.ValueKind == JsonValueKind.True) ? null
+                    : (true, root.TryGetProperty("until", out var u) && u.ValueKind == JsonValueKind.String
+                        && DateTimeOffset.TryParse(u.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null);
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            lock (_pauseLock)
+            {
+                var kept = _pauseKnown ? _lastPause : (true, null);
+                if (!_pauseReadFailing)
+                {
+                    _pauseReadFailing = true;
+                    Log?.Invoke($"pause flag {ControlFile} unreadable ({ex.Message}); staying {(kept != null ? "paused" : "not paused")}");
+                }
+                return kept;
+            }
+        }
+        lock (_pauseLock)
+        {
+            if (_pauseReadFailing) Log?.Invoke($"pause flag {ControlFile} readable again");
+            _pauseReadFailing = false;
+            _pauseKnown = true;
+            _lastPause = state;
+        }
+        return state;
     }
 
     /// <summary>Sets the pause flag polled by a running recorder. <paramref name="until"/>: the pause ends by itself
-    /// then (the recorder resumes on its next poll; the flag file is left as is).</summary>
+    /// then (the recorder resumes on its next poll; the flag file is left as is). Atomic: the file is written next to
+    /// <c>control.json</c> and moved over it, so a reader sees the old or the new flag, never a partial one.</summary>
     public void SetPaused(bool paused, DateTimeOffset? until = null)
     {
         Directory.CreateDirectory(Root);
-        File.WriteAllText(ControlFile, !paused ? "{\"paused\":false}\n"
+        var text = !paused ? "{\"paused\":false}\n"
             : until is { } u ? $"{{\"paused\":true,\"until\":\"{u.ToString("o", CultureInfo.InvariantCulture)}\"}}\n"
-            : "{\"paused\":true}\n");
+            : "{\"paused\":true}\n";
+        var tmp = ControlFile + "." + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4)) + ".tmp";
+        try
+        {
+            File.WriteAllText(tmp, text);
+            File.Move(tmp, ControlFile, overwrite: true);
+            tmp = null;
+        }
+        finally
+        {
+            if (tmp != null) try { File.Delete(tmp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        lock (_pauseLock)
+        {
+            _pauseKnown = true;
+            _lastPause = paused ? (true, until) : null;
+        }
     }
 
     /// <summary>Deletes recordings (all, or one id). Purging everything also deletes the database, the data key, the

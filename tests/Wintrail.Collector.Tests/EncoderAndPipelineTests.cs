@@ -215,6 +215,56 @@ public class RecordingStoreTests : IDisposable
     }
 
     [Fact]
+    public void AnUnreadablePauseFlagKeepsTheLastStateAndFailsClosed()
+    {
+        var logs = new List<string>();
+        var store = new RecordingStore(_root) { Log = logs.Add };
+        store.SetPaused(true);
+        Assert.True(store.IsPaused());
+        File.WriteAllText(store.ControlFile, "{\"paused\":tr");          // damaged / half written by someone else
+        Assert.True(store.IsPaused());                                  // was paused → stays paused
+        Assert.True(store.IsPaused());
+        Assert.Single(logs);                                            // logged once per run of failures
+        Assert.True(new RecordingStore(_root).IsPaused());              // nothing known → paused, never resumed
+
+        store.SetPaused(false);
+        Assert.False(store.IsPaused());
+        Assert.Equal(2, logs.Count);                                    // "readable again"
+        File.WriteAllText(store.ControlFile, "[]");
+        Assert.False(store.IsPaused());                                 // was running → keeps running
+        Assert.Equal(3, logs.Count);
+    }
+
+    [Fact]
+    public void SettingThePauseFlagLeavesNoTemporaryFiles()
+    {
+        var store = new RecordingStore(_root);
+        for (int i = 0; i < 20; i++) store.SetPaused(i % 2 == 0, i % 3 == 0 ? DateTimeOffset.Now.AddHours(1) : null);
+        Assert.Equal(["control.json"], Directory.GetFiles(_root).Select(Path.GetFileName));
+        Assert.False(store.IsPaused());
+    }
+
+    [Fact]
+    public void ConcurrentPauseWritesNeverReadAsResumed()
+    {
+        var writer = new RecordingStore(_root);
+        writer.SetPaused(true);
+        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var t = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                try { writer.SetPaused(true, DateTimeOffset.Now.AddHours(1)); writer.SetPaused(true); }
+                catch (IOException) { } // Windows: the reader may hold the file for a moment
+                catch (UnauthorizedAccessException) { }
+            }
+        });
+        var reader = new RecordingStore(_root);
+        while (!stop.IsCancellationRequested) Assert.True(reader.IsPaused());
+        t.Wait();
+    }
+
+    [Fact]
     public void OneRecorderPerDataDirectory()
     {
         Assert.False(RecorderLock.IsHeld(_root));

@@ -91,6 +91,7 @@ public sealed class Recorder : IDisposable
             };
             sources.AddRange(DesktopSources.Create(desktop));
 
+            store.Log ??= log;
             if (config.ResumeOnStart) store.SetPaused(false);
             if (store.Keys is InsecureTestKeyProvider)
                 log($"WARNING: the data key is NOT protected ({store.Keys.Kind}, {store.Keys.KeyFile}); for tests only");
