@@ -86,6 +86,8 @@ let marker (e: Event) =
     | "tab_activate", _ -> "tab"
     | "submit", _ -> "submit"
     | "alert_show", _ -> "alert"
+    | "ai_prompt", _ -> "ai>"
+    | "ai_answer", _ -> "ai<"
     | "recording_state", _ -> "rec"
     | "source_health", _ -> "health"
     | v, _ -> v
@@ -98,6 +100,7 @@ let private subject (e: Event) =
     [ s.ref
       (match s.kind with
        | SubjectKind.Element -> s.controlType |> Option.map Text.token
+       | SubjectKind.AiTurn -> s.turnIndex |> Option.map (fun i -> $"turn {i}")
        | _ -> None)
       Text.quoteOpt s.name
       s.automationId |> Option.map (fun a -> "#" + Text.token a) ]
@@ -119,7 +122,27 @@ let private details (e: Event) =
           | Some o, Some a when o.exe = a.exe -> ()
           | Some o, _ -> yield "owner " + o.exe
           | None, _ -> () ]
-    | Some(Payload.Input(Some keys)) -> [ keys ]
+    | Some(Payload.Input(keys, aiTurn)) ->
+        [ yield! Option.toList keys
+          match aiTurn with
+          | Some a -> yield "from " + Text.token a
+          | None -> () ]
+    | Some(Payload.AiPrompt(site, kind, _, text, attachments)) ->
+        [ yield Text.quote site
+          yield Text.token kind
+          match text with
+          | ValueRepr.Text _ -> yield value text
+          | _ -> ()
+          for a in List.truncate 3 attachments do
+              yield
+                "+" + Text.token a.kind
+                + (match a.size with
+                   | Some b -> "(" + Text.size b + ")"
+                   | None -> "")
+                + (match a.clipSeq with
+                   | Some c -> $" clip#{c}"
+                   | None -> "") ]
+    | Some(Payload.AiAnswer _) -> []
     | Some(Payload.Clipboard(formats, len, hash, owner)) ->
         [ yield String.Join("+", formats |> List.truncate 2 |> List.map Text.token)
           match len with
@@ -170,7 +193,6 @@ let private details (e: Event) =
     | Some(Payload.Element(Some role, _)) when e.verb = "alert_show" -> [ Text.token role ]
     | Some(Payload.Window _)
     | Some(Payload.Element _)
-    | Some(Payload.Input None)
     | Some(Payload.Process None)
     | None -> []
 

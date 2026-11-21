@@ -50,7 +50,14 @@ let everyPayload: Payload list =
     [ Payload.Window(Some "0x1A2B", Some "w1", Some true)
       Payload.Dialog(Some "Done", Some "#32770", [ "OK" ], [ "Done" ], Some { pid = 1; exe = "app.exe"; title = Some "App" }, Some true)
       Payload.Element(Some "Value", Some "Win32")
-      Payload.Input(Some "Ctrl+S")
+      Payload.Input(Some "Ctrl+S", None)
+      Payload.Input(None, Some "a3")
+      Payload.AiPrompt("https://chatgpt.com", "ocr", Some "0123456789abcdef0123456789abcdef", ValueRepr.NotRead,
+                       [ { kind = "image"; nameHash = Some "0123456789abcdef0123456789abcdef"; size = Some 1024L
+                           mtime = Some(DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours 9.)); clipSeq = None }
+                         { kind = "clipboard_image"; nameHash = None; size = None; mtime = None; clipSeq = Some 7L } ])
+      Payload.AiPrompt("https://claude.ai", "other", None, ValueRepr.Text "hi", [])
+      Payload.AiAnswer 3
       Payload.Clipboard([ "CF_UNICODETEXT" ], Some 3, Some "hmac:0123456789abcdef", None)
       Payload.File(Some @"~\old.txt", Some 10L)
       Payload.Excel(Some "b.xlsx", Some "S", Some "$A$1:$B$2", Some 4L, Some 1,
