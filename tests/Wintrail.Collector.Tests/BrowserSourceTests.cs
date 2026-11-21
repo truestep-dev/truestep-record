@@ -62,6 +62,40 @@ public class BrowserEventMapTests
     }
 
     [Fact]
+    public void DataNamedRolesLoseTheirNamesOutsideTheValueWindow()
+    {
+        JsonObject LinkClick()
+        {
+            var c = Click();
+            c["el"]!["role"] = "link";
+            c["el"]!["name"] = "Yamada Taro";
+            c["el"]!["path"] = new JsonArray(new JsonObject { ["role"] = "row", ["name"] = "ACME" });
+            return c;
+        }
+        var refs = new RefRegistry();
+        var outside = new BrowserEventMap(refs, Domains, () => Now).Map(LinkClick(), Edge)!;
+        Assert.Null(outside.Subject.Name);
+        Assert.DoesNotContain("Yamada", outside.Subject.Path);
+        Assert.DoesNotContain("ACME", outside.Subject.Path);
+        Assert.Null(refs.Describe(outside.Subject.Ref!)!.Name); // nor in the element table
+        Assert.Equal("請求書発行", new BrowserEventMap(refs, Domains, () => Now).Map(Click(), Edge)!.Subject.Name); // a button keeps its caption
+
+        var window = new ValuePermission();
+        window.Grant(TimeSpan.FromMinutes(5), Now.AddMinutes(-1));
+        var inside = new BrowserEventMap(new RefRegistry(), Domains, () => Now, window).Map(LinkClick(), Edge)!;
+        Assert.Equal("Yamada Taro", inside.Subject.Name);
+    }
+
+    [Fact]
+    public void TheDataNamedRolesAreTheExtensionsOnes()
+    {
+        var ts = File.ReadAllText(Path.Combine(Repo.Root, "browser-extension", "src", "describe.ts"));
+        var line = ts.Split('\n').Single(l => l.StartsWith("const NAME_FROM_CONTENT_IN_VALUE_WINDOW", StringComparison.Ordinal));
+        var words = System.Text.RegularExpressions.Regex.Matches(line, "'([a-z]+)'").Select(m => m.Groups[1].Value).ToHashSet();
+        Assert.Equal(BrowserEventMap.ContentNamedRoles.Order(), words.Order());
+    }
+
+    [Fact]
     public void WhatTheRecorderDidNotAllowIsRejected()
     {
         var m = Map();

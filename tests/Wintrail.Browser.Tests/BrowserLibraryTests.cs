@@ -194,6 +194,14 @@ public class HostInstallTests
             Assert.Null(HostInstall.ExtensionIdOfOrigin("https://evil.example/"));
             Assert.Null(HostInstall.ExtensionIdOfOrigin("chrome-extension://short/"));
 
+            // the registry's manifest wins over the data directory's; without registry entries the data directory's is used
+            var dataDir = Path.Combine(dir, "data");
+            var local = HostInstall.Install(new FakeRegistry(), HostInstall.ManifestDirFor(dataDir), Path.Combine(dir, "local-host.exe"), [HostInstall.DevExtensionId]);
+            Assert.Equal(path, HostInstall.FindInstalled(reg, dataDir)!.ManifestPath);
+            Assert.Equal(local, HostInstall.FindInstalled(new FakeRegistry(), dataDir)!.ManifestPath);
+            Assert.Equal(local, HostInstall.FindInstalled(null, dataDir)!.ManifestPath);
+            Assert.Null(HostInstall.FindInstalled(null, Path.Combine(dir, "nowhere")));
+
             HostInstall.Uninstall(reg, dir);
             Assert.Empty(HostInstall.RegisteredExtensionIds(reg));
             Assert.Empty(reg.Keys);

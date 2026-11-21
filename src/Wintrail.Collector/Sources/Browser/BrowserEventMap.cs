@@ -15,7 +15,7 @@ public sealed record BrowserClient(string Exe, int Pid);
 /// which the privacy filter keeps only inside the value window; fixed words (on / off / invalid / OK / Cancel) are labels.
 /// Thread-safe (one mapper serves every browser connection).
 /// </summary>
-public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<DateTimeOffset> clock)
+public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<DateTimeOffset> clock, IValuePermission? values = null)
 {
     public static readonly IReadOnlySet<string> Verbs = new HashSet<string>
     {
@@ -87,7 +87,7 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         }
 
         if (ev["el"] is not JsonObject el) return null;
-        var element = Element(el, client, tab, frame, doc, title, tabRef, url);
+        var element = Element(el, client, tab, frame, doc, title, tabRef, url, values?.IsActive(time) == true);
         if (element == null) return null;
         bool sensitive = el["sensitive"] is JsonValue sv && sv.TryGetValue<bool>(out var s) && s;
         var ev0 = E(element);
@@ -120,16 +120,30 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
 
     private static readonly HashSet<string> LiveRoles = ["alert", "alertdialog", "status", "log", "live"];
 
-    private RawSubject? Element(JsonObject el, BrowserClient client, long tab, long frame, string doc, string? title, string tabRef, string url)
+    /// <summary>Roles whose names the extension takes from their own (data) text only inside the value window
+    /// (browser-extension/src/describe.ts). Outside the window (by event time) the recorder drops their names again —
+    /// also an aria-label it cannot tell apart (defence in depth; the element table gets the stripped name too).</summary>
+    public static readonly IReadOnlySet<string> ContentNamedRoles = new HashSet<string>
+    {
+        "link", "option", "treeitem", "heading", "listitem", "cell", "gridcell", "row", "rowheader", "columnheader",
+    };
+
+    private static string? NameFor(string? role, string? name, bool contentNames) =>
+        contentNames || role == null || !ContentNamedRoles.Contains(role) ? name : null;
+
+    private RawSubject? Element(JsonObject el, BrowserClient client, long tab, long frame, string doc, string? title, string tabRef, string url, bool contentNames)
     {
         if (Num(el["key"]) is not { } key) return null;
         var role = Str(el["role"], 40) ?? "generic";
-        var name = Str(el["name"], MaxLabel);
+        var name = NameFor(role, Str(el["name"], MaxLabel), contentNames);
         var id = Str(el["id"], MaxLabel);
         var steps = new List<PathStepInfo>();
         if (el["path"] is JsonArray path)
             foreach (var p in path.OfType<JsonObject>().Take(MaxPathSteps - 1))
-                steps.Add(new PathStepInfo(ControlTypeOf(Str(p["role"], 40)), Str(p["id"], MaxLabel), Str(p["name"], MaxLabel)));
+            {
+                var stepRole = Str(p["role"], 40);
+                steps.Add(new PathStepInfo(ControlTypeOf(stepRole), Str(p["id"], MaxLabel), NameFor(stepRole, Str(p["name"], MaxLabel), contentNames)));
+            }
         var controlType = ControlTypeOf(role);
         steps.Add(new PathStepInfo(controlType, id, name));
         var info = new ElementInfo { Pid = client.Pid, RuntimeId = $"dom.{client.Exe}.{tab}.{frame}.{doc}.{key}", Name = name, ControlType = controlType, AutomationId = id };

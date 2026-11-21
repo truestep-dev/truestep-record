@@ -89,7 +89,7 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
     public string Name => SourceNames.Browser;
     public SourceHealth Health { get; } = new();
 
-    private readonly BrowserEventMap _map = new(options.Refs, options.Domains, options.Clock);
+    private readonly BrowserEventMap _map = new(options.Refs, options.Domains, options.Clock, options.Values);
     private readonly ConcurrentDictionary<Connection, byte> _connections = new();
     private volatile BrowserPolicy _policy = BrowserPolicy.Off;
     private long _events, _browserDropped, _hostDropped, _channelFull, _refusedHosts;

@@ -132,6 +132,17 @@ public static class HostInstall
         RegistryKeys.Select(k => registry.Get(k.SubKey)).OfType<string>().Select(ReadManifest).OfType<InstalledHost>()
             .SelectMany(h => h.ExtensionIds).ToHashSet(StringComparer.Ordinal);
 
+    /// <summary>The installed host as the browsers find it: the manifest the registry points at (Edge first, then Chrome
+    /// — what the host itself checks), else the one in <paramref name="dataDir"/>'s <c>browser</c> folder. When the
+    /// registry names a manifest, it wins: the recorder must check the same host and extension ids the browser runs.</summary>
+    public static InstalledHost? FindInstalled(IHostRegistry? registry, string dataDir)
+    {
+        if (registry != null)
+            foreach (var (_, key) in RegistryKeys.Reverse())
+                if (registry.Get(key) is { } path && ReadManifest(path) is { } fromRegistry) return fromRegistry;
+        return ReadManifest(Path.Combine(ManifestDirFor(dataDir), ManifestFileName));
+    }
+
     /// <summary>Two paths name the same file (full paths, case-insensitive as on Windows).</summary>
     public static bool IsSameFile(string? a, string? b) =>
         a != null && b != null && string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);

@@ -102,9 +102,9 @@ public sealed class Recorder : IDisposable
                 new ExcelSource(ExcelSourceOptions.ForPrivacy(privacy.AllowsApp, config.ReadValues, denyValues, log, () => desktop.IsPaused)),
             };
             sources.AddRange(DesktopSources.Create(desktop));
-            // the host and the extension ids `wintrail browser install` wrote for this data directory
-            var manifest = Path.Combine(HostInstall.ManifestDirFor(store.Root), HostInstall.ManifestFileName);
-            InstalledHost? Installed() => HostInstall.ReadManifest(manifest);
+            // the host and the extension ids `wintrail browser install` registered: the manifest the browsers' registry
+            // keys point at (what the browser actually starts), else the one in this data directory
+            InstalledHost? Installed() => HostInstall.FindInstalled(OperatingSystem.IsWindows() ? new CurrentUserHostRegistry() : null, store.Root);
             sources.Add(new BrowserSource(new BrowserSourceOptions
             {
                 Domains = privacy.AllowedDomains,
