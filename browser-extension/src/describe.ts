@@ -59,7 +59,7 @@ export function implicitRole(el: Element): string {
     case 'td':
       return 'cell';
     case 'th':
-      return 'columnheader';
+      return (el.getAttribute('scope') ?? '').toLowerCase() === 'row' || (el.getAttribute('scope') ?? '').toLowerCase() === 'rowgroup' ? 'rowheader' : 'columnheader';
     case 'ul':
     case 'ol':
     case 'menu':
@@ -107,13 +107,13 @@ const NEEDS_NAME = new Set(['region', 'form', 'group']);
 
 /** Elements whose text is a label by their nature (not page data): aria-labelledby is followed only to these, unless
  * the value window is on (a grid row's checkbox labelled by the customer-name cell must not name it). */
-const LABEL_TAGS = new Set(['label', 'legend', 'caption', 'th']);
+const LABEL_TAGS = new Set(['label', 'legend', 'caption']);
 
 function byIdText(el: Element, ids: string | null, any: boolean, max = MAX_NAME): string | undefined {
   if (!ids) return undefined;
   const doc = el.ownerDocument;
   const refs = ids.split(/\s+/).slice(0, 5).map((id) => doc.getElementById(id));
-  if (!any && refs.some((r) => r && !LABEL_TAGS.has(r.localName) && roleOf(r) !== 'columnheader')) return undefined;
+  if (!any && refs.some((r) => r && !LABEL_TAGS.has(r.localName) && roleOf(r) !== 'columnheader')) return undefined; // a row header (th scope=row, role=rowheader) names the record: data
   return clean(refs.map((r) => r?.textContent ?? '').join(' '), max);
 }
 
