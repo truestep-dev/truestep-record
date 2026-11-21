@@ -74,8 +74,34 @@ public class ReportCommandTests
                 "--then-arg", "-c", "--then-arg", $"printf '%s|%s' \"$1\" \"$WINTRAIL_RECORDING\" > '{outFile}'; exit 3", "--then-arg", "hook");
             Assert.Equal(3, code);
             Assert.Equal($"{Id}|{Id}", File.ReadAllText(outFile));
-            Assert.Equal(1, Report(home.FullName, "quality", "--then", Path.Combine(home.FullName, "no-such-program")).Code);
+            Assert.Equal(2, Report(home.FullName, "quality", "--then", Path.Combine(home.FullName, "no-such-program")).Code);
+            Assert.Equal(2, Report(home.FullName, "quality", "--then", "./hook").Code);
         }
         finally { home.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void ThenProgramIsAnAbsolutePathOrFoundOnPathAndNeverAScript()
+    {
+        var dir = Directory.CreateTempSubdirectory("wintrail-then-");
+        try
+        {
+            string Touch(string name) { var p = Path.Combine(dir.FullName, name); File.WriteAllText(p, ""); return p; }
+            var exe = Touch("tool.exe");
+            var plain = Touch("tool");
+            var cmd = Touch("hook.cmd");
+            var ps1 = Touch("hook.ps1");
+            Assert.Equal(plain, ReportCommand.ResolveProgram("tool", dir.FullName, windows: false));
+            Assert.Equal(exe, ReportCommand.ResolveProgram("tool", dir.FullName, windows: true));       // .exe added
+            Assert.Equal(plain, ReportCommand.ResolveProgram(plain, "", windows: false));
+            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram(plain, "", windows: true)); // not an .exe
+            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram(cmd, "", windows: false));
+            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram(ps1, "", windows: true));
+            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram("hook.cmd", dir.FullName, windows: false));
+            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram("tool", "relative", windows: false));
+            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram("sub/tool", dir.FullName, windows: false));
+            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram("missing", dir.FullName, windows: false));
+        }
+        finally { dir.Delete(recursive: true); }
     }
 }
