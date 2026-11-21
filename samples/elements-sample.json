@@ -1,0 +1,89 @@
+{
+  "schemaVersion": "0.1",
+  "recordingId": "rec-20261201-090000-7f3a",
+  "elements": [
+    {
+      "ref": "e6",
+      "durableRef": "rec-20261201-090000-7f3a:e6",
+      "descriptor": {
+        "automationId": "btnSave",
+        "name": "Save",
+        "controlType": "Button",
+        "className": "Button",
+        "frameworkId": "WPF",
+        "path": [
+          {
+            "controlType": "Window",
+            "name": "Order entry - SampleOrderApp"
+          },
+          {
+            "controlType": "Button",
+            "automationId": "btnSave",
+            "name": "Save"
+          }
+        ],
+        "topLevel": {
+          "exe": "SampleOrderApp.exe",
+          "className": "HwndWrapper[SampleOrderApp]",
+          "title": "Order entry - SampleOrderApp"
+        }
+      },
+      "firstSeq": 15,
+      "lastSeq": 15
+    },
+    {
+      "ref": "e12",
+      "durableRef": "rec-20261201-090000-7f3a:e12",
+      "descriptor": {
+        "automationId": "txtCustomer",
+        "controlType": "Edit",
+        "className": "TextBox",
+        "frameworkId": "WPF",
+        "path": [
+          {
+            "controlType": "Window",
+            "name": "Order entry - SampleOrderApp"
+          },
+          {
+            "controlType": "Edit",
+            "automationId": "txtCustomer"
+          }
+        ],
+        "topLevel": {
+          "exe": "SampleOrderApp.exe",
+          "className": "HwndWrapper[SampleOrderApp]",
+          "title": "Order entry - SampleOrderApp"
+        }
+      },
+      "firstSeq": 11,
+      "lastSeq": 13
+    },
+    {
+      "ref": "e13",
+      "durableRef": "rec-20261201-090000-7f3a:e13",
+      "descriptor": {
+        "automationId": "txtAmount",
+        "controlType": "Edit",
+        "className": "TextBox",
+        "frameworkId": "WPF",
+        "path": [
+          {
+            "controlType": "Window",
+            "name": "Order entry - SampleOrderApp"
+          },
+          {
+            "controlType": "Edit",
+            "automationId": "txtAmount"
+          }
+        ],
+        "topLevel": {
+          "exe": "SampleOrderApp.exe",
+          "className": "HwndWrapper[SampleOrderApp]",
+          "title": "Order entry - SampleOrderApp"
+        }
+      },
+      "firstSeq": 14,
+      "lastSeq": 14
+    }
+  ]
+}

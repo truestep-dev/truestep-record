@@ -1,0 +1,887 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:wintrail:schema:event:0.1",
+  "title": "wintrail event",
+  "description": "One line of a wintrail events.jsonl. $defs also describe elements.json (elementTable) and observation snapshots (snapshot).",
+  "$ref": "#/$defs/event",
+  "$defs": {
+    "source": {
+      "enum": [
+        "WinEvent",
+        "Uia",
+        "Msaa",
+        "Win32",
+        "Com",
+        "Clipboard",
+        "FileSystem",
+        "Session",
+        "Shell",
+        "Wmi",
+        "Input",
+        "Browser",
+        "Ime",
+        "Recorder"
+      ],
+      "description": "Where a fact came from. Several sources may be fused into one event; primary first."
+    },
+    "appTech": {
+      "enum": [
+        "Win32",
+        "Wpf",
+        "WinForms",
+        "Vb6",
+        "Delphi",
+        "Java",
+        "Chromium",
+        "Office",
+        "Uwp",
+        "Unknown"
+      ]
+    },
+    "app": {
+      "type": "object",
+      "properties": {
+        "pid": {
+          "type": "integer"
+        },
+        "exe": {
+          "type": "string",
+          "description": "File name only, never a full path."
+        },
+        "title": {
+          "type": "string"
+        },
+        "tech": {
+          "$ref": "#/$defs/appTech"
+        }
+      },
+      "required": [
+        "pid",
+        "exe"
+      ],
+      "additionalProperties": false
+    },
+    "subjectKind": {
+      "enum": [
+        "Window",
+        "Dialog",
+        "Element",
+        "Clipboard",
+        "File",
+        "Workbook",
+        "Sheet",
+        "Range",
+        "Session",
+        "Process",
+        "Ime",
+        "Recording",
+        "Source"
+      ]
+    },
+    "subject": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/subjectKind"
+        },
+        "ref": {
+          "type": "string",
+          "description": "Recording-local short reference (w12, e12, d3). See the element table for durable descriptors."
+        },
+        "name": {
+          "type": "string"
+        },
+        "controlType": {
+          "type": "string"
+        },
+        "automationId": {
+          "type": "string"
+        },
+        "className": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "File path; the user profile directory is written as '~'."
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "valueRepr": {
+      "description": "A recorded value. Values are not read by default (NotRead); read values are Masked unless allowlisted.",
+      "oneOf": [
+        {
+          "const": "Empty"
+        },
+        {
+          "const": "NotRead"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Text"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Masked"
+            },
+            "valueType": {
+              "type": "string"
+            },
+            "len": {
+              "type": "integer"
+            },
+            "hash": {
+              "type": "string",
+              "pattern": "^hmac:[0-9a-f]{16,64}$"
+            }
+          },
+          "required": [
+            "kind",
+            "valueType",
+            "len"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "inputKind": {
+      "enum": [
+        "Click",
+        "DoubleClick",
+        "RightClick",
+        "Key",
+        "Shortcut",
+        "Paste",
+        "Copy",
+        "Cut"
+      ]
+    },
+    "sessionChange": {
+      "enum": [
+        "Lock",
+        "Unlock",
+        "RemoteConnect",
+        "RemoteDisconnect",
+        "ConsoleConnect",
+        "ConsoleDisconnect",
+        "Logoff",
+        "Suspend",
+        "Resume"
+      ]
+    },
+    "responsiveness": {
+      "enum": [
+        "Responsive",
+        "Slow",
+        "NotResponding"
+      ]
+    },
+    "recordingState": {
+      "enum": [
+        "Started",
+        "Paused",
+        "Resumed",
+        "Stopped"
+      ]
+    },
+    "healthState": {
+      "enum": [
+        "Healthy",
+        "Degraded",
+        "Stopped",
+        "Unavailable"
+      ]
+    },
+    "payload": {
+      "description": "Verb-family specific data, discriminated by 'kind'.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Window"
+            },
+            "hwnd": {
+              "type": "string"
+            },
+            "ownerRef": {
+              "type": "string"
+            },
+            "modal": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Dialog"
+            },
+            "buttons": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "texts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "modal": {
+              "type": "boolean"
+            },
+            "ownerExe": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "buttons",
+            "texts"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Element"
+            },
+            "property": {
+              "type": "string"
+            },
+            "frameworkId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Input"
+            },
+            "input": {
+              "$ref": "#/$defs/inputKind"
+            },
+            "keys": {
+              "type": "string",
+              "description": "Only for shortcuts, e.g. 'Ctrl+S'. Never typed text."
+            }
+          },
+          "required": [
+            "kind",
+            "input"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Clipboard"
+            },
+            "formats": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "textLen": {
+              "type": "integer"
+            },
+            "textHash": {
+              "type": "string",
+              "pattern": "^hmac:[0-9a-f]{16,64}$"
+            },
+            "ownerExe": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "formats"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "File"
+            },
+            "oldPath": {
+              "type": "string"
+            },
+            "size": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Excel"
+            },
+            "book": {
+              "type": "string"
+            },
+            "sheet": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "cells": {
+              "type": "integer"
+            },
+            "areas": {
+              "type": "integer"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/valueRepr"
+              }
+            },
+            "hasFormula": {
+              "type": "boolean"
+            },
+            "saveAsUI": {
+              "type": "boolean"
+            },
+            "success": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Session"
+            },
+            "change": {
+              "$ref": "#/$defs/sessionChange"
+            },
+            "sessionId": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "change"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Ime"
+            },
+            "keyboardLayout": {
+              "type": "string"
+            },
+            "imeOpen": {
+              "type": "boolean"
+            },
+            "conversionMode": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "keyboardLayout",
+            "imeOpen"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Responsiveness"
+            },
+            "state": {
+              "$ref": "#/$defs/responsiveness"
+            },
+            "pingMs": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "state",
+            "pingMs"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Process"
+            },
+            "exitCode": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Mark"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "Recording"
+            },
+            "state": {
+              "$ref": "#/$defs/recordingState"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "SourceHealth"
+            },
+            "source": {
+              "$ref": "#/$defs/source"
+            },
+            "state": {
+              "$ref": "#/$defs/healthState"
+            },
+            "dropped": {
+              "type": "integer"
+            },
+            "errors": {
+              "type": "integer"
+            },
+            "detail": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "source",
+            "state",
+            "dropped",
+            "errors"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^0\\.[0-9]+$",
+      "description": "MAJOR.MINOR of the recording format. This schema describes 0.x (pre-1.0: minor versions may still change shapes; see docs/event-schema.md)."
+    },
+    "recordingId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "event": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "$ref": "#/$defs/schemaVersion"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "t": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "session": {
+          "$ref": "#/$defs/recordingId"
+        },
+        "source": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "app": {
+          "$ref": "#/$defs/app"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "verb": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "snake_case action. Open set: readers must tolerate unknown verbs."
+        },
+        "before": {
+          "$ref": "#/$defs/valueRepr"
+        },
+        "after": {
+          "$ref": "#/$defs/valueRepr"
+        },
+        "causedBy": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "partial": {
+          "const": true
+        },
+        "partialReason": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/payload"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "seq",
+        "t",
+        "session",
+        "source",
+        "subject",
+        "verb"
+      ],
+      "additionalProperties": false
+    },
+    "durableRef": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+:[A-Za-z0-9_]+$",
+      "description": "'<recordingId>:<ref>'"
+    },
+    "topLevel": {
+      "type": "object",
+      "properties": {
+        "exe": {
+          "type": "string"
+        },
+        "className": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exe"
+      ],
+      "additionalProperties": false
+    },
+    "pathStep": {
+      "type": "object",
+      "properties": {
+        "controlType": {
+          "type": "string"
+        },
+        "automationId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "className": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "controlType"
+      ],
+      "additionalProperties": false
+    },
+    "elementDescriptor": {
+      "type": "object",
+      "properties": {
+        "automationId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "controlType": {
+          "type": "string"
+        },
+        "className": {
+          "type": "string"
+        },
+        "frameworkId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pathStep"
+          }
+        },
+        "topLevel": {
+          "$ref": "#/$defs/topLevel"
+        }
+      },
+      "required": [
+        "topLevel"
+      ],
+      "additionalProperties": false
+    },
+    "elementEntry": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "durableRef": {
+          "$ref": "#/$defs/durableRef"
+        },
+        "descriptor": {
+          "$ref": "#/$defs/elementDescriptor"
+        },
+        "firstSeq": {
+          "type": "integer"
+        },
+        "lastSeq": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ref",
+        "durableRef",
+        "descriptor",
+        "firstSeq",
+        "lastSeq"
+      ],
+      "additionalProperties": false
+    },
+    "elementTable": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "$ref": "#/$defs/schemaVersion"
+        },
+        "recordingId": {
+          "$ref": "#/$defs/recordingId"
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/elementEntry"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "recordingId",
+        "elements"
+      ],
+      "additionalProperties": false,
+      "description": "elements.json: durable descriptors for the recording-local refs."
+    },
+    "openDialog": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "className": {
+          "type": "string"
+        },
+        "buttons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ownerExe": {
+          "type": "string"
+        },
+        "openedSeq": {
+          "type": "integer"
+        },
+        "causedBy": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ref",
+        "buttons",
+        "openedSeq"
+      ],
+      "additionalProperties": false
+    },
+    "processState": {
+      "type": "object",
+      "properties": {
+        "pid": {
+          "type": "integer"
+        },
+        "exe": {
+          "type": "string"
+        },
+        "responsiveness": {
+          "$ref": "#/$defs/responsiveness"
+        },
+        "lastPingMs": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pid",
+        "exe",
+        "responsiveness"
+      ],
+      "additionalProperties": false
+    },
+    "focusInfo": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "$ref": "#/$defs/app"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "seq": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "subject",
+        "seq"
+      ],
+      "additionalProperties": false
+    },
+    "snapshot": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "$ref": "#/$defs/schemaVersion"
+        },
+        "session": {
+          "$ref": "#/$defs/recordingId"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "recording": {
+          "$ref": "#/$defs/recordingState"
+        },
+        "foreground": {
+          "$ref": "#/$defs/focusInfo"
+        },
+        "focus": {
+          "$ref": "#/$defs/focusInfo"
+        },
+        "dialogs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/openDialog"
+          }
+        },
+        "processes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/processState"
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "session",
+        "seq",
+        "dialogs",
+        "processes"
+      ],
+      "additionalProperties": false,
+      "description": "Observation snapshot derived from the event stream."
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "ISO 8601 local time with offset, e.g. 2026-12-01T09:00:01.234+09:00."
+    }
+  }
+}

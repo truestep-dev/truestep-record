@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Wintrail.Schema/Wintrail.Schema.fsproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Wintrail.Schema.Tests/Wintrail.Schema.Tests.fsproj" />
+  </Folder>
+</Solution>
