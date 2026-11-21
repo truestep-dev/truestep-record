@@ -50,6 +50,13 @@ let digest (store: Store) (recording: string) (since: int64) =
     withRecording store recording (fun id evs _ ->
         $"recording {id}\n" + Digest.render (evs |> List.filter (fun e -> e.seq > since)))
 
+/// The key for context-pack item ids, derived from the installation's hash key (`key.bin`; read, never created here).
+let private idKey (store: Store) =
+    let path = IO.Path.Combine(store.Root, "key.bin")
+    try
+        if IO.File.Exists path then Option.ofObj (Context.ContextPack.IdKey(IO.File.ReadAllBytes path)) else None
+    with _ -> None
+
 /// The context pack (docs/context.md) built from the recording only: never a live read of the screen, never values
 /// other than those the recording already holds (typed values recorded while the user's value permission was on).
 let context (store: Store) (recording: string) (goal: string) (template: string) (minutes: int) (exclude: string) (budget: int) (lang: string) =
@@ -82,7 +89,8 @@ let context (store: Store) (recording: string) (goal: string) (template: string)
                             budget = (if budget > 0 then Some budget else None)
                             now = Some DateTimeOffset.Now
                             capture = None // never: the server cannot read the screen
-                            unreadable = skipped }
+                            unreadable = skipped
+                            idKey = idKey store }
                 pack.markdown.TrimEnd())
 
 let recordings (store: Store) =

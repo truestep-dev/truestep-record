@@ -68,12 +68,19 @@ Screen text is quoted and escaped exactly as in the [text format](text-format.md
 
 ### Leaving things out
 
-Every item has a stable id: the item's kind plus a short hash of what it is about — the application, the
-recording-local ref of its subject (or for files, workbooks and clipboard items their path / sheet / hash) and the
-verb (`recent.3fa2c1d0`, `data.dialog.9b04e7aa`) — or the application (`apps.excel.exe`,
-`apps.link.excel.exe+sampleorderapp.exe`). It does not depend on where the period starts, so an exclusion survives
-*Create again* with another number of minutes; the same action on the same element repeated in one pack gets
-`.2`, `.3`, … counted from the newest. Ids never contain screen text. Excluding a section id (`apps`) leaves out the whole section. The goal and the request cannot be left
+Every item has an id that stays the same while the period slides or grows, so an exclusion keeps applying after
+*Create again* (the tray carries your exclusions forward by id):
+
+* an item about one event is `<kind>.<seq>` (`data.dialog.48`, `recent.12`);
+* a group — the actions on one target in *Recent actions*, a file, a workbook, a field's values, a repeated action —
+  is `<kind>.<hash>` of its key (application, the recording-local ref of the subject or the file / workbook / sheet,
+  and the verb), whatever its first event and however many events it has (`recent.3fa2c1d0e4`). The same group
+  repeated in one pack shares the id: excluding it leaves out every occurrence;
+* applications are named (`apps.excel.exe`, `apps.link.excel.exe+sampleorderapp.exe`).
+
+The hash is an HMAC keyed with a key derived from this installation's hash key (`key.bin`), so an id does not let
+anyone test guesses of a file or workbook name without that key (without a `key.bin` yet, a plain hash is used).
+Ids contain no screen text. Excluding a section id (`apps`) leaves out the whole section. The goal and the request cannot be left
 out. The pack says how many items you left out, never which.
 
 * Tray: uncheck items or sections, then *Create again*.
@@ -96,7 +103,8 @@ UI structure of one window **at that moment**: control types, labels and automat
   window in z-order that is not the terminal, the shell's taskbar or desktop, a tool window or a hidden one). The
   dialog and the CLI show which window it is (application and title, redacted like recorded titles).
 * **Which applications.** Only applications allowed for recording (tray: its settings; CLI: `--allow`, else the list
-  the running recorder was started with — `recorder-policy.json`, written at every start — else the applications the
+  the running recorder was started with — `recorder-policy.json`, written at every start and deleted when it stops;
+  without a running recorder it is ignored — else the applications the
   recording holds events of). Never-recorded applications (password managers) are refused, and so is a window that
   does not answer a 300 ms ping. The value deny list is the recorder's too (Outlook always, plus `wintrail record
   --value-deny`); a value-denied application is read as structure only, without values or content names, even
@@ -105,8 +113,10 @@ UI structure of one window **at that moment**: control types, labels and automat
   focus change, no activation, no control patterns (`BannedSymbols.txt` still applies), at most 10 levels, 300
   elements, 60 children per element and 3 seconds (a hung provider is abandoned after 6 s). What is cut off is said.
 * **Labels vs content.** Outside value recording only **labels** are shown: names of buttons, menus and menu items,
-  tabs, check boxes and radio buttons, toolbars, groups, panes and window titles, column headers, and a short text
-  (40 characters at most) next to an edit or combo box — its label. List and tree rows, cells, other text, the names
+  tabs, check boxes and radio buttons, toolbars, groups, panes and window titles, column headers, and the caption of
+  an edit or combo box — the element its UI Automation *LabeledBy* names, else only the text right before it, and
+  only when it looks like a caption (no digits; at most 20 characters, or ending with `:` / `：`). Display labels on a
+  detail form (a name, an address, a phone number shown as text) are not captions and are not shown. List and tree rows, cells, other text, the names
   of edits and documents and everything inside a document (web page or document text) are content and are not
   shown; runs of such rows become one line (`ListItem ×42`) and are not walked into. While value recording is on
   (and the application is not value-denied), content names are shown too, by the value rule.

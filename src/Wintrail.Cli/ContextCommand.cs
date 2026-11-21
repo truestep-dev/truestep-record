@@ -42,6 +42,7 @@ internal static class ContextCommand
             Budget = budget,
             Now = now,
             Unreadable = events.Unreadable,
+            IdKey = store.ContextIdKey(),
         };
         string capture = "none";
         if (a.Flag("--capture-foreground"))
@@ -90,7 +91,7 @@ internal static class ContextCommand
     {
         var allow = a.List("--allow");
         if (allow.Count > 0) return new(allow, StringComparer.OrdinalIgnoreCase);
-        if (root != null && RecorderPolicy.Load(root) is { AllowedApps.Count: > 0 } policy) return new(policy.AllowedApps, StringComparer.OrdinalIgnoreCase);
+        if (root != null && RecorderPolicy.LoadIfRunning(root) is { AllowedApps.Count: > 0 } policy) return new(policy.AllowedApps, StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var l in lines)
         {

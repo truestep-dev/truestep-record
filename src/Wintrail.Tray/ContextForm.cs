@@ -21,6 +21,8 @@ internal sealed class ContextForm : TrayDialog
     private readonly CheckedListBox _items;
     private readonly Button _generate, _copy;
     private readonly List<string> _itemIds = [];
+    private readonly ContextExclusions _exclusions = new();
+    private bool _filling;
     private ContextOutcome? _outcome;
     private bool _busy;
 
@@ -63,6 +65,7 @@ internal sealed class ContextForm : TrayDialog
         top.Controls.Add(_captureInfo); top.SetColumnSpan(_captureInfo, 4);
 
         _items = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true, IntegralHeight = false, HorizontalScrollbar = true };
+        _items.ItemCheck += (_, e) => { if (!_filling && e.Index < _itemIds.Count) _exclusions.Set(_itemIds[e.Index], e.NewValue == CheckState.Unchecked); };
         _result = new TextBox { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Both, WordWrap = false, AcceptsReturn = true, AcceptsTab = false, Font = new Font(FontFamily.GenericMonospace, Font.Size) };
         var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterDistance = 300 };
         var itemsPanel = new Panel { Dock = DockStyle.Fill };
@@ -100,7 +103,7 @@ internal sealed class ContextForm : TrayDialog
         Template = ContextAssistant.Templates(_t.Language)[Math.Max(0, _template.SelectedIndex)].Id,
         Minutes = _minutes.SelectedItem is int m ? m : 15,
         Lang = _t.Language,
-        Exclude = _itemIds.Where((_, i) => !_items.GetItemChecked(i)).ToList(),
+        Exclude = _exclusions.Ids.ToList(), // carried forward by id across Create again
     };
 
     private async Task Generate()
@@ -143,6 +146,7 @@ internal sealed class ContextForm : TrayDialog
     /// <summary>One row per section that can be left out, then its items (indented); unchecked = excluded.</summary>
     private void FillItems(ContextOutcome outcome, IReadOnlyCollection<string> excluded)
     {
+        _filling = true;
         _items.BeginUpdate();
         _items.Items.Clear();
         _itemIds.Clear();
@@ -158,6 +162,7 @@ internal sealed class ContextForm : TrayDialog
             }
         }
         _items.EndUpdate();
+        _filling = false;
     }
 
     private void Copy()

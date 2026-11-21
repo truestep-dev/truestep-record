@@ -83,6 +83,41 @@ public class ContextAssistantTests
         Assert.Equal("エラー相談", ContextAssistant.Templates("ja")[1].Title);
     }
 
+    /// <summary>Round-2 major 2: an exclusion made in the dialog keeps applying after more events arrive.</summary>
+    [Fact]
+    public void ExclusionsAreCarriedForwardAsEventsArrive()
+    {
+        using var dir = new TempDir();
+        const string id = "rec-20261201-090000-7f3a";
+        var events = Path.Combine(dir.Path, "recordings", id, "events.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(events)!);
+        var lines = File.ReadAllLines(Path.Combine(RepoRoot(), "samples", "events-sample.jsonl"));
+        File.WriteAllLines(events, lines.Take(6));
+        var store = new RecordingStore(dir.Path);
+        store.GetOrCreateHashKey();                                    // ids are keyed with this installation's key
+        var a = new ContextAssistant(store, () => new TraySettings());
+        var exclusions = new ContextExclusions();
+        var first = a.Build(new ContextChoice { Lang = "en", Exclude = exclusions.Ids.ToList() }, null, Now)!;
+        var cells = first.Pack.Items.First(i => i.Section == "recent" && i.Text.Contains("cell changes")).Id;
+        exclusions.Set(cells, excluded: true);                         // unchecked in the dialog
+        File.WriteAllLines(events, lines.Take(30));                    // the user went on working
+        var later = a.Build(new ContextChoice { Lang = "en", Exclude = exclusions.Ids.ToList() }, null, Now)!;
+        Assert.Contains(cells, later.Pack.Excluded);
+        Assert.DoesNotContain("cell changes: ", later.Pack.Markdown); // the recent-actions group (the workbook summary may still count them)
+        exclusions.Set(cells, excluded: false);
+        Assert.Empty(exclusions.Ids);
+    }
+
+    [Fact]
+    public void TheIdKeyIsDerivedTheSameWayEverywhere()
+    {
+        using var dir = new TempDir();
+        var store = new RecordingStore(dir.Path);
+        Assert.Null(store.ContextIdKey());                             // no hash key yet: unkeyed ids
+        var hashKey = store.GetOrCreateHashKey();
+        Assert.Equal(Wintrail.Render.Context.ContextPack.IdKey(hashKey), store.ContextIdKey());
+    }
+
     [Fact]
     public void CopiesAreMarkedForNoHistoryAndNoCloud() =>
         Assert.Equal(["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"], ContextAssistant.PrivateClipboardFormats);

@@ -198,7 +198,9 @@ type Input =
       now: DateTimeOffset option
       capture: ForegroundCapture option
       /// Stored events that could not be read (decryption / parse failures).
-      unreadable: int }
+      unreadable: int
+      /// Key for the HMAC of group item ids (derived from the installation's hash key); None = plain FNV hash.
+      idKey: byte[] option }
 
 let defaultInput (events: Event list) =
     { events = events
@@ -211,7 +213,8 @@ let defaultInput (events: Event list) =
       budget = None
       now = None
       capture = None
-      unreadable = 0 }
+      unreadable = 0
+      idKey = None }
 
 type Pack =
     { lang: Lang
@@ -296,6 +299,18 @@ type ValueSpan =
 /// Windows paired by id (the markers' `subject.ref`, "v-…"; a marker without a ref closes the latest open window).
 /// A window without its values_off is closed by the end of the recording, else counted for the longest possible
 /// window (60 minutes) and marked `openEnded`.
+/// The start of a window as written in its values_off reason ("expired; from 2026/12/01 09:00:00.500 +09:00").
+let offStart (e: Event) =
+    match e.payload with
+    | Some(Payload.Recording(_, Some reason)) ->
+        match reason.IndexOf "from " with
+        | i when i >= 0 ->
+            match DateTimeOffset.TryParseExact(reason.Substring(i + 5).Trim(), "yyyy/MM/dd HH:mm:ss.fff zzz", inv, DateTimeStyles.None) with
+            | true, t -> Some t
+            | _ -> None
+        | _ -> None
+    | _ -> None
+
 let valueWindows (events: Event list) =
     let isStop (e: Event) = match e.payload with Some(Payload.Recording(RecordingState.Stopped, _)) -> e.verb = "recording_state" | _ -> false
     let spans = ResizeArray<ValueSpan>()
@@ -314,7 +329,11 @@ let valueWindows (events: Event list) =
             | Some on ->
                 close on e.t
                 opened <- opened |> List.filter (fun o -> not (obj.ReferenceEquals(o, on)))
-            | None -> ()
+            | None ->
+                // its values_on is gone (pruned): the off carries the window's start ("…; from <time>")
+                match offStart e with
+                | Some from -> spans.Add({ onSeq = e.seq; from = from; until = max e.t from; openEnded = false })
+                | None -> ()
         | _ when isStop e ->
             for on in opened do close on e.t
             opened <- []
@@ -784,7 +803,8 @@ let private recentSection (c: Ctx) =
                 | _ -> []
             let nearError = c.tpl.errorFocus && errorTimes |> List.exists (fun t -> first.t <= t && t - last.t <= TimeSpan.FromSeconds 60.)
             let local = i + (if nearError then 500 else 0)
-            { item $"recent.{first.seq}" Basis.Observed $"{hms first.t}{app} {text}" (g |> List.map (fun e -> e.seq)) (prio c "recent" local) with sub = causal })
+            let id = match groupKey first with Some k -> $"recent.#{k}" | None -> $"recent.{first.seq}"
+            { item id Basis.Observed $"{hms first.t}{app} {text}" (g |> List.map (fun e -> e.seq)) (prio c "recent" local) with sub = causal })
     let older = total - keep.Length
     let items =
         if older > 0 then
@@ -849,7 +869,7 @@ let private dataSection (c: Ctx) =
         let last = List.last es
         let app = appOf last |> Option.map (fun x -> $" ({x})") |> Option.defaultValue ""
         let times = if es.Length > 1 then tr c.lang $"（{es.Length}回）" $" ({es.Length}x)" else ""
-        add $"data.file.{last.seq}" Basis.Observed $"{hms last.t} {describe c.lang c.els c.windows last}{times}{app}" (es |> List.map (fun e -> e.seq)) 400
+        add $"data.file.#{defaultArg (appOf last) String.Empty}|{last.subject.path |> Option.orElse last.subject.name}" Basis.Observed $"{hms last.t} {describe c.lang c.els c.windows last}{times}{app}" (es |> List.map (fun e -> e.seq)) 400
     // Excel books
     let excel = c.win |> List.choose (fun e -> match e.payload with Some(Payload.Excel(Some book, _, _, _, _, _, _, _, _)) -> Some(book, e) | _ -> None)
     for (book, es) in excel |> List.groupBy fst do
@@ -864,7 +884,7 @@ let private dataSection (c: Ctx) =
             tr c.lang $"Excel ブック {Text.quote book}{sheetText}: セル変更 {changes.Length} 件（数式 {formulas.Length}）、保存 {saves.Length} 回"
                 $"Excel workbook {Text.quote book}{sheetText}: {changes.Length} cell changes ({formulas.Length} formulas), saved {saves.Length}x"
         let sub = match path with Some p -> [ subItem Basis.Observed (tr c.lang $"場所: {Text.quotePath p}" $"Location: {Text.quotePath p}") [] ] | None -> []
-        items.Add({ item $"data.book.{(List.head es).seq}" Basis.Observed text [ (List.head es).seq; (List.last es).seq ] (prio c "data" 420) with sub = sub })
+        items.Add({ item $"data.book.#{book}" Basis.Observed text [ (List.head es).seq; (List.last es).seq ] (prio c "data" 420) with sub = sub })
     // clipboard flow
     for clip in c.win |> List.filter (fun e -> e.verb = "clipboard_update") do
         match clip.payload with
@@ -902,7 +922,8 @@ let private dataSection (c: Ctx) =
             | _ -> subjectText c.els v
         let value = match v.after with Some a -> valueText c.lang true a | None -> ""
         let app = appOf v |> Option.map (fun x -> $" ({x})") |> Option.defaultValue ""
-        add $"data.value.{v.seq}" Basis.Observed $"{hms v.t} {target}{app}: {value}" [ v.seq ] 440
+        let key = v.subject.ref |> Option.orElse (match v.payload with Some(Payload.Excel(b, s, a, _, _, _, _, _, _)) -> Some $"{b}|{s}|{a}" | _ -> None)
+        add $"data.value.#{defaultArg (appOf v) String.Empty}|{key}" Basis.Observed $"{hms v.t} {target}{app}: {value}" [ v.seq ] 440
     // marks the user placed
     for m in c.win |> List.filter (fun e -> e.verb = "mark") do
         add $"data.mark.{m.seq}" Basis.Observed $"{hms m.t} {describe c.lang c.els c.windows m}" [ m.seq ] 380
@@ -919,7 +940,7 @@ let private dataSection (c: Ctx) =
         for (_, es) in repeated do
             let first = List.head es
             let app = appOf first |> Option.map (fun x -> $" ({x})") |> Option.defaultValue ""
-            add $"data.repeat.{first.seq}" Basis.Observed
+            add $"data.repeat.#{signature first}" Basis.Observed
                 (tr c.lang $"同じ操作を {es.Length} 回: {describe c.lang c.els c.windows { first with before = None; after = None; count = None }}{app}"
                      $"Same action {es.Length}x: {describe c.lang c.els c.windows { first with before = None; after = None; count = None }}{app}")
                 (es |> List.map (fun e -> e.seq)) 470
@@ -1022,52 +1043,31 @@ let private askSection (c: Ctx) =
 
 // ---- stable item ids -------------------------------------------------------------------------------------------
 
-/// FNV-1a 32-bit, as 8 hex digits.
+/// FNV-1a 32-bit, as 8 hex digits (only without an id key).
 let private fnv (text: string) =
     let mutable h = 2166136261u
     for b in Encoding.UTF8.GetBytes text do
         h <- (h ^^^ uint32 b) * 16777619u
     h.ToString("x8", inv)
 
-/// What an event is about, without its position in the recording: application, the recording-local ref of its
-/// subject (or, for subjects without one, the file / workbook / sheet / clipboard content hash), and the verb.
-let private eventKey (e: Event) =
-    let target =
-        match e.subject.ref, e.payload with
-        | Some r, _ -> r
-        | None, Some(Payload.Excel(book, sheet, address, _, _, _, _, _, _)) -> $"{book}|{sheet}|{address}"
-        | None, Some(Payload.Clipboard(formats, len, hash, owner)) -> $"""{String.Join("+", formats)}|{len}|{hash}|{owner}"""
-        | None, _ -> defaultArg (e.subject.path |> Option.orElse e.subject.name) ""
-    $"{defaultArg (appOf e) String.Empty}|{target}|{e.verb}"
-
-/// Item ids are "<kind>.<seq>" while building; they become "<kind>.<hash of the event's key>" so that an exclusion
-/// survives a regeneration in which the period (and so the first seq of a group) has moved. Ids never contain screen
-/// text. Repeats of the same key get ".2", ".3", … in order.
-let private stableIds (bySeq: Map<int64, Event>) (sections: Section list) =
-    let used = Collections.Generic.Dictionary<string, int>()
+/// Item ids. A single-event item is "<kind>.<seq>" (its own event: stable while it is in the period). A group — the
+/// actions on one target, a file, a workbook, a field's values, a repeated action — is built as "<kind>.#<key>" with
+/// a key of application, subject ref (or file path / workbook / sheet) and verb, and becomes "<kind>.<hash>": the same
+/// group has the same id whatever the period, however many events it has. The hash is an HMAC with the installation's
+/// id key when there is one (`Input.idKey`), so ids reveal no names; several items may share a group id (excluding it
+/// excludes them all).
+let private stableIds (idKey: byte[] option) (sections: Section list) =
+    let hash (raw: string) =
+        match idKey with
+        | Some key ->
+            use h = new Security.Cryptography.HMACSHA256(key)
+            Convert.ToHexStringLower(h.ComputeHash(Encoding.UTF8.GetBytes raw), 0, 5)
+        | None -> fnv raw
     let rename (id: string) =
-        let cut = id.LastIndexOf '.'
-        let id =
-            match (if cut > 0 then Int64.TryParse(id.Substring(cut + 1)) else (false, 0L)) with
-            | true, seq when bySeq.ContainsKey seq -> id.Substring(0, cut) + "." + fnv (eventKey bySeq[seq])
-            | _ -> id
-        match used.TryGetValue id with
-        | true, n ->
-            used[id] <- n + 1
-            $"{id}.{n + 1}"
-        | _ ->
-            used[id] <- 1
-            id
-    // repeats are numbered from the newest backwards: a longer period adds older repeats, not newer ones
-    let renamed =
-        [ for sec in sections do for it in sec.items -> it.id ]
-        |> List.rev
-        |> List.map rename
-        |> List.rev
-        |> List.toArray
-    let mutable k = -1
-    sections
-    |> List.map (fun sec -> { sec with items = sec.items |> List.map (fun it -> k <- k + 1; { it with id = renamed[k] }) })
+        match id.IndexOf ".#" with
+        | i when i > 0 -> id.Substring(0, i) + "." + hash (id.Substring(i + 2))
+        | _ -> id
+    sections |> List.map (fun sec -> { sec with items = sec.items |> List.map (fun it -> { it with id = rename it.id }) })
 
 // ---- rendering -------------------------------------------------------------------------------------------------
 
@@ -1141,7 +1141,7 @@ let build (input: Input) : Pack =
           dataSection c
           gapsSection c input
           askSection c ]
-        |> stableIds c.bySeq
+        |> stableIds input.idKey
     let allItems = [ for s in sections do for it in s.items -> s, it ]
     let isExcluded (s: Section) (it: Item) =
         it.removable && (input.exclude.Contains it.id || (input.exclude.Contains s.id && s.id <> "ask" && s.id <> "goal"))
@@ -1264,6 +1264,8 @@ type PackRequest() =
     member val Now = Nullable<DateTimeOffset>() with get, set
     member val Capture: ForegroundCapture option = None with get, set
     member val Unreadable = 0 with get, set
+    /// Key for item-id hashes (null = none); see `ContextPack.IdKey`.
+    member val IdKey: byte[] = null with get, set
 
 type PackResult(pack: Pack) =
     member _.Pack = pack
@@ -1310,12 +1312,20 @@ type ContextPack =
                 budget = (if request.Budget > 0 then Some request.Budget else None)
                 now = Option.ofNullable request.Now
                 capture = request.Capture
-                unreadable = request.Unreadable }
+                unreadable = request.Unreadable
+                idKey = Option.ofObj request.IdKey }
         PackResult(build input)
 
     static member WithCapture(request: PackRequest, capture: ForegroundCapture) =
         request.Capture <- Option.ofObj (box capture) |> Option.map unbox
         request
+
+    /// The id key derived from the installation's hash key (`key.bin`): HMAC-SHA256(hashKey, "wintrail context item ids").
+    static member IdKey(hashKey: byte[]) =
+        if isNull hashKey || hashKey.Length = 0 then null
+        else
+            use h = new Security.Cryptography.HMACSHA256(hashKey)
+            h.ComputeHash(Encoding.UTF8.GetBytes "wintrail context item ids")
 
     static member TemplateIds = templates |> List.map (fun t -> t.id) |> List.toArray
 

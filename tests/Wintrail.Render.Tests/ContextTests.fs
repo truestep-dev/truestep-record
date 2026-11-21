@@ -107,6 +107,26 @@ let ``item ids are stable across periods and content-free`` () =
         Assert.DoesNotContain("invoice", id)
         Assert.DoesNotContain("customer", id)
 
+/// Round-2 major 2: a group keeps its id while it grows and while the period slides, so an exclusion made earlier
+/// still applies; ids with an id key are keyed hashes (no names).
+[<Fact>]
+let ``an excluded group stays excluded as events arrive and the period slides`` () =
+    let key = Some(Array.init 32 byte)
+    let pack evs minutes excl = build { input evs howto Lang.En "" minutes with idKey = key; exclude = excl }
+    let early = pack (upTo 6L) 15 Set.empty                       // two cell edits so far
+    let cells = early.allItems |> List.find (fun (s, it) -> s.id = "recent" && it.text.Contains "cell changes") |> fun (_, it) -> it.id
+    let book = early.allItems |> List.find (fun (_, it) -> it.id.StartsWith "data.book.") |> fun (_, it) -> it.id
+    let later = pack (upTo 30L) 15 (set [ cells; book ])           // the group has grown, the book has been saved
+    Assert.Contains(cells, later.excluded)
+    Assert.Contains(book, later.excluded)
+    Assert.DoesNotContain("3 cell changes", later.markdown)
+    Assert.DoesNotContain("Excel workbook", later.markdown)
+    let slid = pack (upTo 48L) 1300 (set [ cells ])                // a period that starts somewhere else
+    Assert.Contains(cells, slid.excluded)
+    Assert.Matches(@"^recent\.[0-9a-f]{10}$", cells)
+    let unkeyed = (build { input (upTo 6L) howto Lang.En "" 15 with idKey = None }).allItems |> List.map (fun (_, it) -> it.id)
+    Assert.DoesNotContain(cells, unkeyed)                          // the key changes the hash
+
 [<Fact>]
 let ``budget truncation keeps the goal and the request and stays within the budget`` () =
     for budget in [ 400; 700; 1200 ] do

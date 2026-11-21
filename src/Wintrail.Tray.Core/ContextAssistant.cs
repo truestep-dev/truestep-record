@@ -19,6 +19,20 @@ public sealed record ContextChoice
     public int Budget { get; init; } = 4000;
 }
 
+/// <summary>The items the user left out, kept across *Create again*: ids are stable while the period slides or grows
+/// (docs/context.md), so an exclusion keeps applying to the same item or group.</summary>
+public sealed class ContextExclusions
+{
+    private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
+    public IReadOnlyCollection<string> Ids => _ids;
+    public bool IsExcluded(string id) => _ids.Contains(id);
+    public void Set(string id, bool excluded)
+    {
+        if (excluded) _ids.Add(id);
+        else _ids.Remove(id);
+    }
+}
+
 /// <summary>A built pack plus what it was built from (for the feedback entry).</summary>
 public sealed record ContextOutcome(Context.PackResult Pack, string RecordingId, ContextChoice Choice, string Capture, string? CaptureNote);
 
@@ -73,6 +87,7 @@ public sealed class ContextAssistant(RecordingStore store, Func<TraySettings> se
             Budget = choice.Budget,
             Now = now,
             Unreadable = events.Unreadable,
+            IdKey = store.ContextIdKey(),
         };
         string kind = "none";
         if (capture != null)
