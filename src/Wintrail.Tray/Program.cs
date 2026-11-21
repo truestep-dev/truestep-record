@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Wintrail.Collector.Recording;
 
 namespace Wintrail.Tray;
@@ -19,13 +17,17 @@ internal static class Program
             return 2;
         }
 
-        // One tray app per data directory and session.
-        using var mutex = new Mutex(initiallyOwned: true, MutexName(root), out bool first);
-        if (!first)
+        // One tray app per data directory and session. A second instance asks the running one to show its balloon and
+        // exits at once (it never opens a window of its own).
+        var names = SingleInstance.Names(root);
+        using var mutex = new Mutex(initiallyOwned: true, names.mutex, out bool first);
+        switch (SingleInstance.Decide(first, first || SingleInstance.Signal(names.showEvent)))
         {
-            MessageBox.Show(text.AlreadyRunning(root), text.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return 0;
+            case SingleInstance.Action.ExitSignalled:
+            case SingleInstance.Action.ExitQuietly:
+                return 0;
         }
+        using var listener = SingleInstance.Listen(names.showEvent, onShow: () => TrayApp.Current?.ShowAlreadyRunning());
 
         var log = new TrayLog(Path.Combine(root, "tray.log"));
         var store = new RecordingStore(root);
@@ -58,7 +60,9 @@ internal static class Program
         }
 
         using var app = new TrayApp(text, store, settingsStore, log, startup);
+        TrayApp.Current = app;
         Application.Run(app);
+        TrayApp.Current = null;
         return 0;
     }
 
@@ -69,11 +73,6 @@ internal static class Program
         return null;
     }
 
-    private static string MutexName(string root)
-    {
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(root.ToUpperInvariant())))[..16];
-        return $@"Local\wintrail-tray-{hash}";
-    }
 
     internal static void TrySave(TraySettingsStore settingsStore, TraySettings settings, TrayLog log)
     {

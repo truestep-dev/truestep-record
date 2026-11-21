@@ -36,6 +36,17 @@ internal sealed class TrayApp : ApplicationContext
     private bool _busy; // a long action (purge, restart, export) is running
     private bool _exiting;
 
+    /// <summary>The running tray app (for the single-instance signal, which arrives on a background thread).</summary>
+    internal static volatile TrayApp? Current;
+    private readonly SynchronizationContext? _ui;
+
+    /// <summary>A second instance was started: say so with a balloon (thread-safe).</summary>
+    internal void ShowAlreadyRunning()
+    {
+        if (_exiting) return;
+        _ui?.Post(_ => { if (!_exiting) _icon.ShowBalloonTip(4000, _t.AppTitle, _t.AlreadyRunning(_store.Root), ToolTipIcon.Info); }, null);
+    }
+
     public TrayApp(TrayText text, RecordingStore store, TraySettingsStore settingsStore, TrayLog log, StartupRegistration startup)
     {
         _t = text;
@@ -79,6 +90,7 @@ internal sealed class TrayApp : ApplicationContext
         _menu.Opening += (_, _) => { RefreshStats(force: true); UpdateUi(); };
 
         _icon = new NotifyIcon { ContextMenuStrip = _menu, Visible = true };
+        _ui = SynchronizationContext.Current; // WinForms' context, installed by the first control
         _icon.DoubleClick += async (_, _) => await OpenTimeline();
 
         _timer = new System.Windows.Forms.Timer { Interval = 2000 };
