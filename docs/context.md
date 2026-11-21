@@ -102,8 +102,10 @@ UI structure of one window **at that moment**: control types, labels and automat
   document text) are content: they are shown only while value recording is on.
 * **Values.** Typed values are included **only while value recording is on** ([below](#value-recording)), under the
   value policy: never password fields, never applications on the value deny list (Outlook by default), never combo
-  boxes or fields whose dropdown is open. Values and labels are redacted like recorded text (`~` for the profile,
-  `[email]`, `[number]`, 200 characters).
+  boxes or fields whose dropdown is open. Labels are redacted like recorded labels (`~` for the profile, `[email]`,
+  `[number]` for 7+ digit runs, 200 characters); values (and content names shown with them) by the value rule, which
+  keeps order and invoice numbers and masks only e-mail addresses, card-like (Luhn-valid, 13–19 digits) and My
+  Number-like (12 digits, valid check digit) numbers ([privacy.md](privacy.md#value-recording-for-a-limited-time)).
 * **Not stored.** The capture exists only in the pack you produce; nothing of it is written to the store.
 * **MCP can never capture.** The `context` tool builds the pack from the recording only. It has no parameter that
   reads the screen, and it cannot turn value recording on.

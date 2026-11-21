@@ -78,6 +78,37 @@ public sealed class ValuePermissionTests : IDisposable
         Assert.True(recorder.IsActive(T0.AddSeconds(1.5)));
     }
 
+    /// <summary>Inside the value window order / invoice numbers stay; cards, My Numbers and e-mail addresses do not.</summary>
+    [Theory]
+    [InlineData("注文番号 20261201-0042 / 請求書 1234567890", "注文番号 20261201-0042 / 請求書 1234567890")]
+    [InlineData("card 4111 1111 1111 1111 ok", "card [card] ok")]
+    [InlineData("4111-1111-1111-1111", "[card]")]
+    [InlineData("4111111111111112", "4111111111111112")]          // not Luhn-valid: an ordinary number
+    [InlineData("MyNumber 123456789018", "MyNumber [my-number]")]
+    [InlineData("1234 5678 9018", "[my-number]")]
+    [InlineData("123456789012", "123456789012")]                  // wrong check digit
+    [InlineData("tel 03-1234-5678 mail a.b@example.co.jp", "tel 03-1234-5678 mail [email]")]
+    public void ValueTextMasksOnlyCardsMyNumbersAndEmails(string input, string expected) =>
+        Assert.Equal(expected, PrivacyFilter.RedactValue(input));
+
+    [Fact]
+    public void WindowValuesUseTheValueRuleAndEverythingElseTheLabelRule()
+    {
+        var w = new ValuePermission();
+        w.Grant(TimeSpan.FromMinutes(5), T0);
+        var f = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["*"], StringComparer.OrdinalIgnoreCase), ValuePermission = w, MaxTextLength = 200 });
+        FusedEvent Ev(DateTimeOffset t, string text, string name = "Order 1234567890") => new(
+            new RawEvent(SourceNames.Uia, t, "value_change", new RawSubject("Element") { Ref = "e1", Name = name }) { App = App, After = new RawValue.Plain(text) },
+            [SourceNames.Uia], 1);
+        var inside = f.Apply(Ev(T0.AddMinutes(1), "1234567890 / 4111 1111 1111 1111"))!.Event;
+        Assert.Equal(new RawValue.Plain("1234567890 / [card]"), inside.After);
+        Assert.Equal("Order [number]", inside.Subject.Name);          // labels keep the label rule
+        Assert.IsType<RawValue.Masked>(f.Apply(Ev(T0.AddMinutes(6), "1234567890"))!.Event.After); // outside: masked
+        var valueApp = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["*"], StringComparer.OrdinalIgnoreCase), ValueApps = new(["app.exe"], StringComparer.OrdinalIgnoreCase) });
+        Assert.Equal(new RawValue.Plain("[number]"), valueApp.Apply(Ev(T0, "1234567890"))!.Event.After); // --allow-values: as before
+        Assert.Equal(new string('x', 200) + "…", ((RawValue.Plain)f.Apply(Ev(T0.AddMinutes(1), new string('x', 300)))!.Event.After!).Text);
+    }
+
     [Fact]
     public void PauseAndPurgeEndThePermission()
     {

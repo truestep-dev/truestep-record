@@ -100,8 +100,15 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   holds values.
 * **Same limits as `--read-values`.** Only applications allowed for recording; never password fields (masked, never
   hashed), applications on the value deny list (Outlook by default), combo boxes or fields with an open dropdown;
-  never-recorded applications stay unrecorded. Values are redacted like labels (`~`, `[email]`, `[number]`, 200
-  characters). The clipboard is not affected: it is never recorded as text (and never read from Office).
+  never-recorded applications stay unrecorded. The clipboard is not affected: it is never recorded as text (and
+  never read from Office).
+* **Values keep their numbers.** Order, invoice and customer numbers are why you record values, so the 7-digit rule
+  for labels does not apply to them. A value recorded in the window (and a value in a capture of the window in front)
+  is redacted by the **value rule** instead: the profile directory becomes `~`, e-mail addresses `[email]`,
+  payment-card-like numbers (13–19 digits, optionally separated by spaces or hyphens, with a valid Luhn checksum)
+  `[card]`, My Number-like numbers (12 digits with a valid check digit) `[my-number]`, and the text is capped at 200
+  characters. Everything else — titles, labels, dialog texts, paths, and values of `--allow-values` applications —
+  keeps the label rule (`[number]` for 7+ digit runs), in and out of the window.
 * **Stored like everything else** — encrypted in `wintrail.db` — but value-bearing events of such a period
   (`value_change`, `text_change`, `name_change`, `sheet_change`) are deleted after 7 days.
 

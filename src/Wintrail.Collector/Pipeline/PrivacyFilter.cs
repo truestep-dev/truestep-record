@@ -72,7 +72,9 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         }
         if (e.Subject.Kind == "File" && !IsFileAllowed(e)) { Dropped++; return null; }
 
-        bool values = app != null && (Options.ValueApps.Contains(app.Exe) || Options.ValuePermission?.IsActive(e.Time) == true);
+        bool valueApp = app != null && Options.ValueApps.Contains(app.Exe);
+        bool window = app != null && !valueApp && Options.ValuePermission?.IsActive(e.Time) == true;
+        var values = valueApp ? ValueMode.Label : window ? ValueMode.Window : ValueMode.Masked;
         var s = e.Subject;
         var filtered = e with
         {
@@ -175,10 +177,69 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
 
     /// <summary>Text only for value-allowlisted apps (redacted, capped); otherwise masked with a keyed hash.
     /// Password fields are always masked and never hashed.</summary>
-    private RawValue? Value(RawValue? v, bool allowText) => v switch
+    private enum ValueMode { Masked, Label, Window }
+
+    /// <summary>A typed value kept as text during the user's value window (or in a capture that includes values):
+    /// the profile directory as "~", e-mail addresses, payment-card-like numbers (13–19 digits, Luhn-valid) and
+    /// My Number-like numbers (12 digits, valid check digit) masked, 200 characters. Other digit runs stay — order
+    /// and invoice numbers are the point of recording values.</summary>
+    internal string? ValueText(string? s) => s == null ? null : Cap(RedactValue(Tilde(s)));
+
+    /// <summary>The pattern part of <see cref="ValueText"/> (no profile rewrite, no cap): e-mail → [email], card-like
+    /// → [card], My Number-like → [my-number]. Public for other value sources (browser page text in the value window).</summary>
+    public static string RedactValue(string s)
+    {
+        s = Email().Replace(s, "[email]");
+        s = DigitRun().Replace(s, m =>
+        {
+            var digits = string.Concat(m.Value.Where(char.IsAsciiDigit));
+            if (digits.Length is >= 13 and <= 19 && LuhnValid(digits)) return "[card]";
+            if (digits.Length == 12 && MyNumberValid(digits)) return "[my-number]";
+            return m.Value;
+        });
+        return s;
+    }
+
+    /// <summary>Luhn checksum (payment cards).</summary>
+    internal static bool LuhnValid(string digits)
+    {
+        int sum = 0;
+        bool dbl = false;
+        for (int i = digits.Length - 1; i >= 0; i--)
+        {
+            int d = digits[i] - '0';
+            if (dbl) { d *= 2; if (d > 9) d -= 9; }
+            sum += d;
+            dbl = !dbl;
+        }
+        return sum % 10 == 0;
+    }
+
+    /// <summary>Check digit of the Japanese individual number (My Number): 11 digits + check digit.</summary>
+    internal static bool MyNumberValid(string digits)
+    {
+        if (digits.Length != 12) return false;
+        int sum = 0;
+        for (int n = 1; n <= 11; n++)
+        {
+            int p = digits[11 - n] - '0';
+            int q = n <= 6 ? n + 1 : n - 5;
+            sum += p * q;
+        }
+        int r = sum % 11;
+        int check = r <= 1 ? 0 : 11 - r;
+        return check == digits[11] - '0';
+    }
+
+    /// <summary>Digit runs, optionally separated by single spaces or hyphens (candidates for card / My Number).</summary>
+    [GeneratedRegex(@"(?<![\d])\d(?:[- ]?\d){11,18}(?![\d])")]
+    private static partial Regex DigitRun();
+
+    private RawValue? Value(RawValue? v, ValueMode mode) => v switch
     {
         RawValue.Label l => l with { Text = Text(l.Text) ?? "" },
-        RawValue.Plain p when allowText && !p.IsPassword => p with { Text = Text(p.Text) ?? "" },
+        RawValue.Plain p when mode == ValueMode.Label && !p.IsPassword => p with { Text = Text(p.Text) ?? "" },
+        RawValue.Plain p when mode == ValueMode.Window && !p.IsPassword => p with { Text = ValueText(p.Text) ?? "" },
         RawValue.Plain p => new RawValue.Masked(p.ValueType, p.Text.Length, p.IsPassword ? null : Hash(p.Text)),
         _ => v,
     };

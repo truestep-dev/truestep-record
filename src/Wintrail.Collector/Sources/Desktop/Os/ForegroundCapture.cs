@@ -144,13 +144,14 @@ public static class ForegroundCapture
             if (nodes.Count >= o.MaxNodes || clock.Elapsed > o.Budget) { truncated = true; return; }
             var info = Uia.Extract(el);
             bool content = NameIsContent(info.ControlTypeId, info.HasValue, insideDocument);
-            string? name = content && !(o.Values && !info.IsPassword) ? null : filter.Text(info.Name);
+            // a content name (shown only with values) is a value: the value rule, not the label rule
+            string? name = !content ? filter.Text(info.Name) : o.Values && !info.IsPassword ? filter.ValueText(info.Name) : null;
             string? value = null, withheld = null;
             if (info.HasValue || info.IsPassword)
             {
                 var (v, deny) = info.IsPassword ? (null, "password") : Uia.ReadValue(el, info, policy, target.Exe);
                 if (deny is "no-value") deny = null;
-                value = v != null ? filter.Text(v) : null;
+                value = v != null ? filter.ValueText(v) : null;
                 withheld = value == null ? deny : null;
             }
             nodes.Add(new CapturedNode(depth, info.ControlType ?? "Custom", name, filter.Text(info.AutomationId), value, withheld));
