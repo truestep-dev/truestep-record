@@ -10,9 +10,10 @@ events so it can help you understand where your time goes.
 
 *[日本語の README はこちら](README.ja.md)*
 
-> **Status: pre-alpha.** The schema, the text format, the MCP server and the Excel COM source work; most Windows
-> sources (WinEvents, UI Automation, MSAA, clipboard, files, session) are being ported from a prototype and are
-> placeholders in this repository. Expect breaking changes.
+> **Status: pre-alpha.** The schema, the text format and the MCP server work. All collector sources (Excel COM,
+> WinEvents, UI Automation, MSAA, input facts, clipboard, files, session, responsiveness ping) are implemented; the
+> desktop sources were ported from a prototype that ran on Windows Server 2022 and still need verification on
+> Windows 11 desktops. Expect breaking changes.
 
 ## Privacy promises
 

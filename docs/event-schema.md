@@ -85,7 +85,7 @@ verbs written or reserved today, by family:
 
 | Family | Verbs | Payload `kind` and fields |
 |---|---|---|
-| **Input facts** (the user did something) | `click` `double_click` `right_click` `key` `shortcut` `paste` `copy` `cut` | `Input`: `keys?` — only for shortcuts (`"Ctrl+S"`), never typed text. The verb carries the kind. |
+| **Input facts** (the user did something) | `click` `double_click` `right_click` `key` `shortcut` `paste` `copy` `cut` | `Input`: `keys?` — never typed text, see *Keyboard facts* below. The verb carries the kind. |
 | **Element** (UI Automation / WinEvent) | `focus` `value_change` `name_change` `toggle_change` `selection_change` `expand_change` `invoke` `itemstatus_change` `enabled_change` `structure_change` `text_change` | `Element`: `property?`, `frameworkId?` |
 | **Window** | `window_show` `window_hide` `window_destroy` `foreground` `title_change` `window_flash` | `Window`: `hwnd?`, `ownerRef?`, `modal?` |
 | **Dialog** | `dialog_open` `dialog_close` | `Dialog`: `title?`, `className?`, `buttons[]`, `text[]`, `owner?` (`{pid, exe, title?}`), `modal?` |
@@ -113,6 +113,26 @@ Notes:
   The dialog's cause is the event-level `causedBy` (the click / key that opened it), not a payload field. `owner` is
   the application that owns the dialog; when absent, readers fall back to the event's `app`.
 * `Wintrail.Schema.Verbs.input` and `Verbs.session` hold the input-family and session verb sets.
+
+#### Keyboard facts
+
+What the collector writes for key presses (`Input` payload `keys`):
+
+| Key press | Verb | `keys` | `count` |
+|---|---|---|---|
+| characters (incl. Shift+letter, AltGr), Space, Backspace, arrows, Home / End / PageUp / PageDown | `key` | absent | keys in the burst (coalesced; a burst ends after 0.5 s without typing, after 1 s, or on another input) |
+| Enter, Escape, Delete, Tab (optionally with Shift: `"Shift+Tab"`) | `key` | `"Enter"` `"Escape"` `"Delete"` `"Tab"` | absent (one event each) |
+| F1–F24, with or without modifiers | `shortcut` | `"F5"`, `"Shift+F12"` | absent |
+| Ctrl / Alt / Win + key | `shortcut` | `"Ctrl+S"`, `"Alt+F4"`, `"Ctrl+Shift+Z"` | absent |
+| Ctrl+C, Ctrl+Insert / Ctrl+X, Shift+Delete / Ctrl+V, Shift+Insert | `copy` / `cut` / `paste` | the combination | absent |
+
+* `keys` is `Ctrl`, `Alt`, `Shift`, `Win` in this order, then the key's `System.Windows.Forms.Keys` member name
+  (`S`, `D1`, `F5`, `NumPad3`, `OemPeriod`, `Enter`, `PageUp`, …). Where `Keys` has aliases for one code, the descriptive
+  one is used (`Enter` not `Return`, `PageUp` not `Prior`, `OemSemicolon` not `Oem1`, …).
+* A character key is named only inside a combination with Ctrl, Alt or Win (AltGr, which types characters, is
+  typing). Plain typing never reveals which keys were pressed — only how many.
+* Mouse: `click` / `double_click` (a second left press within the system double-click time and rectangle) /
+  `right_click`; the middle button is not recorded.
 
 ### Element paths
 
@@ -336,7 +356,9 @@ again later, or to generate something that acts on it — use the element table,
 * Within one recording, the collector keeps a ref stable per element (UIA runtime id first, then
   `(controlType, automationId, name, parent, sibling index)`).
 
-The element table is defined and tested; the collector will start writing it when the UIA source is ported.
+The collector writes `elements.json` every minute and at the end of a recording. It lists only refs that appear in
+`events.jsonl` (events of applications you did not allow never reach it); names and titles are redacted and capped
+like event labels. The collector computes paths without sibling enumeration, so its steps never carry `index`.
 
 ## Observation snapshot
 

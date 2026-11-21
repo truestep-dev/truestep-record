@@ -8,7 +8,7 @@ possible, and that you stay in control of it.
 
 * **Screenshots or screen images.** There is no capture code.
 * **Keystroke contents.** Input is recorded as the *fact* of a click, key press, paste or shortcut. For shortcuts the key
-  combination is kept (`Ctrl+S`); typed characters are not.
+  combination is kept (`Ctrl+S`); typed characters are not (see [Keyboard](#keyboard)).
 * **Mouse movement.** Only button presses.
 * **E-mail bodies, document contents, clipboard contents.** The clipboard is recorded as formats, length and a keyed
   hash.
@@ -22,8 +22,22 @@ possible, and that you stay in control of it.
 | Applications never recorded | password managers (KeePass, KeePassXC, 1Password, Bitwarden) | — (always excluded) |
 | Folders for file events | **none** | `--folder <dir>` (repeatable) |
 | Reading field / cell values | **off** (`NotRead`) | `--read-values` |
+| Values never read, even with `--read-values` | password fields, combo boxes, fields whose dropdown (auto-complete list) is open, and applications on the deny list (default `OUTLOOK.EXE`) | `--value-deny <exe,...>` adds applications |
+| Clipboard text length and keyed hash | on (formats are always recorded) | `--no-clipboard-text` |
 | Values as text | **never** (masked) | `--allow-values <exe,...>` |
 | Password fields | always masked, never hashed | — |
+
+## Keyboard
+
+The keyboard hook sees every key code; the code goes no further than a classification inside the hook callback:
+
+* **Typing** (characters, Shift+letter, AltGr combinations, Space, Backspace, arrows, Home / End / PageUp / PageDown)
+  becomes an anonymous `key` event per burst with a `count` — never which keys.
+* **Command keys** Enter, Escape, Delete and Tab are recorded by name (`key` with `keys: "Enter"`), one event each, so
+  a reader can see e.g. the Enter that submitted a form. They carry no text.
+* **Shortcuts** — a key together with Ctrl, Alt or Win, and the function keys F1–F24 (with or without modifiers, as
+  legacy business applications use them as commands) — are recorded with the combination (`"Ctrl+S"`, `"F5"`);
+  Ctrl+C / X / V become `copy` / `cut` / `paste`.
 
 ## How values are masked
 
@@ -75,7 +89,8 @@ Planned, not in this repository yet — do not rely on them:
 * automatic stop at the end of the recording period and automatic deletion after a grace period;
 * encryption at rest (per-user DPAPI) and the SQLite store;
 * a tray icon that is always visible while recording;
-* per-application rules that forbid reading specific controls known to react to reads;
+* per-control rules that forbid reading specific controls known to react to reads (today: per application, plus the
+  built-in control rules above);
 * a log of what was handed to MCP clients.
 
 ## Recording other people

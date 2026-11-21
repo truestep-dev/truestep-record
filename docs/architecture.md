@@ -49,7 +49,11 @@ ISource ─┘        many writers                              one consumer tas
   a 300 ms window becomes one event whose `source` lists every contributor. The richest source supplies the payload
   (COM > UIA > MSAA > … > WinEvent); missing subject fields are filled from the others; the event is `partial` only
   if no contributor could read the content. Repeats from one source are coalesced (`count`, first `before`, last
-  `after`). Input facts (clicks, keys, pastes) are never merged: every click counts.
+  `after`). Input facts (clicks, keys, pastes) are never merged: every click counts. A source can also report a fact
+  it already enriched itself (`RawEvent.AlsoFrom`, e.g. a WinEvent filled in by UIA and MSAA) or coalesced itself
+  (`RawEvent.Count`, e.g. a burst of typing). Fused events are held for 1.5 s (`ReorderHold`) and written in event-time
+  order, so a report that arrives late — a click whose element UI Automation needed 200 ms to identify — is still
+  written before the effects it caused.
 * **PrivacyFilter** applies the user's choices before anything touches the disk (see [privacy.md](privacy.md)).
 * **EventEncoder** assigns `seq` and links effects to causes: an event within 2 s after an input-family event
   (`click`, `key`, `paste`, …) in the same process (or where either process is unknown) gets
@@ -85,7 +89,8 @@ modules and decides which sources lead: COM for Office, MSAA for legacy Win32/VB
 
 | Kind | Thread | Why |
 |---|---|---|
-| WinEvents, shell hook, session, clipboard, low-level input hook | one dedicated thread with a message loop | all arrive as window messages |
+| WinEvents, session, clipboard | one message-loop thread per source (hidden window where needed) | all arrive as window messages; one busy source cannot delay another |
+| low-level mouse / keyboard hooks | their own message-loop thread (above-normal priority), nothing else on it | a slow hook makes the whole desktop's input sluggish |
 | UI Automation | separate MTA worker (planned: separate process) with per-call timeouts | a stuck provider must not stall the collector |
 | Office COM | one STA thread with a message loop per Excel instance | COM event etiquette; one busy Excel cannot affect another |
 | file system, WMI, event log | thread pool | asynchronous notifications |
@@ -105,6 +110,44 @@ wintrail must not slow down or change the behaviour of the applications it obser
   queries to it are skipped (and the events are marked `partial`).
 * **COM event handlers only enqueue.** Excel calls back into wintrail synchronously; all queries to Excel happen after
   the event call has returned.
+
+## Desktop sources
+
+`Sources/Desktop` holds the sources that watch the desktop; they share one `DesktopContext` (refs `w…` / `d…` / `e…`
+and element descriptors, the value policy, application responsiveness, UIA subscriptions). The mapping from what the
+OS reports to schema events (`WinEventMap`, `SessionMap`, `UiaEventMap`, `KeyClassifier`, `DesktopEvents`,
+`PathBuilder`, `ValuePolicy`, …) is platform-independent and unit-tested; `Sources/Desktop/Os` holds the Windows calls
+(CsWin32 declarations from `NativeMethods.txt`; UI Automation through `Interop.UIAutomationClient`, the UIA3 COM
+interop FlaUI also builds on).
+
+| Source (`source`) | API | Thread | Verbs |
+|---|---|---|---|
+| `WinEvent` | `SetWinEventHook` (out of context, own process skipped) | hook: message loop (enqueue only); enrichment: own thread + UIA worker | `foreground` `window_show` `window_hide` `window_destroy` `title_change` `dialog_open` `dialog_close` `focus` `value_change` `name_change` `ime_show` `ime_hide` `ime_change` |
+| `Uia` | UIA3 focus-changed handler; per top-level window of WPF / XAML / Chromium apps: property-changed (Value, Name, ToggleState, IsSelected, ExpandCollapseState, IsEnabled, ItemStatus), Invoke, WindowOpened (handler group, one round trip); StructureChanged opt-in (`--uia-structure`) | registration: own MTA thread; callbacks: UIA's threads (cached properties only, enqueue) | `focus` `value_change` `name_change` `toggle_change` `selection_change` `expand_change` `enabled_change` `itemstatus_change` `invoke` `window_show` `structure_change` |
+| `Msaa` | `AccessibleObjectFromEvent` → `accName` / `accRole` / `accState` (`accValue` under the value policy) | inside the WinEvent enrichment | contributes to WinEvent events |
+| `Input` | `WH_MOUSE_LL`, `WH_KEYBOARD_LL` (button presses; key facts only) | hooks: own thread; consumer: own thread + UIA worker (element under the pointer) | `click` `double_click` `right_click` `key` `shortcut` `copy` `cut` `paste` |
+| `Clipboard` | `AddClipboardFormatListener` | message loop; content read on a throw-away thread (500 ms) | `clipboard_update` |
+| `Session` | `WTSRegisterSessionNotification`, `WM_POWERBROADCAST` | message loop (hidden top-level window) | `session_lock` `session_unlock` `remote_connect` `remote_disconnect` `console_connect` `console_disconnect` `logoff` `power_suspend` `power_resume` |
+| `Win32` | `SendMessageTimeout(WM_NULL, SMTO_ABORTIFHUNG, 200 ms)` to the foreground window every second | own task | `app_responsiveness` (state changes only) |
+| `FileSystem` | `FileSystemWatcher` on the `--folder`s | thread pool | `file_created` `file_changed` `file_deleted` `file_renamed` |
+
+* **Refs and `topLevelRef`.** Every source takes refs from one registry, so the click (Input), the invoke (Uia) and the
+  focus (WinEvent) of one button share `subject.ref` — which is what `causeConfidence: sameElement` compares. Elements
+  are identified by process + UIA RuntimeId (else by their descriptive fields); `topLevelRef` is the `w…` / `d…` of the
+  root window (a `#32770` window or one reported by `EVENT_SYSTEM_DIALOGSTART` is a dialog).
+* **Element paths** are computed once per element by navigating parents with element-scope cache requests (O(depth)
+  calls, no subtree or sibling enumeration), so steps carry `[@AutomationId]` / `[@Name]` but never a sibling index.
+  Elements first seen through UIA focus events get their path from a separate worker (the callback never calls UIA).
+  `--no-paths` turns this off.
+* **WPF / XAML windows with UIA subscriptions:** their focus / value / name WinEvents (which come through the UIA→MSAA
+  bridge and cannot be resolved to an element) are left to the UIA events. Chromium name-change WinEvents are not
+  recorded (noise).
+* **Dialogs:** buttons and texts are read from the dialog's direct children only, once per dialog; `owner` is the
+  owning application and `modal` whether the owner window is disabled.
+* **Keyboard:** see [privacy.md](privacy.md#keyboard). The key code goes no further than the classification in the
+  hook callback.
+* Each source reports counters in `source_health.detail` (UIA calls / timeouts / worker restarts, callbacks and their
+  duration, hook duration, pings, skips because the target was slow).
 
 ## COM foundation (`Wintrail.Com`)
 
@@ -143,7 +186,7 @@ closes it. `Wintrail.Com` makes ownership explicit and checks it at build time:
   control.json                      {"paused": true|false}
   recordings\<recordingId>\
     events.jsonl                    events (docs/event-schema.md)
-    elements.json                   element table (planned: written by the UIA source)
+    elements.json                   element table: descriptors of the element refs in events.jsonl (rewritten every minute and at stop)
 ```
 
 JSONL keeps the pre-alpha simple and inspectable. Planned: an append-only SQLite store (WAL) with retention limits
@@ -181,5 +224,6 @@ Lessons that shaped the design:
 | MCP server, channel push | implemented, wire-tested (channel delivery into a live Claude Code session not yet verified) |
 | Pipeline: fusion, privacy filter, encoder, JSONL | implemented, tested |
 | Excel COM source | ported from the prototype |
-| WinEvent / UIA / MSAA / clipboard / file / session / input sources | placeholders (`PendingSource`); port pending |
-| Element table writer, SQLite store, retention, encryption, tray UI, browser extension | planned |
+| WinEvent / UIA / MSAA / input / clipboard / file / session / responsiveness sources | ported from the prototype (see *Desktop sources*); platform-independent logic unit-tested, Windows runtime to be verified on Windows 11 |
+| Element table writer | implemented (elements.json) |
+| SQLite store, retention, encryption, tray UI, browser extension | planned |
