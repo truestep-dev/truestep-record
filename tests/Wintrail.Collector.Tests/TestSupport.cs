@@ -27,10 +27,16 @@ internal static class Repo
     private static readonly Lazy<JsonSchema> EventSchema = new(() =>
         JsonSchema.FromText(File.ReadAllText(Path.Combine(Root, "schema", "wintrail-event.schema.json"))));
 
+    private static readonly Lock SchemaLock = new();
+
     public static IReadOnlyList<string> SchemaErrors(JsonNode node)
     {
         // re-parse: values created from CLR objects (e.g. DateTimeOffset) are only typed once written as JSON
-        var r = EventSchema.Value.Evaluate(JsonNode.Parse(node.ToJsonString()), new EvaluationOptions { OutputFormat = OutputFormat.List, RequireFormatValidation = true });
+        // one evaluation at a time: concurrent first evaluations of the shared schema (tests run in parallel) were seen to
+        // report spurious oneOf failures
+        EvaluationResults r;
+        lock (SchemaLock)
+            r = EventSchema.Value.Evaluate(JsonNode.Parse(node.ToJsonString()), new EvaluationOptions { OutputFormat = OutputFormat.List, RequireFormatValidation = true });
         if (r.IsValid) return [];
         return r.Details.Where(d => d.Errors != null)
             .SelectMany(d => d.Errors!.Select(kv => $"{d.InstanceLocation}: {kv.Key}: {kv.Value}")).DefaultIfEmpty("invalid").ToList();

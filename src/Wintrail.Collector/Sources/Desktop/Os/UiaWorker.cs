@@ -257,7 +257,12 @@ internal static class Uia
     /// The parent chain of <paramref name="e"/> up to the top-level window, with element-scope cache requests only
     /// (O(depth) calls, no subtree or sibling enumeration). Null if the top level was not reached within <paramref name="maxDepth"/>.
     /// </summary>
-    public static IReadOnlyList<Pipeline.PathStepInfo>? Path(UiaWorker.Ctx c, IUIAutomationElement e, long topLevelHwnd, int maxDepth = 24)
+    public static IReadOnlyList<Pipeline.PathStepInfo>? Path(UiaWorker.Ctx c, IUIAutomationElement e, long topLevelHwnd, int maxDepth = 24) =>
+        Path(c, e, topLevelHwnd, false, out _, maxDepth);
+
+    /// <summary>As <see cref="Path(UiaWorker.Ctx, IUIAutomationElement, long, int)"/>; in a browser
+    /// (<paramref name="browser"/>) web content gets a page-relative path (<see cref="PathBuilder.Build(IReadOnlyList{AncestorFact}, long, bool, out bool)"/>).</summary>
+    public static IReadOnlyList<Pipeline.PathStepInfo>? Path(UiaWorker.Ctx c, IUIAutomationElement e, long topLevelHwnd, bool browser, out bool webContent, int maxDepth = 24)
     {
         var walker = c.Auto.ControlViewWalker;
         var chain = new List<AncestorFact>();
@@ -269,7 +274,7 @@ internal static class Uia
             if (info.NativeHwnd == topLevelHwnd) break;
             cur = walker.GetParentElementBuildCache(cur, c.Cache);
         }
-        return PathBuilder.Build(chain, topLevelHwnd);
+        return PathBuilder.Build(chain, topLevelHwnd, browser, out webContent);
     }
 
     /// <summary>Buttons below a dialog's containers (see <see cref="DialogContent.DeepButtons"/>).</summary>

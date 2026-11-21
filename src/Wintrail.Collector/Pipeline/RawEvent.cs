@@ -44,6 +44,14 @@ public sealed record RawSubject(string Kind)
     /// encoder treats an effect on one of them as <c>sameElement</c>.</summary>
     public IReadOnlyList<string> AncestorRefs { get; init; } = [];
 
+    /// <summary>Refs of the very same element seen by another source (the hook's UI Automation ref of a click the page
+    /// reported too). Not written; <see cref="ElementAliases"/> records them as aliases of <see cref="Ref"/>.</summary>
+    public IReadOnlyList<string> AliasRefs { get; init; } = [];
+
+    /// <summary>A UI Automation element of web content in a browser window: its path is page-relative (below the
+    /// Document element). Not written; <see cref="ElementAliases"/> matches it with the browser probe's element.</summary>
+    public bool WebContent { get; init; }
+
     /// <summary>The browser probe kept names that come from page content (the value window was on when it mapped the
     /// event). <see cref="LabelOnlyName"/> / <see cref="LabelOnlyPath"/> are the subject without them: the privacy
     /// filter uses those when the window is not active at the event's time, and flags the event otherwise.</summary>

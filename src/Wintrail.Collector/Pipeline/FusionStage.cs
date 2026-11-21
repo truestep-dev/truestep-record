@@ -215,7 +215,11 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
             Verb = other.Verb, // the hook classifies with the system's double-click time and rectangle
             Time = other.Time,
             App = page.App is { } a ? a with { Title = a.Title ?? other.App?.Title } : other.App,
-            Subject = page.Subject with { AncestorRefs = aliases.Where(x => x != page.Subject.Ref).Distinct().ToList() },
+            Subject = page.Subject with
+            {
+                AncestorRefs = aliases.Where(x => x != page.Subject.Ref).Distinct().ToList(),
+                AliasRefs = other.Subject.Kind == "Element" && other.Subject.Ref is { } same && same != page.Subject.Ref ? [same] : [],
+            },
             Payload = MergePayload(page.Payload, other.Payload),
             PartialReason = page.PartialReason ?? other.PartialReason,
         };

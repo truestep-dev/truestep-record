@@ -149,10 +149,10 @@ internal static class Resolve
         {
             try
             {
-                if (Uia.Path(c, e, r.TopLevel) is { } path)
+                if (Uia.Path(c, e, r.TopLevel, ValuePolicy.IsBrowser(exe), out var web) is { } path)
                 {
                     dc.Refs.Element(info, Describe(info, exe, r.TopLevel));
-                    dc.Refs.SetPath(elementRef, path);
+                    dc.Refs.SetPath(elementRef, path, web);
                 }
             }
             catch (Exception ex) when (ex is COMException or ArgumentException) { }

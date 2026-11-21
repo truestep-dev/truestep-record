@@ -160,6 +160,7 @@ public static class DesktopEvents
             AutomationId = string.IsNullOrEmpty(info.AutomationId) ? null : info.AutomationId,
             ClassName = string.IsNullOrEmpty(info.ClassName) ? null : info.ClassName,
             Path = refs.PathOf(r),
+            WebContent = refs.IsWebContent(r),
         };
     }
 

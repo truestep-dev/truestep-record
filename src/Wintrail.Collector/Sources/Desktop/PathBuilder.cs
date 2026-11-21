@@ -20,14 +20,28 @@ public static class PathBuilder
     /// with a value pattern may be its content (<see cref="ValuePolicy.NameIsValue(int, bool)"/>): such steps never carry
     /// a name (they keep their AutomationId or index, else no predicate).
     /// </summary>
-    public static IReadOnlyList<PathStepInfo>? Build(IReadOnlyList<AncestorFact> chainUp, long topLevelHwnd)
+    public static IReadOnlyList<PathStepInfo>? Build(IReadOnlyList<AncestorFact> chainUp, long topLevelHwnd) => Build(chainUp, topLevelHwnd, false, out _);
+
+    /// <summary>
+    /// As <see cref="Build(IReadOnlyList{AncestorFact}, long)"/>; in a web browser (<paramref name="browser"/>) the path of
+    /// web content is rebased onto the page: when the chain passes a Document element (Chromium's web content root, the
+    /// page) below the top-level window, the steps start below the innermost such Document (<paramref name="webContent"/>
+    /// = true), so they read like the browser probe's page-relative paths. An element that is the Document itself has
+    /// the empty path. Browser UI (address bar, tab strip) has no Document above it and stays window-relative.
+    /// </summary>
+    public static IReadOnlyList<PathStepInfo>? Build(IReadOnlyList<AncestorFact> chainUp, long topLevelHwnd, bool browser, out bool webContent)
     {
+        webContent = false;
         int top = -1;
         for (int i = 0; i < chainUp.Count; i++)
             if (chainUp[i].NativeHwnd == topLevelHwnd && topLevelHwnd != 0) { top = i; break; }
         if (top < 0) return null;
-        var steps = new List<PathStepInfo>(top);
-        for (int i = top - 1; i >= 0; i--)
+        int root = top;
+        if (browser)
+            for (int i = 0; i < top; i++)
+                if (chainUp[i].ControlTypeId == UiaIds.DocumentType) { root = i; webContent = true; break; }
+        var steps = new List<PathStepInfo>(root);
+        for (int i = root - 1; i >= 0; i--)
         {
             var a = chainUp[i];
             var name = ValuePolicy.NameIsValue(a.ControlTypeId, a.HasValue) ? null : Blank(a.Name);
