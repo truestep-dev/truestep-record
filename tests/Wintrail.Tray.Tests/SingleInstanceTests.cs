@@ -40,3 +40,20 @@ public class SingleInstanceTests
         Assert.False(SingleInstance.Signal(name));                    // the listener is gone with the first instance
     }
 }
+
+/// <summary>Review 2, minor 4: the timeline temp file was not deleted on sign-out or after a crash.</summary>
+public class TrayTempFilesTests
+{
+    [Fact]
+    public void TimelineFilesAreCleanedUpCompletely()
+    {
+        var t = new TrayTempFiles(Path.Combine(Path.GetTempPath(), "wintrail-temp-test-" + Guid.NewGuid().ToString("N")));
+        var f = t.TimelineFile(new DateTimeOffset(2026, 11, 21, 9, 0, 0, TimeSpan.Zero));
+        File.WriteAllText(f, "#1 focus 'Invoice' ...");
+        Assert.EndsWith("wintrail-2026-11-21.txt", f);
+        Assert.Null(t.Clean());
+        Assert.False(Directory.Exists(t.Directory));
+        Assert.Null(t.Clean());                                                 // nothing to delete: fine
+        Assert.Equal(Path.Combine(Path.GetTempPath(), "wintrail"), TrayTempFiles.Default().Directory);
+    }
+}

@@ -26,7 +26,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _status, _today, _problem, _pause, _resume, _pause15, _mark, _timeline, _export, _settingsItem, _startAtSignIn, _purge, _exit;
     private readonly System.Windows.Forms.Timer _timer;
-    private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "wintrail");
+    private readonly TrayTempFiles _temp = TrayTempFiles.Default();
 
     private TraySettings _settings;
     private StoreStats _stats = new(0, 0);
@@ -98,6 +98,7 @@ internal sealed class TrayApp : ApplicationContext
         _timer.Start();
 
         SystemEvents.SessionEnded += OnSessionEnded;
+        DeleteTempFiles(); // left over from a crash or a killed process
         _recorder.Start();
         RefreshStats(force: true);
         UpdateUi();
@@ -218,8 +219,7 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
         // A plain-text copy of today's events: kept in %TEMP%\wintrail, replaced on every open, deleted on exit and purge.
-        Directory.CreateDirectory(_tempDir);
-        var path = Path.Combine(_tempDir, $"wintrail-{now:yyyy-MM-dd}.txt");
+        var path = _temp.TimelineFile(now);
         await File.WriteAllTextAsync(path, text.Replace("\n", "\r\n"), new System.Text.UTF8Encoding(true));
         using var _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     });
@@ -315,8 +315,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void DeleteTempFiles()
     {
-        try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, recursive: true); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.Write($"temp files: {ex.Message}"); }
+        if (_temp.Clean() is { } error) _log.Write($"temp files: {error}");
     }
 
     private async Task ExitAsync()
@@ -337,6 +336,7 @@ internal sealed class TrayApp : ApplicationContext
         _exiting = true;
         _log.Write($"session ending ({e.Reason})");
         _recorder.StopAsync().Wait(TimeSpan.FromSeconds(5));
+        DeleteTempFiles(); // the timeline files hold titles and names: never leave them behind
     }
 
     protected override void Dispose(bool disposing)
