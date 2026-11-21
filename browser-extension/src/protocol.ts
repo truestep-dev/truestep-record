@@ -15,7 +15,35 @@ export type Verb =
   | 'itemstatus_change'
   | 'alert_show'
   | 'dialog_open'
-  | 'dialog_close';
+  | 'dialog_close'
+  | 'ai_prompt'
+  | 'ai_answer'
+  | 'copy';
+
+/** A file or image attached to an AI prompt: never its name or contents. */
+export interface AiAttachment {
+  kind: 'image' | 'file' | 'clipboard_image';
+  /** Keyed hash of the file name (only with a hash key). */
+  nameHash?: string;
+  size?: number;
+  /** The file's lastModified, Unix ms. */
+  mtime?: number;
+}
+
+/** AI-chat facts of ai_prompt / ai_answer / copy (src/ai/observer.ts). */
+export interface AiFacts {
+  /** 1-based turn (the n-th prompt of the conversation). */
+  turn: number;
+  /** Keyed hash of the conversation id (only with a hash key and an id in the URL). */
+  conv?: string;
+  /** ai_prompt: the prompt kind (keyword classifier). */
+  kind?: string;
+  /** ai_prompt: keyed hash of the normalized prompt text. */
+  hash?: string;
+  /** ai_prompt: the prompt text, only inside the value window. */
+  text?: string;
+  attachments?: AiAttachment[];
+}
 
 export interface PathStep {
   role: string;
@@ -63,16 +91,22 @@ export interface PageEvent {
   /** alert_show: the live role (alert, status, …). */
   role?: string;
   dialog?: { type: 'alert' | 'confirm' | 'prompt'; message?: string; result?: boolean };
+  /** ai_prompt / ai_answer / copy (from an AI answer). */
+  ai?: AiFacts;
 }
 
 /** Page-text fields: dropped by the service worker outside the value window (defence in depth). */
 export function stripText(e: PageEvent): PageEvent {
   const { value: _v, text: _t, ...rest } = e;
+  if (rest.ai) {
+    const { text: _p, ...ai } = rest.ai;
+    rest.ai = ai;
+  }
   return rest.dialog ? { ...rest, dialog: { type: rest.dialog.type, result: rest.dialog.result } } : rest;
 }
 
-/** Content script → service worker. */
-export type ContentMessage = { type: 'content-hello' } | { type: 'event'; event: PageEvent };
+/** Content script → service worker. `ai-health`: how the AI-chat adapter understands this page. */
+export type ContentMessage = { type: 'content-hello' } | { type: 'event'; event: PageEvent } | { type: 'ai-health'; state: 'ok' | 'unrecognised' | 'partial' };
 
 /** Service worker → content script: what this frame may do. */
 export interface ContentPolicy {
@@ -81,9 +115,12 @@ export interface ContentPolicy {
   values: boolean;
   valuesUntil: number | null;
   dialogs: boolean;
+  /** The recorder's key for AI-chat hashes (base64), or null: no hashes. */
+  hashKey: string | null;
 }
 
-export const DIALOG_EVENT = 'wintrail-dialog';
+export const DIALOG_EVENT
+ = 'wintrail-dialog';
 
 /** The verb of a DOM `click` by its `detail` (the press count): 0 = keyboard activation (`invoke`), 2, 4, … = the
  * second press of a double click (`double_click`, as the input hook classifies it), otherwise `click`. The `dblclick`

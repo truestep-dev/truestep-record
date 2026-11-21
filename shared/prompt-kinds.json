@@ -1,0 +1,41 @@
+{
+  "description": "Keyword rules of the AI prompt classifier (docs/browser.md#ai-chats). The text is normalized (NFKC, lower case); a 'ja' term matches anywhere, an 'en' term at the start of a word — at the start of the text or after a character that is not an ASCII letter or digit (so stems like 'summar' match 'summary' and 'summarize', and 'code' does not match 'barcode'). The first kind in 'order' with a match wins; no match is 'other'. Shared by the browser extension and the recorder; tests run tests/shared/prompt-kind-vectors.json against every implementation.",
+  "order": ["ocr", "transcribe", "translate", "summarize", "table", "extract", "code"],
+  "kinds": [
+    {
+      "kind": "ocr",
+      "ja": ["読み取って", "読みとって", "読み取り", "読み込んで", "画像の文字", "画像から文字", "画像のテキスト", "画像からテキスト", "画像の内容をテキスト", "写真の文字", "テキスト化", "テキストに起こ", "文字認識", "文字を抽出", "テキストを抽出", "文字を書き出", "画像を文字起こし", "画像の文字起こし", "スキャンした"],
+      "en": ["ocr", "read the text", "extract the text", "extract text", "text from the image", "text from this image", "text in the image", "text in this image", "text from the picture", "text from the screenshot", "transcribe the image", "transcribe this image", "image to text", "read this image", "read the image"]
+    },
+    {
+      "kind": "transcribe",
+      "ja": ["文字起こし", "書き起こし", "音声", "録音", "聞き取って"],
+      "en": ["transcrib", "transcript", "speech to text", "audio", "voice memo"]
+    },
+    {
+      "kind": "translate",
+      "ja": ["翻訳", "訳して", "訳す", "英訳", "和訳", "英語に", "日本語に", "中国語に", "韓国語に", "英語で", "日本語で"],
+      "en": ["translat", "into english", "into japanese", "in english", "in japanese"]
+    },
+    {
+      "kind": "summarize",
+      "ja": ["要約", "まとめて", "まとめる", "要点", "サマリ", "かいつまんで", "簡潔に"],
+      "en": ["summar", "tl;dr", "tldr", "key points", "condense", "recap"]
+    },
+    {
+      "kind": "table",
+      "ja": ["表に", "表で", "表形式", "一覧表", "テーブル", "エクセル", "スプレッドシート", "列に", "csv"],
+      "en": ["table", "tabular", "csv", "spreadsheet", "excel", "columns"]
+    },
+    {
+      "kind": "extract",
+      "ja": ["抽出", "抜き出", "取り出", "抜粋", "洗い出", "拾い出"],
+      "en": ["extract", "pull out", "find all", "list all", "parse"]
+    },
+    {
+      "kind": "code",
+      "ja": ["コード", "プログラム", "スクリプト", "関数", "実装", "マクロ", "正規表現", "デバッグ"],
+      "en": ["code", "script", "function", "program", "implement", "regex", "sql", "python", "javascript", "typescript", "vba", "macro", "debug"]
+    }
+  ]
+}

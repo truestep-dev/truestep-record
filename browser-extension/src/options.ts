@@ -11,6 +11,7 @@ interface Status {
   localPause: boolean;
   sent: number;
   dropped: { rateLimit: number; noHost: number; host: number };
+  ai?: Record<string, string>;
   lastError: string | null;
 }
 
@@ -43,6 +44,8 @@ async function refresh(): Promise<void> {
   ($('pause') as HTMLInputElement).checked = s.localPause;
   text('values', s.policy.values && s.policy.valuesUntil ? `on until ${new Date(s.policy.valuesUntil).toLocaleTimeString()}` : 'off (facts and roles only)');
   text('dialogs', s.policy.dialogs ? 'on' : 'off');
+  const ai = Object.entries(s.ai ?? {});
+  text('ai', ai.length === 0 ? 'no AI chat site seen' : ai.map(([host, state]) => `${host}: ${state === 'ok' ? 'recognised' : state === 'partial' ? 'partly recognised (turns not found)' : 'ai adapter: unrecognised (no AI facts recorded)'}`).join('; '));
   text('counts', `${s.sent} sent; dropped: ${s.dropped.rateLimit} (rate limit), ${s.dropped.noHost} (no host), ${s.dropped.host} (no recorder)`);
 }
 

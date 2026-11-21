@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- Minimal snapshot written to mimic chatgpt.com's structure (not copied from the site; it drifts from the real one).
+     One finished turn: a user turn and an assistant turn, the copy button in the assistant turn's action bar. -->
+<html><head><title>ChatGPT</title></head><body>
+<nav aria-label="Chat history"><a href="/c/aaaaaaaa-0000-0000-0000-000000000000">old chat</a></nav>
+<main>
+  <div id="thread">
+    <article data-testid="conversation-turn-1"><h5 class="sr-only">You said:</h5>
+      <div data-message-author-role="user" data-message-id="m1"><div class="whitespace-pre-wrap">前の質問</div></div>
+    </article>
+    <article data-testid="conversation-turn-2"><h6 class="sr-only">ChatGPT said:</h6>
+      <div data-message-author-role="assistant" data-message-id="m2"><div class="markdown prose"><p id="a1text">前の答え 請求書番号 INV-2026-001</p></div></div>
+      <div class="actions"><button type="button" data-testid="copy-turn-action-button" aria-label="Copy">⧉</button>
+        <button type="button" data-testid="good-response-turn-action-button" aria-label="Good response">👍</button></div>
+    </article>
+  </div>
+  <form class="composer">
+    <input type="file" multiple tabindex="-1" class="hidden">
+    <div id="prompt-textarea" contenteditable="true" class="ProseMirror" role="textbox" aria-label="Message ChatGPT"></div>
+    <button type="button" data-testid="send-button" id="composer-submit-button" aria-label="Send prompt">↑</button>
+  </form>
+</main>
+</body></html>

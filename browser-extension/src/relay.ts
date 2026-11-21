@@ -2,7 +2,8 @@
 // policy, takes tab / frame / URL from the browser (not from the page), reduces the URL, redacts the title, drops page
 // text outside the value window, caps sizes.
 
-import type { ElementDesc, PageEvent, PathStep, Verb } from './protocol.ts';
+import type { AiAttachment, AiFacts, ElementDesc, PageEvent, PathStep, Verb } from './protocol.ts';
+import { PROMPT_KINDS } from './ai/classify.ts';
 import { stripText } from './protocol.ts';
 import { allowsHost, observing, valuesActive, type Policy } from './policy.ts';
 import { clean, redact } from './redact.ts';
@@ -10,8 +11,46 @@ import { hostOf, reduceUrl } from './url.ts';
 
 export const VERBS: ReadonlySet<Verb> = new Set<Verb>([
   'navigate', 'tab_activate', 'title_change', 'click', 'double_click', 'invoke', 'submit', 'value_change', 'toggle_change', 'focus',
-  'itemstatus_change', 'alert_show', 'dialog_open', 'dialog_close',
+  'itemstatus_change', 'alert_show', 'dialog_open', 'dialog_close', 'ai_prompt', 'ai_answer', 'copy',
 ]);
+
+const HASH = /^[0-9a-f]{32}$/;
+const ATTACHMENT_KINDS = new Set(['image', 'file', 'clipboard_image']);
+const count = (v: unknown, max: number): number | undefined =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max ? v : undefined;
+
+/** The AI facts of an event, from known fields only. Hashes only when the policy carries a hash key (the content
+ * script computes none without one; this is defence in depth against an unkeyed hash). */
+export function aiFacts(v: unknown, keyed: boolean): AiFacts | undefined {
+  if (typeof v !== 'object' || v === null) return undefined;
+  const o = v as Record<string, unknown>;
+  const turn = count(o.turn, 100_000);
+  if (!turn) return undefined;
+  const ai: AiFacts = { turn };
+  const hash = (x: unknown) => (keyed && typeof x === 'string' && HASH.test(x) ? x : undefined);
+  const conv = hash(o.conv);
+  if (conv) ai.conv = conv;
+  if (typeof o.kind === 'string') ai.kind = (PROMPT_KINDS as readonly string[]).includes(o.kind) ? o.kind : 'other';
+  const h = hash(o.hash);
+  if (h) ai.hash = h;
+  if (typeof o.text === 'string' && o.text.trim() !== '') ai.text = o.text.slice(0, 1000);
+  if (Array.isArray(o.attachments)) {
+    ai.attachments = o.attachments.slice(0, 10).flatMap((x): AiAttachment[] => {
+      if (typeof x !== 'object' || x === null) return [];
+      const a = x as Record<string, unknown>;
+      if (typeof a.kind !== 'string' || !ATTACHMENT_KINDS.has(a.kind)) return [];
+      const r: AiAttachment = { kind: a.kind as AiAttachment['kind'] };
+      const nh = hash(a.nameHash);
+      if (nh) r.nameHash = nh;
+      const size = count(a.size, Number.MAX_SAFE_INTEGER);
+      if (size !== undefined) r.size = size;
+      const mtime = count(a.mtime, 253402300799000);
+      if (mtime) r.mtime = mtime;
+      return [r];
+    });
+  }
+  return ai;
+}
 
 export interface SenderInfo {
   tabId?: number;
@@ -117,6 +156,11 @@ export function prepareEvent(raw: unknown, sender: SenderInfo, p: Policy, localP
       if (typeof d.result === 'boolean') e.dialog.result = d.result;
     }
   }
+  const ai = aiFacts(o.ai, p.hashKey !== null);
+  if (ai) e.ai = ai;
+  // AI verbs carry their facts; a copy is reported only from an AI answer
+  if ((e.verb === 'ai_prompt' || e.verb === 'ai_answer' || e.verb === 'copy') && !e.ai) return null;
+
   if (!valuesActive(p, now)) e = stripText(e);
   return e;
 }
