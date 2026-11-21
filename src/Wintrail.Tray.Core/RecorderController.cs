@@ -128,13 +128,15 @@ public sealed class RecorderController(Func<IRecordingSession?> open, Action<str
         }
     }
 
-    /// <summary>Sources that cannot see anything (Unavailable) or stopped — the error state of the icon.</summary>
+    /// <summary>Sources that cannot see anything (Unavailable) or stopped, and a store that cannot be written
+    /// (Degraded) — the error state of the icon.</summary>
     public IReadOnlyList<string> Problems()
     {
         IRecordingSession? s;
         lock (_gate) s = _session;
         if (s == null) return [];
-        return s.Health().Where(h => h.State is HealthState.Unavailable or HealthState.Stopped)
+        return s.Health().Where(h => h.State is HealthState.Unavailable or HealthState.Stopped
+                || (h.Source == Recorder.StoreHealthName && h.State == HealthState.Degraded))
             .Select(h => h.Detail is { Length: > 0 } d ? $"{h.Source} ({d})" : h.Source).ToList();
     }
 

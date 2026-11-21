@@ -13,6 +13,7 @@ public class RecorderControllerTests
         public bool Disposed { get; private set; }
         public bool Ran { get; private set; }
         public HealthState State { get; set; } = HealthState.Healthy;
+        public HealthState StoreState { get; set; } = HealthState.Healthy;
 
         public async Task RunAsync(CancellationToken ct)
         {
@@ -23,7 +24,8 @@ public class RecorderControllerTests
 
         public void Mark(string label) => Marks.Add(label);
         public IReadOnlyList<(string Source, HealthState State, string? Detail)> Health() =>
-            [("Com", HealthState.Healthy, null), ("Uia", State, State == HealthState.Healthy ? null : "not available")];
+            [("Com", HealthState.Healthy, null), ("Uia", State, State == HealthState.Healthy ? null : "not available"),
+             (Wintrail.Collector.Recording.Recorder.StoreHealthName, StoreState, StoreState == HealthState.Healthy ? null : "disk full")];
         public void Dispose() => Disposed = true;
     }
 
@@ -41,6 +43,11 @@ public class RecorderControllerTests
         Assert.True(c.Mark("invoice 1 done"));
         Assert.Equal(["invoice 1 done"], session.Marks);
         Assert.Empty(c.Problems());
+        session.State = HealthState.Degraded;
+        Assert.Empty(c.Problems());                       // a source with occasional errors still sees
+        session.StoreState = HealthState.Degraded;
+        Assert.Equal(["Store (disk full)"], c.Problems()); // events cannot be stored
+        session.StoreState = HealthState.Healthy;
         session.State = HealthState.Unavailable;
         Assert.Equal(["Uia (not available)"], c.Problems());
         await c.StopAsync();

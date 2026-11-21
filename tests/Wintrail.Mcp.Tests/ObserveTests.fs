@@ -117,3 +117,32 @@ let ``channel push selects dialogs, hangs and recording state`` () =
     let content, meta = Channels.message evs.Head.t evs.[15]
     Assert.Contains("dialog+", content)
     Assert.Equal<(string * string) list>([ "seq", "16"; "verb", "dialog_open" ], meta)
+
+[<Fact>]
+let ``channel push survives failing iterations and stops only when cancelled`` () =
+    task {
+        let logs = Collections.Concurrent.ConcurrentQueue<string>()
+        let mutable calls = 0
+        let recovered = TaskCompletionSource()
+        use cts = new CancellationTokenSource()
+        let step () : Task =
+            task {
+                calls <- calls + 1
+                match calls with
+                | n when n <= 5 -> raise (IOException $"store busy {n}")
+                | 6 -> raise (InvalidOperationException "transport closed")
+                | 7 -> recovered.TrySetResult() |> ignore
+                | _ -> ()
+            }
+        let loop =
+            Channels.poll (TimeSpan.FromMilliseconds 1.0) (TimeSpan.FromMilliseconds 20.0) (TimeSpan.FromMinutes 5.0) logs.Enqueue cts.Token step
+        do! recovered.Task.WaitAsync(TimeSpan.FromSeconds 10.0)
+        Assert.False(loop.IsCompleted)                              // still running after six failures
+        let lines = List.ofSeq logs
+        Assert.Equal(2, lines.Length)                               // first failure, then "working again"
+        Assert.Contains("store busy 1", lines.[0])
+        Assert.Contains("working again after 6 failed attempts", lines.[1])
+        cts.Cancel()
+        do! loop.WaitAsync(TimeSpan.FromSeconds 10.0)               // ends quietly on cancellation
+        Assert.True(loop.IsCompletedSuccessfully)
+    }

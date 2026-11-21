@@ -246,6 +246,7 @@ closes it. `Wintrail.Com` makes ownership explicit and checks it at build time:
   key.bin                           per-installation hash key for value hashes (32 random bytes)
   control.json                      {"paused": true|false, "until": "<ISO time>"}  (until: a timed pause)
   recorder.lock                     held open (no sharing) by the running recorder: one recorder per directory
+  recorder.lock.held                also held open (no sharing) by the running recorder; what `IsHeld` probes
   tray-settings.json                the tray app's settings and the consent answer
   tray.log, tray.log.1              the tray app's diagnostic log (recorder messages, no event data; 1 MB each)
   recordings\<recordingId>\         recordings of older versions (still read; `wintrail migrate` imports them)
@@ -298,7 +299,10 @@ Program (mutex, consent, lock check)
 * **Same recorder as the CLI.** `Recorder.TryOpen` (`Wintrail.Collector.Recording`) composes the sources, the pipeline
   and the store sink for both `wintrail record` and the tray app from a `RecorderConfig`. It takes
   `recorder.lock` (opened with `FileShare.None`; released by the OS if the process dies), so only one recorder writes a
-  data directory: the CLI prints an error, the tray app refuses to start. The tray app passes
+  data directory: the CLI prints an error, the tray app refuses to start. Having taken it, the recorder also holds
+  `recorder.lock.held` the same way; `RecorderLock.IsHeld` (the tray's check at start) opens only that file, shared,
+  and reads a sharing violation as "held" — it never touches `recorder.lock`, so a probe cannot make a recorder that
+  is starting at the same moment fail as busy. The tray app passes
   `ResumeOnStart = false`, so a pause survives a sign-out; the CLI clears it as before.
 * **Consent first.** Until `tray-settings.json` says `"consent": "Accepted"` the recorder is not even composed. A
   corrupt settings file is moved to `tray-settings.json.bad` and the consent dialog is shown again; a file written by a

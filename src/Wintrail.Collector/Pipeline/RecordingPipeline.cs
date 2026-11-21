@@ -14,8 +14,12 @@ public sealed class PipelineOptions
     public TimeSpan ReorderHold { get; init; } = TimeSpan.FromMilliseconds(1500);
     /// <summary>Element descriptors for the element table (null = no element table).</summary>
     public IElementCatalog? Elements { get; init; }
-    /// <summary>Saves the element table (every health interval and at stop); null = not saved.</summary>
+    /// <summary>Saves element-table entries that changed since the last save (every health interval, early when
+    /// <see cref="ElementSaveBatch"/> are pending, and at stop); the receiver merges them into what it saved before
+    /// (see <see cref="ElementTableWriter"/>). null = not saved.</summary>
     public Action<Wintrail.Schema.ElementTable>? SaveElements { get; init; }
+    /// <summary>At most this many element entries are saved per tick, so a save never stalls the consumer.</summary>
+    public int ElementSaveBatch { get; init; } = 2_000;
     /// <summary>Raw events buffered between the sources and the fusion stage; beyond this, events are dropped and counted.</summary>
     public int ChannelCapacity { get; init; } = 10_000;
     public TimeSpan HealthInterval { get; init; } = TimeSpan.FromMinutes(1);
@@ -63,10 +67,12 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             writer.Write(o);
             elements?.Observe(o);
         }
-        void WriteElements()
+        void WriteElements(int max)
         {
-            if (elements == null || elements.Count == 0) return;
-            try { options.SaveElements!(elements.ToTable()); }
+            if (elements == null || elements.Pending == 0) return;
+            var changes = elements.TakeChanges(max);
+            if (changes.elements.IsEmpty) return;
+            try { options.SaveElements!(changes); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { options.Log($"element table: {ex.Message}"); }
         }
         void EmitAll(IEnumerable<FusedEvent> fs) { foreach (var f in fs) Emit(f); }
@@ -126,7 +132,8 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                 while (_marks.TryDequeue(out var label))
                     if (!paused) Recorder("mark", new JsonObject { ["kind"] = "Mark", ["label"] = label });
                 EmitAll(fusion.FlushExpired(now));
-                if (now - lastHealth >= options.HealthInterval) { lastHealth = now; Health(); WriteElements(); }
+                if (now - lastHealth >= options.HealthInterval) { lastHealth = now; Health(); WriteElements(options.ElementSaveBatch); }
+                else if (elements?.Pending >= options.ElementSaveBatch) WriteElements(options.ElementSaveBatch);
                 writer.Commit();
             }
         }
@@ -139,7 +146,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             Health();
             Recorder("recording_state", new JsonObject { ["kind"] = "Recording", ["state"] = "Stopped" });
             writer.Commit();
-            WriteElements();
+            WriteElements(int.MaxValue);
             options.Log($"recording {options.RecordingId}: {writer.Written} events written, {privacy.Dropped} filtered by privacy rules, {ChannelDropped} dropped (channel full)");
         }
     }

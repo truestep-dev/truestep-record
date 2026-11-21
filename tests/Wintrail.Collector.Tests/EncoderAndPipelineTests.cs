@@ -195,7 +195,28 @@ public class RecordingStoreTests : IDisposable
         Assert.Equal(1, store.Purge());
         Assert.Empty(store.List());
         Assert.False(File.Exists(store.KeyFile));   // purge also forgets the hash key: old hashes become unlinkable
+        Assert.True(store.IsPaused());              // ... but deleting data never resumes recording
+        Assert.True(new RecordingStore(_root).IsPaused());
+        store.SetPaused(false);
+        store.Purge();
+        Assert.False(File.Exists(store.ControlFile)); // not paused: the flag goes with everything else
         Assert.False(store.IsPaused());
+    }
+
+    [Fact]
+    public void PurgeKeepsATimedPauseAndItsEnd()
+    {
+        var store = new RecordingStore(_root);
+        var until = DateTimeOffset.Now.AddMinutes(15);
+        store.SetPaused(true, until);
+        File.WriteAllText(store.TrayLogFile, "x\n");
+        store.Purge();
+        Assert.Equal(until, new RecordingStore(_root).PausedUntil());
+        Assert.False(File.Exists(store.TrayLogFile));  // the pause is kept, the log still goes
+        File.WriteAllText(store.ControlFile, "{damaged");
+        store.Purge();                                // unreadable → kept as paused, rewritten as a valid flag
+        Assert.True(new RecordingStore(_root).IsPaused());
+        Assert.Equal(until, new RecordingStore(_root).PausedUntil());
     }
 
     [Fact]
@@ -229,6 +250,56 @@ public class RecordingStoreTests : IDisposable
     }
 
     [Fact]
+    public void AnUnreadablePauseFlagKeepsTheLastStateAndFailsClosed()
+    {
+        var logs = new List<string>();
+        var store = new RecordingStore(_root) { Log = logs.Add };
+        store.SetPaused(true);
+        Assert.True(store.IsPaused());
+        File.WriteAllText(store.ControlFile, "{\"paused\":tr");          // damaged / half written by someone else
+        Assert.True(store.IsPaused());                                  // was paused → stays paused
+        Assert.True(store.IsPaused());
+        Assert.Single(logs);                                            // logged once per run of failures
+        Assert.True(new RecordingStore(_root).IsPaused());              // nothing known → paused, never resumed
+
+        store.SetPaused(false);
+        Assert.False(store.IsPaused());
+        Assert.Equal(2, logs.Count);                                    // "readable again"
+        File.WriteAllText(store.ControlFile, "[]");
+        Assert.False(store.IsPaused());                                 // was running → keeps running
+        Assert.Equal(3, logs.Count);
+    }
+
+    [Fact]
+    public void SettingThePauseFlagLeavesNoTemporaryFiles()
+    {
+        var store = new RecordingStore(_root);
+        for (int i = 0; i < 20; i++) store.SetPaused(i % 2 == 0, i % 3 == 0 ? DateTimeOffset.Now.AddHours(1) : null);
+        Assert.Equal(["control.json"], Directory.GetFiles(_root).Select(Path.GetFileName));
+        Assert.False(store.IsPaused());
+    }
+
+    [Fact]
+    public async Task ConcurrentPauseWritesNeverReadAsResumed()
+    {
+        var writer = new RecordingStore(_root);
+        writer.SetPaused(true);
+        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var t = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                try { writer.SetPaused(true, DateTimeOffset.Now.AddHours(1)); writer.SetPaused(true); }
+                catch (IOException) { } // Windows: the reader may hold the file for a moment
+                catch (UnauthorizedAccessException) { }
+            }
+        });
+        var reader = new RecordingStore(_root);
+        while (!stop.IsCancellationRequested) Assert.True(reader.IsPaused());
+        await t;
+    }
+
+    [Fact]
     public void OneRecorderPerDataDirectory()
     {
         Assert.False(RecorderLock.IsHeld(_root));
@@ -241,5 +312,39 @@ public class RecordingStoreTests : IDisposable
         Assert.False(RecorderLock.IsHeld(_root));
         using var again = RecorderLock.TryAcquire(_root);
         Assert.NotNull(again);
+    }
+
+    [Fact]
+    public async Task ProbingNeverMakesAStartingRecorderBusy()
+    {
+        Directory.CreateDirectory(_root);
+        using var stop = new CancellationTokenSource();
+        long probes = 0, heldSeen = 0;
+        var prober = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                if (RecorderLock.IsHeld(_root)) heldSeen++;
+                probes++;
+            }
+        });
+        try
+        {
+            for (int i = 0; i < 300; i++)
+            {
+                using var l = RecorderLock.TryAcquire(_root);
+                Assert.NotNull(l);                                      // a probe is never mistaken for a recorder
+                Assert.True(RecorderLock.IsHeld(_root));
+                Assert.Null(RecorderLock.TryAcquire(_root));
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await prober;
+        }
+        Assert.True(probes > 300, $"{probes} probes");
+        Assert.True(heldSeen > 0);
+        Assert.False(RecorderLock.IsHeld(_root));
     }
 }

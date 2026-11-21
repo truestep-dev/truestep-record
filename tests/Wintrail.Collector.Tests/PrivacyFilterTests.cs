@@ -152,7 +152,7 @@ public class PrivacyFilterTests
         // the element table renders the same path for the same element
         var table = new ElementTableWriter("rec-x", new Catalog(new ElementDescription(null, null, "Edit", null, null, steps, "app.exe")), p);
         table.Observe(new JsonObject { ["seq"] = 1, ["subject"] = new JsonObject { ["ref"] = "e1" } });
-        var entry = Assert.Single(table.ToTable().elements);
+        var entry = Assert.Single(table.TakeChanges().elements);
         Assert.Equal(path, Wintrail.Schema.ElementPath.render(entry.descriptor.path.Value));
     }
 
