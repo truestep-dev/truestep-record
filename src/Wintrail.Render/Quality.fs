@@ -27,7 +27,7 @@ type Kind =
     | [<JsonName "timeWindowOnly">] TimeWindowOnly
     /// A span with many `partial` events.
     | [<JsonName "partialSpan">] PartialSpan
-    /// A span in which a source reported Degraded, Unavailable or Stopped.
+    /// A span in which a source's errors / dropped counters went up, or it was Unavailable or Stopped.
     | [<JsonName "sourceHealth">] SourceHealth
 
 /// What the recording user can do about a row. JSON: "markTarget" | "repeat" | "markEffect" | "repeatSlowly" |
@@ -100,6 +100,21 @@ let inputVerbs = set [ "click"; "double_click"; "right_click"; "key"; "shortcut"
 /// Shortcuts that only move between windows or tabs: no effect is expected to be attributed to them.
 let navigationShortcuts = set [ "Alt+Tab"; "Alt+Shift+Tab"; "Ctrl+Tab"; "Ctrl+Shift+Tab"; "Win+Tab" ]
 
+/// Shortcuts that move the caret or the selection, or start editing in place: Ctrl / Ctrl+Shift / Shift with an
+/// arrow, Home, End, PageUp or PageDown; Ctrl+A; F2. Nothing observable is expected from them.
+let caretShortcuts =
+    set
+        [ for k in [ "Left"; "Right"; "Up"; "Down"; "Home"; "End"; "PageUp"; "PageDown" ] do
+              yield "Ctrl+" + k
+              yield "Ctrl+Shift+" + k
+              yield "Shift+" + k
+          yield "Ctrl+A"
+          yield "F2" ]
+
+/// Excel's cell grid window class: its cells are addressed by the range (payload / COM events), not by UIA handles.
+[<Literal>]
+let ExcelGridClass = "EXCEL7"
+
 let private inv = CultureInfo.InvariantCulture
 let private tr (lang: Lang) (ja: string) (en: string) = match lang with Context.Lang.Ja -> ja | Context.Lang.En -> en
 let private hms (t: DateTimeOffset) = t.ToString("HH:mm:ss", inv)
@@ -108,36 +123,51 @@ let private present (s: string option) = s |> Option.exists (fun s -> not (Strin
 
 let private keysOf (e: Event) =
     match e.payload with
-    | Some(Payload.Input(keys, _)) -> keys
+    | Some(Payload.Input(keys, _, _, _, _)) -> keys
     | _ -> None
+
+/// A `key` without `keys`: a typing or navigation burst.
+let private isTypingBurst (e: Event) = e.verb = "key" && (keysOf e).IsNone
 
 /// True when the input has an element as its target (clicks always; keys, shortcuts and pastes when the collector
 /// knew the focused element).
 let private hasTarget (e: Event) = e.subject.kind = SubjectKind.Element
+
+let private descriptor (table: IReadOnlyDictionary<string, ElementEntry>) (e: Event) =
+    match e.subject.ref with
+    | Some r ->
+        match table.TryGetValue r with
+        | true, el -> Some el.descriptor
+        | _ -> None
+    | None -> None
 
 /// True when the target can be identified: an automation id, a name or a non-empty path, on the event or in the
 /// element table.
 let private hasHandle (table: IReadOnlyDictionary<string, ElementEntry>) (e: Event) =
     let s = e.subject
     let fromTable =
-        match s.ref with
-        | Some r ->
-            match table.TryGetValue r with
-            | true, el ->
-                let d = el.descriptor
-                present d.automationId || present d.name || (d.path |> Option.exists (fun p -> not p.IsEmpty))
-            | _ -> false
-        | None -> false
+        descriptor table e
+        |> Option.exists (fun d -> present d.automationId || present d.name || (d.path |> Option.exists (fun p -> not p.IsEmpty)))
     present s.automationId || present s.name || present s.path || fromTable
 
-/// Whether an effect is expected for an input (rule documented in docs/quality.md):
-/// typing bursts and navigation keys (`key` without `keys`: characters, Space, Backspace, arrows, Home / End / PageUp /
-/// PageDown), Tab / Shift+Tab, and window / tab switching shortcuts are not expected to have an attributed effect.
+/// An input on Excel's cell grid (window class EXCEL7, on the event or in the element table) or one that carries the
+/// Excel range it acted on: the cell is identified by the range, not by a UIA handle.
+let private isExcelGrid (table: IReadOnlyDictionary<string, ElementEntry>) (e: Event) =
+    let grid (c: string option) = c = Some ExcelGridClass
+    grid e.subject.className
+    || (descriptor table e |> Option.exists (fun d -> grid d.className))
+    || (match e.payload with
+        | Some(Payload.Input(_, _, _, _, Some _)) -> true
+        | _ -> false)
+
+/// Whether an effect is expected for an input, judged from the input alone (docs/quality.md): not for typing bursts
+/// (`key` without `keys`), Tab / Shift+Tab, Escape, window / tab switching shortcuts, and caret / selection shortcuts.
+/// `build` adds rules that need the rest of the recording (Enter / Delete in an unread Edit, a following input).
 let expectsEffect (e: Event) =
     match e.verb, keysOf e with
     | "key", None -> false
-    | "key", Some("Tab" | "Shift+Tab") -> false
-    | "shortcut", Some k when navigationShortcuts.Contains k -> false
+    | "key", Some("Tab" | "Shift+Tab" | "Escape") -> false
+    | ("key" | "shortcut"), Some k when navigationShortcuts.Contains k || caretShortcuts.Contains k -> false
     | _ -> true
 
 /// Partial events grouped into spans: consecutive partial events at most `window` apart form one cluster; a cluster is
@@ -165,33 +195,71 @@ let partialSpans (window: TimeSpan) (threshold: int) (events: Event list) =
         best
     clusters |> Seq.filter (fun c -> densest c >= max 1 threshold) |> Seq.toList
 
-let private isProblem (state: HealthState) =
-    match state with
-    | HealthState.Degraded
-    | HealthState.Unavailable
-    | HealthState.Stopped -> true
-    | HealthState.Healthy
-    | HealthState.Disabled -> false
+/// A span in which a source could not see everything (see `healthSpans`).
+type HealthSpan =
+    { start: Event
+      /// The `source_health` that ended the span; None = it lasted to the end of the recording.
+      stop: Event option
+      source: Source
+      states: HealthState list
+      /// Errors / dropped events added during the span.
+      errors: int64
+      dropped: int64 }
 
-/// Spans of an unhealthy source: from a `source_health` with Degraded / Unavailable / Stopped to the next
-/// `source_health` of that source with Healthy / Disabled (or the end of the recording; `None` as end event).
+/// Spans of an unhealthy source, per source, from its consecutive `source_health` ticks:
+/// a tick with state Unavailable or Stopped, or whose `errors` / `dropped` counters went up since the previous tick
+/// of that source, opens (or extends) a span; the next tick without either closes it. A Degraded state alone does not
+/// count (it stays Degraded after the first error), and Disabled (turned off by the settings) never does.
 let healthSpans (events: Event list) =
-    let opened = Dictionary<Source, Event * HealthState list>()
-    let spans = ResizeArray<Event * HealthState list * Event option>()
+    let prev = Dictionary<Source, int64 * int64>()
+    let opened = Dictionary<Source, HealthSpan>()
+    let spans = ResizeArray<HealthSpan>()
     for e in events do
         match e.payload with
-        | Some(Payload.SourceHealth(src, state, _, _, _)) ->
-            match opened.TryGetValue src, isProblem state with
-            | (true, (start, states)), true -> opened.[src] <- (start, states @ [ state ])
-            | (true, (start, states)), false ->
-                spans.Add(start, states, Some e)
+        | Some(Payload.SourceHealth(src, state, dropped, errors, _)) ->
+            let pd, pe =
+                match prev.TryGetValue src with
+                | true, v -> v
+                | _ -> 0L, 0L
+            // counters only grow within a recording; a smaller value means they started again
+            let incDrop = if dropped >= pd then dropped - pd else dropped
+            let incErr = if errors >= pe then errors - pe else errors
+            prev.[src] <- (dropped, errors)
+            let hard = state = HealthState.Unavailable || state = HealthState.Stopped
+            let bad = hard || (state <> HealthState.Disabled && (incDrop > 0L || incErr > 0L))
+            match opened.TryGetValue src, bad with
+            | (true, sp), true ->
+                opened.[src] <-
+                    { sp with
+                        states = sp.states @ [ state ]
+                        errors = sp.errors + incErr
+                        dropped = sp.dropped + incDrop }
+            | (true, sp), false ->
+                spans.Add { sp with stop = Some e }
                 opened.Remove src |> ignore
-            | (false, _), true -> opened.[src] <- (e, [ state ])
+            | (false, _), true ->
+                opened.[src] <-
+                    { start = e
+                      stop = None
+                      source = src
+                      states = [ state ]
+                      errors = incErr
+                      dropped = incDrop }
             | (false, _), false -> ()
         | _ -> ()
-    for KeyValue(_, (start, states)) in opened do
-        spans.Add(start, states, None)
-    spans |> Seq.sortBy (fun (s, _, _) -> s.seq) |> Seq.toList
+    spans.AddRange opened.Values
+    spans |> Seq.sortBy (fun s -> s.start.seq) |> Seq.toList
+
+/// The events from the last `recording_state` Started on (the whole list when there is none).
+let sinceLastStart (events: Event list) =
+    let isStart (e: Event) =
+        e.verb = "recording_state"
+        && (match e.payload with
+            | Some(Payload.Recording(RecordingState.Started, _, _)) -> true
+            | _ -> false)
+    match events |> List.tryFindIndexBack isStart with
+    | Some i -> List.skip i events
+    | None -> events
 
 let private hintText (lang: Lang) (h: Hint) =
     match h with
@@ -226,26 +294,59 @@ let build (opts: Options) (lang: Lang) (recording: string) (elements: ElementTab
           hint = hint
           hintText = hintText lang hint }
     let inputs = events |> List.filter (fun e -> inputVerbs.Contains e.verb)
+    let caused = events |> List.choose (fun e -> e.causedBy) |> HashSet
+    // effects tied to the input by element or process: what was operated is known from the effect
+    let causedSure =
+        events
+        |> List.filter (fun e ->
+            match e.causeConfidence with
+            | Some(CauseConfidence.SameElement | CauseConfidence.SameProcess) -> e.causedBy.IsSome
+            | _ -> false)
+        |> List.map (fun e -> e.causedBy.Value)
+        |> HashSet
     let noHandle =
         inputs
-        |> List.filter (fun e -> hasTarget e && not (hasHandle table e))
+        |> List.filter (fun e ->
+            hasTarget e && not (isTypingBurst e) && not (hasHandle table e) && not (causedSure.Contains e.seq)
+            && not (isExcelGrid table e))
         |> List.map (fun e -> row Kind.NoHandle e Hint.MarkTarget)
-    let caused = events |> List.choose (fun e -> e.causedBy) |> HashSet
-    // the first press of a double click: a click followed, as the next input, by a double_click on the same target
-    // within a second has its effects attributed to the double_click
-    let firstOfDouble =
-        inputs
-        |> List.pairwise
-        |> List.choose (fun (a, b) ->
-            if a.verb = "click" && b.verb = "double_click" && a.subject.ref = b.subject.ref && b.t - a.t <= TimeSpan.FromSeconds 1. then
-                Some a.seq
-            else
-                None)
-        |> set
+    // Enter / Delete in an Edit whose values were not read change nothing observable
+    let readValue =
+        events
+        |> List.choose (fun e ->
+            let read (v: ValueRepr option) =
+                match v with
+                | Some(ValueRepr.Text _ | ValueRepr.Masked _ | ValueRepr.Empty) -> true
+                | _ -> false
+            if read e.before || read e.after then e.subject.ref else None)
+        |> HashSet
+    let unreadEditKey (e: Event) =
+        e.verb = "key"
+        && (match keysOf e with
+            | Some("Enter" | "Delete") -> true
+            | _ -> false)
+        && e.subject.controlType = Some "Edit"
+        && not (e.subject.ref |> Option.exists readValue.Contains)
+    // `causedBy` goes to the latest input within 2 s: an input followed within 2 s by another input on the same
+    // element or in the same process that has effects may well have caused them
+    let inputArr = List.toArray inputs
+    let followedByEffectful (idx: int) =
+        let a = inputArr.[idx]
+        let sameTarget (b: Event) =
+            (a.subject.ref.IsSome && a.subject.ref = b.subject.ref)
+            || (match a.app, b.app with
+                | Some x, Some y -> x.pid = y.pid
+                | _ -> false)
+        seq { idx + 1 .. inputArr.Length - 1 }
+        |> Seq.map (fun k -> inputArr.[k])
+        |> Seq.takeWhile (fun b -> b.t - a.t <= TimeSpan.FromSeconds 2.)
+        |> Seq.exists (fun b -> sameTarget b && caused.Contains b.seq)
     let noEffect =
         inputs
-        |> List.filter (fun e -> expectsEffect e && not (caused.Contains e.seq) && not (firstOfDouble.Contains e.seq))
-        |> List.map (fun e -> row Kind.NoEffect e Hint.Repeat)
+        |> List.indexed
+        |> List.filter (fun (idx, e) ->
+            expectsEffect e && not (caused.Contains e.seq) && not (unreadEditKey e) && not (followedByEffectful idx))
+        |> List.map (fun (_, e) -> row Kind.NoEffect e Hint.Repeat)
     let weak =
         events
         |> List.filter (fun e -> e.causedBy.IsSome && e.causeConfidence = Some CauseConfidence.TimeWindowOnly)
@@ -286,32 +387,27 @@ let build (opts: Options) (lang: Lang) (recording: string) (elements: ElementTab
     let lastEvent = List.tryLast events
     let health =
         healthSpans events
-        |> List.map (fun (start, states, stop) ->
-            let endE = match stop with Some s -> Some s | None -> lastEvent
-            let states = states |> List.distinct |> List.map string
+        |> List.map (fun sp ->
+            let endE = match sp.stop with Some s -> Some s | None -> lastEvent
+            let states = sp.states |> List.distinct |> List.map string
             let until =
-                match stop, endE with
-                | Some s, _ -> tr lang $"#{s.seq} で回復" $"until #{s.seq}"
-                | None, _ -> tr lang "記録の終わりまで" "until the end of the recording"
-            let source =
-                match start.payload with
-                | Some(Payload.SourceHealth(src, _, _, _, _)) -> string src
-                | _ -> "?"
+                match sp.stop with
+                | Some s -> tr lang $"#{s.seq} で回復" $"until #{s.seq}"
+                | None -> tr lang "記録の終わりまで" "until the end of the recording"
             let detail =
-                match start.payload with
-                | Some(Payload.SourceHealth(_, _, dropped, errors, d)) ->
-                    [ if dropped > 0L then yield $"dropped={dropped}"
-                      if errors > 0L then yield $"errors={errors}"
-                      yield! Option.toList (Text.quoteOpt d) ]
-                | _ -> []
+                [ if sp.errors > 0L then yield $"errors +{sp.errors}"
+                  if sp.dropped > 0L then yield $"dropped +{sp.dropped}"
+                  match sp.start.payload with
+                  | Some(Payload.SourceHealth(_, _, _, _, d)) -> yield! Option.toList (Text.quoteOpt d)
+                  | _ -> () ]
             { kind = Kind.SourceHealth
-              seq = start.seq
+              seq = sp.start.seq
               endSeq = endE |> Option.map (fun e -> e.seq)
-              t = start.t
+              t = sp.start.t
               endT = endE |> Option.map (fun e -> e.t)
               app = None
               count = None
-              description = String.Join(" ", [ source; String.Join("/", states) ] @ detail @ [ until ])
+              description = String.Join(" ", [ string sp.source; String.Join("/", states) ] @ detail @ [ until ])
               hint = Hint.RepeatSpan
               hintText = hintText lang Hint.RepeatSpan })
     let rows = noHandle @ noEffect @ weak @ partial @ health
@@ -349,7 +445,7 @@ let private heading (lang: Lang) (k: Kind) =
     | Kind.NoEffect -> tr lang "効果が観測されなかった入力" "inputs with no observed effect"
     | Kind.TimeWindowOnly -> tr lang "原因の根拠が時間だけの効果(timeWindowOnly)" "effects attributed by time only (timeWindowOnly)"
     | Kind.PartialSpan -> tr lang "partial の多い区間" "spans with many partial events"
-    | Kind.SourceHealth -> tr lang "情報源が Degraded / Unavailable / Stopped だった区間" "spans with a Degraded / Unavailable / Stopped source"
+    | Kind.SourceHealth -> tr lang "情報源にエラー・取りこぼしが増えた区間、情報源が Unavailable / Stopped だった区間" "spans in which a source had new errors or drops, or was Unavailable / Stopped"
 
 let private plural (word: string) (n: int) = if n = 1 then $"{n} {word}" else $"{n} {word}s"
 let private events = plural "event"
@@ -443,11 +539,18 @@ type QualityResult(report: Report, text: string) =
 type QualityReport =
     /// Builds the report from a recording's JSONL lines and (optionally) its element table JSON. `lang`: "ja" or "en"
     /// (anything else throws ArgumentException). `unreadable`: lines the store could not decrypt, added to the count.
-    static member Build(recordingId: string, lines: string seq, elementsJson: string, lang: string, unreadable: int) =
+    static member Build(recordingId: string, lines: string seq, elementsJson: string, lang: string, unreadable: int) : QualityResult =
+        QualityReport.Build(recordingId, lines, elementsJson, lang, unreadable, false, 0)
+
+    /// As above; `lastSegmentOnly` = only the events from the last `recording_state` Started on; `maxRowsPerKind` > 0
+    /// caps the rows per kind in the text (the rest is counted; JSON and `Count` keep every row).
+    static member Build(recordingId: string, lines: string seq, elementsJson: string, lang: string, unreadable: int, lastSegmentOnly: bool, maxRowsPerKind: int) : QualityResult =
         let l =
             match Context.Lang.tryParse lang with
             | Some l -> l
             | None -> invalidArg "lang" $"unknown language '{lang}' (ja, en)"
         let events, skipped = parseLines lines
+        let events = if lastSegmentOnly then sinceLastStart events else events
         let report = build defaults l recordingId (parseElements elementsJson) (unreadable + skipped) events
-        QualityResult(report, render defaults report)
+        let opts = { defaults with maxRowsPerKind = (if maxRowsPerKind > 0 then Some maxRowsPerKind else None) }
+        QualityResult(report, render opts report)

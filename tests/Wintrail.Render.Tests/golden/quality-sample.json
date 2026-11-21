@@ -5,28 +5,9 @@
   "lastSeq": 53,
   "events": 53,
   "inputs": 9,
-  "toCheck": 2,
+  "toCheck": 0,
   "unreadable": 0,
-  "rows": [
-    {
-      "kind": "noHandle",
-      "seq": 8,
-      "t": "2026-12-01T09:00:09.1+09:00",
-      "app": "EXCEL.EXE",
-      "description": "keys e4 DataItem Ctrl+C (EXCEL.EXE)",
-      "hint": "markTarget",
-      "hintText": "add a mark here naming what you operated"
-    },
-    {
-      "kind": "noHandle",
-      "seq": 27,
-      "t": "2026-12-01T09:00:26.4+09:00",
-      "app": "EXCEL.EXE",
-      "description": "keys e4 DataItem Ctrl+S (EXCEL.EXE)",
-      "hint": "markTarget",
-      "hintText": "add a mark here naming what you operated"
-    }
-  ],
+  "rows": [],
   "apps": [
     {
       "exe": "SampleOrderApp.exe",
@@ -41,7 +22,7 @@
       "exe": "EXCEL.EXE",
       "events": 12,
       "inputs": 2,
-      "noHandle": 2,
+      "noHandle": 0,
       "noEffect": 0,
       "timeWindowOnly": 0,
       "partial": 0
