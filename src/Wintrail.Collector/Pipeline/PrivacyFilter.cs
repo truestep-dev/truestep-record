@@ -112,10 +112,11 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             {
                 Name = Text(s.Name), AutomationId = Text(DomId(app?.Exe, s.AutomationId)), ClassName = Text(s.ClassName),
                 Path = s.Kind == "Element" ? ElementPathOf(s.Path, app?.Exe) : PathOf(s.Path), Url = browser ? PageUrl(s.Url) : UrlOf(s.Url),
+                ConversationHash = AiHash.IsHash(s.ConversationHash) ? s.ConversationHash : null,
             },
             Before = browser ? PageValue(e.Before, pageText) : Value(e.Before, values),
             After = browser ? PageValue(e.After, pageText) : Value(e.After, values),
-            Payload = Payload(e.Payload),
+            Payload = AiPromptPayload(e.Payload, browser && pageText) ?? Payload(e.Payload),
         };
         // a browser event mapped with content names is flagged even when they were dropped here: the element table
         // entry the probe registered may hold them
@@ -343,6 +344,43 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         return "hmac:" + Convert.ToHexStringLower(mac.AsSpan(0, 8));
     }
 
+    /// <summary>An <c>AiPrompt</c> payload, rebuilt from its known fields (null for any other payload): the prompt text
+    /// only inside the value window at the event's time (by the value rule), else <c>NotRead</c>; a hash only when it
+    /// has the shape of a keyed one; attachments with kind, name hash, size, modification time and clipboard sequence
+    /// number only — never a name.</summary>
+    internal JsonObject? AiPromptPayload(JsonObject? payload, bool pageText)
+    {
+        if (payload == null || payload["kind"] is not JsonValue k || !k.TryGetValue<string>(out var kind) || kind != "AiPrompt") return null;
+        static string? S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        // a whole, non-negative number (parsed JSON or built in code)
+        static long? N(JsonNode? n) => n is JsonValue v && v.GetValueKind() == System.Text.Json.JsonValueKind.Number
+            && long.TryParse(v.ToJsonString(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var l) ? l : null;
+        var promptKind = S(payload["promptKind"]);
+        var o = new JsonObject
+        {
+            ["kind"] = "AiPrompt",
+            ["site"] = Uri.TryCreate(S(payload["site"]), UriKind.Absolute, out var site) ? site.GetLeftPart(UriPartial.Authority) : "",
+            ["promptKind"] = promptKind != null && Sources.Browser.BrowserEventMap.PromptKinds.Contains(promptKind) ? promptKind : "other",
+        };
+        if (S(payload["promptHash"]) is { } h && AiHash.IsHash(h)) o["promptHash"] = h;
+        var text = payload["promptText"] is JsonObject t && S(t["kind"]) == "Text" ? S(t["text"]) : null;
+        o["promptText"] = pageText && !string.IsNullOrEmpty(text) ? new JsonObject { ["kind"] = "Text", ["text"] = ValueText(text) } : "NotRead";
+        var attachments = new JsonArray();
+        if (payload["attachments"] is JsonArray list)
+            foreach (var a in list.OfType<JsonObject>().Take(Sources.Browser.BrowserEventMap.MaxAttachments))
+            {
+                if (S(a["kind"]) is not { } ak || !Sources.Browser.BrowserEventMap.AttachmentKinds.Contains(ak)) continue;
+                var x = new JsonObject { ["kind"] = ak };
+                if (S(a["nameHash"]) is { } nh && AiHash.IsHash(nh)) x["nameHash"] = nh;
+                if (N(a["size"]) is { } size) x["size"] = size;
+                if (S(a["mtime"]) is { } mt && DateTimeOffset.TryParse(mt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _)) x["mtime"] = mt;
+                if (N(a["clipSeq"]) is { } seq) x["clipSeq"] = seq;
+                attachments.Add(x);
+            }
+        o["attachments"] = attachments;
+        return o;
+    }
+
     /// <summary>Every string of the payload, nested objects and arrays included, goes through <see cref="PayloadString"/>:
     /// sources put screen text, workbook / sheet names, paths and exception messages there.</summary>
     private JsonObject? Payload(JsonObject? payload)
@@ -382,7 +420,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// moniker names) lose anything path-like, and every other string is treated as a label.</summary>
     internal string? PayloadString(string key, string s) => key switch
     {
-        "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" or "since" => s,
+        "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" or "since" or "aiTurn" => s,
         "exe" or "ownerExe" => Path.GetFileName(s.Replace('\\', '/')),
         "oldPath" => PathOf(s),
         "detail" or "error" => Diagnostic(ScrubPaths(s)),
