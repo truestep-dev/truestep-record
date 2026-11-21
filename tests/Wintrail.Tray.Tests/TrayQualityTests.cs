@@ -1,0 +1,81 @@
+using Wintrail.Store;
+using Xunit;
+
+namespace Wintrail.Tray.Tests;
+
+public class TrayQualityTests
+{
+    private const string Fixture = "rec-20261201-130000-q4w1";
+    private const string Browser = "rec-20261201-100000-b3c1";
+
+    private sealed class Reader : IRecordingReader
+    {
+        private readonly Dictionary<string, (List<string> Lines, string? Elements)> _r = new()
+        {
+            [Fixture] = (File.ReadAllLines(Path("tests", "Wintrail.Render.Tests", "fixtures", "quality.jsonl")).ToList(),
+                         File.ReadAllText(Path("tests", "Wintrail.Render.Tests", "fixtures", "quality-elements.json"))),
+            [Browser] = (File.ReadAllLines(Path("samples", "browser-sample.jsonl")).ToList(), null),
+        };
+        public string Root => "/nowhere";
+        public IReadOnlyList<RecordingInfo> List() => [];
+        public IReadOnlyList<string> Ids() => _r.Keys.Order().ToList();
+        public bool Exists(string id) => _r.ContainsKey(id);
+        public RecordingLines ReadEvents(string id, long afterSeq = 0) => new(_r[id].Lines, 0);
+        public long LastSeq(string id) => _r[id].Lines.Count;
+        public string? ReadElementsJson(string id) => _r[id].Elements;
+    }
+
+    private static string Path(params string[] parts)
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (File.Exists(System.IO.Path.Combine(d.FullName, "global.json"))) return System.IO.Path.Combine([d.FullName, .. parts]);
+        throw new InvalidOperationException("repository root not found");
+    }
+
+    [Fact]
+    public void AStoppedRecordingWithRowsGivesANoticeInTheTrayLanguage()
+    {
+        var reader = new Reader();
+        var ja = TrayQuality.Check(reader, Fixture, TrayText.Japanese.Language);
+        Assert.NotNull(ja);
+        Assert.Equal(9, ja.Count);
+        Assert.StartsWith("観測品質:", ja.Text);
+        Assert.Equal("観測品質: 9 件の要確認。クリックでレポートを開きます。", TrayText.Japanese.QualityBalloon(ja.Count));
+        var en = TrayQuality.Check(reader, Fixture, TrayText.English.Language)!;
+        Assert.StartsWith("observation quality:", en.Text);
+        Assert.Null(TrayQuality.Check(reader, Browser, "en"));      // nothing to check: no balloon
+        Assert.Null(TrayQuality.Check(reader, "rec-gone", "en"));    // purged meanwhile
+    }
+
+    [Fact]
+    public void TheReportIsATempFileNamedAfterTheRecording()
+    {
+        var temp = new TrayTempFiles(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "wintrail-quality-test-" + Guid.NewGuid().ToString("N")));
+        try
+        {
+            var notice = TrayQuality.Check(new Reader(), Fixture, "en")!;
+            var path = TrayQuality.Write(temp, notice);
+            Assert.Equal(System.IO.Path.Combine(temp.Directory, $"wintrail-quality-{Fixture}.txt"), path);
+            Assert.Contains("\r\n", File.ReadAllText(path));
+            Assert.Throws<ArgumentException>(() => temp.QualityFile("..\\..\\evil"));
+            Assert.Null(temp.Clean());
+            Assert.False(File.Exists(path));
+        }
+        finally { temp.Clean(); }
+    }
+
+    [Fact]
+    public void MenuOffersStopStartAndTheReport()
+    {
+        var running = TrayMenuState.From(new TrayInputs { Phase = RecorderPhase.Running, MayRecord = true }, TrayText.English);
+        Assert.True(running.CanStop);
+        Assert.False(running.CanStart);
+        Assert.Null(running.QualityLine);
+        var stopped = TrayMenuState.From(new TrayInputs { Phase = RecorderPhase.Stopped, MayRecord = true, QualityToCheck = 3 }, TrayText.Japanese);
+        Assert.False(stopped.CanStop);
+        Assert.True(stopped.CanStart);
+        Assert.Equal("観測品質: 3 件の要確認 — 開く", stopped.QualityLine);
+        Assert.Null(TrayMenuState.From(new TrayInputs { Phase = RecorderPhase.Stopped, MayRecord = true, QualityToCheck = 0 }, TrayText.English).QualityLine);
+        Assert.False(TrayMenuState.From(new TrayInputs { Phase = RecorderPhase.Stopped, MayRecord = false }, TrayText.English).CanStart);
+    }
+}

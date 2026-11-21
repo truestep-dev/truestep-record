@@ -1,7 +1,7 @@
 namespace Wintrail.Tray;
 
 /// <summary>
-/// The timeline text files the tray app writes for "Open timeline" (they contain window titles and element names).
+/// The text files the tray app writes for "Open timeline" and the observation quality report (they contain window titles and element names).
 /// Deleted on exit, on sign-out / shutdown, after a purge, and at start (left over after a crash).
 /// </summary>
 public sealed class TrayTempFiles(string directory)
@@ -14,6 +14,15 @@ public sealed class TrayTempFiles(string directory)
     {
         System.IO.Directory.CreateDirectory(Directory);
         return Path.Combine(Directory, $"wintrail-{now:yyyy-MM-dd}.txt");
+    }
+
+    /// <summary>The observation quality report of a recording (docs/quality.md), next to the timeline files.</summary>
+    public string QualityFile(string recordingId)
+    {
+        if (recordingId.Length == 0 || !recordingId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
+            throw new ArgumentException($"not a recording id: {recordingId}", nameof(recordingId));
+        System.IO.Directory.CreateDirectory(Directory);
+        return Path.Combine(Directory, $"wintrail-quality-{recordingId}.txt");
     }
 
     /// <summary>Deletes the directory; returns the error message when it could not (a file still open in an editor).</summary>

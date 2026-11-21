@@ -26,7 +26,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly NotifyIcon _icon;
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _status, _today, _problem, _pause, _resume, _pause15, _mark, _timeline, _export, _settingsItem, _startAtSignIn, _purge, _exit;
-    private readonly ToolStripMenuItem _values, _valuesStop, _askAi;
+    private readonly ToolStripMenuItem _values, _valuesStop, _askAi, _startStop, _quality;
     private readonly ContextAssistant _context;
     /// <summary>The window in front when the menu opened (the one "Ask an AI" reads; by then its dialog is in front).</summary>
     private CaptureTarget? _contextTarget;
@@ -40,6 +40,10 @@ internal sealed class TrayApp : ApplicationContext
     private TrayIconKind? _shownIcon;
     private bool _busy; // a long action (purge, restart, export) is running
     private bool _exiting;
+    /// <summary>The observation quality report of the recording the user stopped last, when it had rows.</summary>
+    private QualityNotice? _qualityNotice;
+    /// <summary>The balloon on screen is the quality notice (a click opens the report).</summary>
+    private bool _balloonIsQuality;
 
     /// <summary>The running tray app (for the single-instance signal, which arrives on a background thread).</summary>
     internal static volatile TrayApp? Current;
@@ -49,7 +53,7 @@ internal sealed class TrayApp : ApplicationContext
     internal void ShowAlreadyRunning()
     {
         if (_exiting) return;
-        _ui?.Post(_ => { if (!_exiting) _icon.ShowBalloonTip(4000, _t.AppTitle, _t.AlreadyRunning(_store.Root), ToolTipIcon.Info); }, null);
+        _ui?.Post(_ => { if (!_exiting) Balloon(4000, _t.AlreadyRunning(_store.Root), ToolTipIcon.Info); }, null);
     }
 
     public TrayApp(TrayText text, RecordingStore store, TraySettingsStore settingsStore, TrayLog log, StartupRegistration startup)
@@ -86,13 +90,16 @@ internal sealed class TrayApp : ApplicationContext
         _values.DropDownItems.Add(_valuesStop);
         _context = new ContextAssistant(_store, () => _settingsStore.Load());
         _askAi = Item(_t.AskAi, (_, _) => AskAi());
+        _startStop = Item(_t.StopRecording, async (_, _) => await StartOrStop());
+        _quality = new ToolStripMenuItem { Visible = false };
+        _quality.Click += async (_, _) => await OpenQuality();
 
         _menu = new ContextMenuStrip();
         foreach (var group in new ToolStripItem[][]
         {
             [_status, _today, _problem],
-            [_pause, _pause15, _resume, _mark, _values],
-            [_timeline, _export, _askAi],
+            [_startStop, _pause, _pause15, _resume, _mark, _values],
+            [_quality, _timeline, _export, _askAi],
             [_settingsItem, _startAtSignIn, _purge],
             [_exit],
         })
@@ -105,6 +112,7 @@ internal sealed class TrayApp : ApplicationContext
         _icon = new NotifyIcon { ContextMenuStrip = _menu, Visible = true };
         _ui = SynchronizationContext.Current; // WinForms' context, installed by the first control
         _icon.DoubleClick += async (_, _) => await OpenTimeline();
+        _icon.BalloonTipClicked += async (_, _) => { if (_balloonIsQuality) await OpenQuality(); };
 
         _timer = new System.Windows.Forms.Timer { Interval = 2000 };
         _timer.Tick += (_, _) => { RefreshStats(force: false); UpdateUi(); };
@@ -164,12 +172,13 @@ internal sealed class TrayApp : ApplicationContext
             Error = _recorder.Error,
             ValuesUntil = _store.Values.Current(DateTimeOffset.Now)?.Until, // the state the recorder acts on
             Now = DateTimeOffset.Now,
+            QualityToCheck = _qualityNotice?.Count,
         }, _t);
 
         if (_shownIcon != state.Icon)
         {
             if (state.Icon == TrayIconKind.Error && _shownIcon != null)
-                _icon.ShowBalloonTip(5000, _t.AppTitle, state.ProblemLine ?? state.StatusLine, ToolTipIcon.Warning);
+                Balloon(5000, state.ProblemLine ?? state.StatusLine, ToolTipIcon.Warning);
             _icon.Icon = TrayIcons.Get(state.Icon);
             _shownIcon = state.Icon;
         }
@@ -186,6 +195,10 @@ internal sealed class TrayApp : ApplicationContext
         _values.Text = state.ValuesLine ?? _t.ValuesMenu;
         _values.Enabled = (state.CanStartValues || state.CanStopValues) && !_busy;
         _valuesStop.Enabled = state.CanStopValues;
+        _startStop.Text = state.CanStop ? _t.StopRecording : _t.StartRecording;
+        _startStop.Enabled = (state.CanStop || state.CanStart) && !_busy;
+        _quality.Text = state.QualityLine ?? "";
+        _quality.Visible = state.QualityLine != null;
         _settingsItem.Enabled = _purge.Enabled = _exit.Enabled = !_busy;
         try { _startAtSignIn.Checked = _startup.IsEnabled; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { _startAtSignIn.Enabled = false; }
@@ -211,7 +224,51 @@ internal sealed class TrayApp : ApplicationContext
         }
     }
 
+    /// <summary>Shows a balloon; <paramref name="quality"/> = it is the quality notice, so a click opens the report.</summary>
+    private void Balloon(int ms, string text, ToolTipIcon icon, bool quality = false)
+    {
+        _balloonIsQuality = quality;
+        _icon.ShowBalloonTip(ms, _t.AppTitle, text, icon);
+    }
+
     // ---- actions --------------------------------------------------------------------------------------------------
+
+    /// <summary>"Stop recording": stops it, then checks its observation quality (docs/quality.md) and, when there is
+    /// something to check, says so with a balloon and a menu item that open the report. "Start recording" starts a new
+    /// recording.</summary>
+    private Task StartOrStop() => Run(async () =>
+    {
+        if (_recorder.Phase != RecorderPhase.Running)
+        {
+            _qualityNotice = null;
+            _recorder.Start();
+            return;
+        }
+        var id = _recorder.RecordingId;
+        await _recorder.StopAsync();
+        _log.Write("recording stopped by the user");
+        if (id == null) return;
+        var lang = _t.Language;
+        QualityNotice? notice;
+        try { notice = await Task.Run(() => TrayQuality.Check(_store.Reader, id, lang)); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Write($"quality report: {ex.Message}");
+            return;
+        }
+        _qualityNotice = notice;
+        if (notice != null) Balloon(8000, _t.QualityBalloon(notice.Count), ToolTipIcon.Info, quality: true);
+    });
+
+    /// <summary>Opens the quality report as a text file (written to %TEMP%\wintrail like the timeline, deleted on exit
+    /// and purge).</summary>
+    private Task OpenQuality() => Run(async () =>
+    {
+        if (_qualityNotice is not { } notice) return;
+        var path = await Task.Run(() => TrayQuality.Write(_temp, notice));
+        using var _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+    });
+
 
     private void SetPaused(bool paused, DateTimeOffset? until)
     {
@@ -232,7 +289,7 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
         _log.Write($"value recording on until {w.Until:HH:mm}");
-        _icon.ShowBalloonTip(5000, _t.AppTitle, _t.ValuesStarted, ToolTipIcon.Info);
+        Balloon(5000, _t.ValuesStarted, ToolTipIcon.Info);
         UpdateUi();
     }
 
@@ -331,7 +388,7 @@ internal sealed class TrayApp : ApplicationContext
             path = Path.ChangeExtension(path, null) + TrayData.Extension(format);
         int n = await Task.Run(() => TrayData.Export(_store.Reader, id, format, path));
         _log.Write($"exported {id} ({format}, {n} events)");
-        _icon.ShowBalloonTip(4000, _t.AppTitle, _t.Exported(path), ToolTipIcon.Info);
+        Balloon(4000, _t.Exported(path), ToolTipIcon.Info);
     });
 
     private Task EditSettings() => Run(async () =>
@@ -367,6 +424,7 @@ internal sealed class TrayApp : ApplicationContext
         try
         {
             int n = await Task.Run(() => _store.Purge());
+            _qualityNotice = null;
             DeleteTempFiles();
             _log.Write($"purged {n} recording(s)");
             MessageBox.Show(_t.Purged(n), _t.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);

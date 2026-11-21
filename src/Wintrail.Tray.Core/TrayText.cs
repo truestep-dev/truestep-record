@@ -31,6 +31,12 @@ public sealed record TrayText
     public required string StartAtSignIn { get; init; }
     public required string PurgeAll { get; init; }
     public required string Exit { get; init; }
+    public required string StopRecording { get; init; }
+    public required string StartRecording { get; init; }
+
+    // observation quality report (after "Stop recording")
+    public required Func<int, string> QualityBalloon { get; init; }      // rows to check
+    public required Func<int, string> QualityMenu { get; init; }         // rows to check
 
     // dialogs
     public required string AppTitle { get; init; }
@@ -128,6 +134,10 @@ public sealed record TrayText
         StartAtSignIn = "Start at sign-in",
         PurgeAll = "Delete all data…",
         Exit = "Exit",
+        StopRecording = "Stop recording",
+        StartRecording = "Start recording",
+        QualityBalloon = n => $"Observation quality: {n} to check. Click to open the report.",
+        QualityMenu = n => $"Observation quality: {n} to check — open",
         AppTitle = "wintrail",
         ConsentTitle = "wintrail — before recording starts",
         ConsentBody = apps => string.Join("\r\n", [
@@ -222,6 +232,10 @@ public sealed record TrayText
         StartAtSignIn = "サインイン時に起動",
         PurgeAll = "すべてのデータを削除…",
         Exit = "終了",
+        StopRecording = "記録を停止",
+        StartRecording = "記録を開始",
+        QualityBalloon = n => $"観測品質: {n} 件の要確認。クリックでレポートを開きます。",
+        QualityMenu = n => $"観測品質: {n} 件の要確認 — 開く",
         AppTitle = "wintrail",
         ConsentTitle = "wintrail — 記録を始める前に",
         ConsentBody = apps => string.Join("\r\n", [
