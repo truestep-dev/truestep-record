@@ -274,3 +274,50 @@ public class VmMultiApp4FocusTests
         Assert.NotEqual(w5, d3);
     }
 }
+
+/// <summary>Focus-jump audit (wintrail-wt4-default seq 36, wintrail-wt-ime2 seq 41): the third Shift+Tab moved the focus
+/// back to cmbKind within 300 ms of the first visit, and fusion merged it into that earlier focus (count 2), which hid
+/// the jump. Guards against wintrail itself moving focus.</summary>
+public class FocusAuditTests
+{
+    private static readonly DateTimeOffset T = new(2026, 11, 21, 5, 26, 39, TimeSpan.Zero);
+    private static readonly RawApp App = new(7740, "WpfOrderApp.exe", "受注入力 - WpfOrderApp", "Wpf");
+
+    [Fact]
+    public void AFocusThatReturnsToAnElementIsNotMergedIntoItsEarlierVisit()
+    {
+        var f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500));
+        RawEvent Focus(double s, string r) => new(SourceNames.Uia, T.AddSeconds(s), "focus", new RawSubject("Element") { Ref = r }) { App = App };
+        f.Push(Focus(0.2038, "e4"));   // cmbKind
+        f.Push(Focus(0.2671, "e3"));   // txtAmount
+        f.Push(Focus(0.3300, "e4"));   // back to cmbKind (was merged: count 2)
+        f.Push(Focus(0.3350, "e4"));   // a real repeat (WinEvent + UIA reports) is still merged
+        var outp = f.FlushAll();
+        Assert.Equal(["e4", "e3", "e4"], outp.Select(o => o.Event.Subject.Ref));
+        Assert.Equal([1, 1, 2], outp.Select(o => o.Count));
+    }
+
+    /// <summary>Win32 functions that move focus, activate windows or send input / messages must never be declared.
+    /// (UIA and MSAA actions are banned in BannedSymbols.txt, RS0030.)</summary>
+    [Fact]
+    public void NoFocusOrInputMovingWin32FunctionIsDeclared()
+    {
+        string[] forbidden =
+        [
+            "SetFocus", "SetForegroundWindow", "SetActiveWindow", "BringWindowToTop", "SwitchToThisWindow", "AttachThreadInput",
+            "ShowWindow", "SetWindowPos", "PostMessage", "SendMessage", "SendNotifyMessage", "SendInput", "keybd_event",
+            "mouse_event", "SetCursorPos", "AllowSetForegroundWindow", "LockSetForegroundWindow", "SetKeyboardState",
+            "ActivateKeyboardLayout", "ImmSetOpenStatus", "ImmSetConversionStatus", "EnableWindow",
+        ];
+        var files = Directory.GetFiles(Path.Combine(Repo.Root, "src"), "NativeMethods.txt", SearchOption.AllDirectories);
+        Assert.NotEmpty(files);
+        foreach (var file in files)
+            foreach (var line in File.ReadAllLines(file).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith("//", StringComparison.Ordinal)))
+                Assert.DoesNotContain(line, forbidden);
+        var banned = File.ReadAllText(Path.Combine(Repo.Root, "BannedSymbols.txt"));
+        foreach (var api in new[] { "IUIAutomationElement.SetFocus", "IUIAutomationElement.GetCurrentPattern(", "IUIAutomationInvokePattern.Invoke",
+                     "IUIAutomationExpandCollapsePattern.Expand", "IUIAutomationSelectionItemPattern.Select", "IUIAutomationLegacyIAccessiblePattern.DoDefaultAction",
+                     "IAccessible.accSelect", "IAccessible.accDoDefaultAction" })
+            Assert.Contains(api, banned);
+    }
+}
