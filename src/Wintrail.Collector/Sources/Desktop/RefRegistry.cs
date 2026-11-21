@@ -94,6 +94,32 @@ public sealed class RefRegistry : IElementCatalog
 
     public bool IsDialogOpen(string dialogRef) { lock (_lock) return _openDialogs.Contains(dialogRef); }
 
+    private readonly Dictionary<string, (DateTimeOffset at, string? title)> _dialogOpen = [];
+    private readonly HashSet<string> _modal = [];
+
+    /// <summary>Records when a dialog_open was written and with which title (to recognise the dialog building itself).</summary>
+    public void NoteDialogOpen(string dialogRef, DateTimeOffset at, string? title)
+    {
+        lock (_lock)
+        {
+            if (_dialogOpen.Count > 1000) _dialogOpen.Clear();
+            _dialogOpen[dialogRef] = (at, title);
+        }
+    }
+
+    public (DateTimeOffset at, string? title)? DialogOpenInfo(string dialogRef) { lock (_lock) return _dialogOpen.TryGetValue(dialogRef, out var v) ? v : null; }
+
+    /// <summary>Modal is sticky per dialog: its owner is disabled a few ms after the dialog shows and enabled again
+    /// before it hides, so every event of the dialog reports what was seen at any point.</summary>
+    public bool Modal(string dialogRef, bool? seenNow)
+    {
+        lock (_lock)
+        {
+            if (seenNow == true) _modal.Add(dialogRef);
+            return _modal.Contains(dialogRef);
+        }
+    }
+
     /// <summary>Marks a dialog closed; returns false when it was not open (so dialog_close is reported once).</summary>
     public bool DialogClosed(string dialogRef) { lock (_lock) return _openDialogs.Remove(dialogRef); }
 

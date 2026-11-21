@@ -205,3 +205,46 @@ public class VmMultiApp2Tests
         Assert.False(ClipboardReports.IsRepeat(null, copied, false));
     }
 }
+
+/// <summary>Follow-ups from the Office dialog run (wintrail-wt-multi4): formula box d3 (seq 185–191) and
+/// "Want to save your changes?" d4 (seq 339–343).</summary>
+public class VmMultiApp4Tests
+{
+    private static readonly DateTimeOffset T = new(2026, 11, 21, 6, 30, 0, TimeSpan.Zero);
+
+    /// <summary>(1) dialog_open said modal false, the foreground 11 ms later modal true.</summary>
+    [Fact]
+    public void ModalIsStickyPerDialog()
+    {
+        var refs = new RefRegistry();
+        var d3 = refs.TopLevel(0x95028A, "NUIDialog");
+        Assert.True(refs.Modal(d3, true));            // owner disabled (seen at open after a short wait, or at foreground)
+        Assert.True(refs.Modal(d3, false));           // window_hide: the owner is enabled again
+        Assert.True(refs.Modal(d3, null));
+        var find = refs.TopLevel(0x123, "#32770");    // a modeless dialog (Find) stays non-modal
+        Assert.False(refs.Modal(find, false));
+    }
+
+    /// <summary>(2) title_change to the dialog's own title right after dialog_open (seq 186, 340);
+    /// (3) name_change of its buttons and icon while it builds itself (seq 189–191, 343).</summary>
+    [Fact]
+    public void DialogsBuildingThemselvesAreNotReported()
+    {
+        var refs = new RefRegistry();
+        var d3 = refs.TopLevel(0x95028A, "NUIDialog");
+        var opened = T.AddSeconds(44.723);
+        refs.NoteDialogOpen(d3, opened, "Microsoft Excel");
+        Assert.True(DialogNoise.IsOwnTitle(refs.DialogOpenInfo(d3)?.title, "Microsoft Excel"));
+        Assert.False(DialogNoise.IsOwnTitle("Microsoft Excel", "Microsoft Excel - Book1"));
+        Assert.False(DialogNoise.IsOwnTitle(null, "Microsoft Excel"));
+        Assert.False(DialogNoise.IsOwnTitle("", ""));
+
+        var at = refs.DialogOpenInfo(d3)?.at;
+        Assert.True(DialogNoise.IsBuilding(at, T.AddSeconds(44.746)));   // Yes
+        Assert.True(DialogNoise.IsBuilding(at, T.AddSeconds(44.806)));   // Information Icon
+        Assert.True(DialogNoise.IsBuilding(at, T.AddSeconds(44.808)));   // No
+        Assert.False(DialogNoise.IsBuilding(at, T.AddSeconds(45.5)));    // a later rename is a real change
+        Assert.False(DialogNoise.IsBuilding(null, T.AddSeconds(44.746)));
+        Assert.Null(refs.DialogOpenInfo(refs.TopLevel(0x777, "#32770")));
+    }
+}

@@ -220,3 +220,17 @@ public static class ClipboardReports
         && previous.OwnerPid == current.OwnerPid && previous.TextLen == current.TextLen && previous.TextHash == current.TextHash
         && previous.Formats.OrderBy(f => f, StringComparer.Ordinal).SequenceEqual(current.Formats.OrderBy(f => f, StringComparer.Ordinal));
 }
+
+/// <summary>Events a dialog raises while it builds itself, right after it opens.</summary>
+public static class DialogNoise
+{
+    public static readonly TimeSpan BuildTime = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>A title_change of a dialog to the title its dialog_open already reported.</summary>
+    public static bool IsOwnTitle(string? openTitle, string? title) => !string.IsNullOrEmpty(title) && title == openTitle;
+
+    /// <summary>A name change of an element in a dialog within <see cref="BuildTime"/> of its dialog_open (buttons and
+    /// icons getting their names).</summary>
+    public static bool IsBuilding(DateTimeOffset? openedAt, DateTimeOffset t) =>
+        openedAt is { } o && t >= o - TimeSpan.FromMilliseconds(100) && t - o <= BuildTime;
+}

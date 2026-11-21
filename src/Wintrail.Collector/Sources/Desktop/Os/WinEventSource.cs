@@ -170,7 +170,19 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         bool dialog = verb is "dialog_open" or "dialog_close" || context.Refs.IsDialog(w)
                       || (verb is not ("window_hide" or "window_destroy")
                           && WinEventMap.IsDialogWindow(f.RootClass, ownerRoot != 0, ownerDisabled, (Win.ExStyle(w) & WinEventMap.WS_EX_DLGMODALFRAME) != 0));
-        if (dialog) context.Refs.TopLevel(w, dialog: true);
+        if (dialog)
+        {
+            var dref = context.Refs.TopLevel(w, dialog: true);
+            // the owner is disabled a few ms after the dialog shows: wait briefly when opening (rare, bounded)
+            if (ownerDisabled == false && !context.Refs.IsDialogOpen(dref) && verb is not ("window_hide" or "window_destroy" or "dialog_close"))
+                ownerDisabled = WaitDisabled(ownerRoot, TimeSpan.FromMilliseconds(100));
+            ownerDisabled = ownerRoot == 0 ? ownerDisabled : context.Refs.Modal(dref, ownerDisabled);
+            if (verb == "title_change" && DialogNoise.IsOwnTitle(context.Refs.DialogOpenInfo(dref)?.title, f.Title))
+            {
+                Interlocked.Increment(ref _filtered); // the dialog setting the title its dialog_open already has
+                yield break;
+            }
+        }
         var fact = new WindowFact(w, f.RootClass, f.Title, app, ownerRoot, ownerDisabled);
 
         if (dialog && verb is "window_show" or "dialog_open")
@@ -186,12 +198,16 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         }
 
         var ev = DesktopEvents.Window(SourceNames.WinEvent, f.T, verb, fact, context.Refs);
+        bool ownTitle = false;
         // Office and WPF dialogs raise no DIALOGSTART and may show before their title / owner state is set: open the
         // dialog on its first window event that identifies it
         if (dialog && verb is "foreground" or "title_change" && !context.Refs.IsDialogOpen(ev.Subject.Ref!)
             && DialogOpen(f, w, fact, ownerRoot, worker) is { } opened)
+        {
             yield return opened;
-        yield return ev;
+            ownTitle = verb == "title_change" && DialogNoise.IsOwnTitle((string?)opened.Payload?["title"], f.Title);
+        }
+        if (!ownTitle) yield return ev;
         if (dialog && verb is "window_hide" or "window_destroy" && context.Refs.DialogClosed(ev.Subject.Ref!))
             yield return DesktopEvents.Window(SourceNames.WinEvent, f.T, "dialog_close", fact, context.Refs);
         if (verb is "foreground" or "window_show" && app?.Tech is { } tech && _opt.UiaEventTechs.Contains(tech))
@@ -202,6 +218,18 @@ public sealed class WinEventSource(DesktopContext context) : ISource
             context.Refs.Forget(w);
             _dialogFirst.Remove(w);
         }
+    }
+
+    private static bool? WaitDisabled(nint owner, TimeSpan max)
+    {
+        long end = Environment.TickCount64 + (long)max.TotalMilliseconds;
+        while (Environment.TickCount64 < end)
+        {
+            if (!Win.IsWindow(owner)) return null;
+            if (!Win.IsEnabled(owner)) return true;
+            Thread.Sleep(10);
+        }
+        return false;
     }
 
     /// <summary>First report of each dialog: when, and whether it had its contents.</summary>
@@ -233,6 +261,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         var t = action == DialogReports.Action.FillIn ? first.t : f.T; // same time: fused into the held first report
         var e = DesktopEvents.Window(SourceNames.WinEvent, t, "dialog_open", fact, context.Refs, children, ownerApp);
         context.Refs.DialogOpened(e.Subject.Ref!);
+        if (action == DialogReports.Action.Emit) context.Refs.NoteDialogOpen(e.Subject.Ref!, t, fact.Title);
         if (_dialogFirst.Count > 1000) _dialogFirst.Clear();
         _dialogFirst[w] = action == DialogReports.Action.FillIn ? (first.t, first.seenAt, true) : (f.T, now, partial == null);
         // a fill-in reports UIA's content for the same fact: as a UIA report it is fused without counting as a repeat
@@ -288,6 +317,11 @@ public sealed class WinEventSource(DesktopContext context) : ISource
             if (f.Verb is "value_change" or "name_change" && !_opt.OfficeCommandBars && WinEventMap.IsOfficeCommandBarPath(subject.Path))
             {
                 Interlocked.Increment(ref _commandBar);
+                return null;
+            }
+            if (f.Verb == "name_change" && topRef is ['d', ..] && DialogNoise.IsBuilding(context.Refs.DialogOpenInfo(topRef)?.at, f.T))
+            {
+                Interlocked.Increment(ref _filtered); // buttons and icons of a dialog that just opened getting their names
                 return null;
             }
         }
