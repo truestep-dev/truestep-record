@@ -125,11 +125,15 @@ The content script turns the event target into a small description; nothing else
 * **accessible name** (simplified, conservative; no full accname computation). Outside the value window only UI
   text names an element: `aria-label`; `aria-labelledby` only when it points at a `<label>`, `<legend>`, `<caption>`
   or column header; a form control's `<label>`, `title`, `placeholder`; a fieldset's legend, a table's caption; and the
-  own text of buttons, tabs, menu items, switches, checkboxes and radios. Links, options, tree items, headings, list
+  own text of buttons, tabs, menu items, switches, checkboxes and radios (a row header — `th scope=row`,
+  `role=rowheader` — is the record's data, not a label). Links, options, tree items, headings, list
   items, cells and rows stay unnamed unless they have an `aria-label` — their text is page data (a customer's name in a
   link, an order number in a heading); so do checkboxes and radios inside table / grid rows (their label is the row's
   record), and dialogs titled by a heading. Inside the value window the fuller names are used (any `aria-labelledby`,
-  `alt`, the own text of those roles). Whitespace collapsed, at most 80 characters.
+  `alt`, the own text of those roles). Whitespace collapsed, at most 80 characters. The recorder applies the rule
+  again by event time: outside the value window it drops the names of links, options, tree items, headings, list
+  items, cells, rows and headers (also an `aria-label` name, which it cannot tell apart), in the event and in the
+  element table.
 * **tag**, **input type**, **id** — the DOM `id` only when it looks stable (no runs of 3 or more digits, no UUID / long
   hex, not a framework-generated id such as `:r1:`, `ember123`, `mui-…`).
 * **path** — a short stable path of at most 6 steps: the landmarks (`main`, `navigation`, `banner`, `contentinfo`,
@@ -140,14 +144,23 @@ The content script turns the event target into a small description; nothing else
 ### URLs and titles
 
 * The URL is reduced to `origin + path`; query string and fragment are dropped — except a hash route (`#/…`,
-  `#!/…`), which single-page applications use as their path: it is kept, reduced the same way and without its query
-  (`/app/#/orders/48213?tab=2` → `/app/#/orders/:id`). Plain anchors (`#top`) are dropped.
+  `#!/…`), which single-page applications use as their path: it is kept, reduced the same way, and cut at the first
+  query-like character — `?`, `&`, `;` or their escapes `%3F`, `%26`, `%3D` (`/app/#/orders/48213?tab=2` →
+  `/app/#/orders/:id`, `#/list&filter=sato` → `#/list`). Plain anchors (`#top`) are dropped.
+* A segment that carries a parameter (`=`, `&`, `?`, also escaped: `#/reset/pw=hunter2`, `/filter/name=sato`) becomes
+  `:q`; matrix parameters (`;a=b`) are dropped.
 * Path segments that look like identifiers become `:id`: all digits, or containing 3+ digits in a row, UUIDs, hex
   strings of 8+ characters, and long (16+) mixed letter-digit tokens; an e-mail address becomes `:email`.
   `https://orders.example.com/orders/48213/invoice?draft=1#top` → `https://orders.example.com/orders/:id/invoice`.
-* Free text becomes `:name`: segments with non-ASCII letters or spaces, longer than 24 characters, or right after a
-  people collection (`users`, `customers`, `people`, `members`, `accounts`, `profiles`, `employees`, `contacts`, …):
-  `/users/yamada-taro` → `/users/:name`. The segment after `search` / `q` / `query` / `tag` becomes `:q`.
+* Free text becomes `:name`: segments with non-ASCII letters, spaces or other special characters (anything but
+  letters, digits, `.`, `_`, `~`, `-`), longer than 24 characters, or right after a people collection (`users`,
+  `customers`, `people`, `members`, `accounts`, `profiles`, `employees`, `contacts`, …): `/users/yamada-taro` →
+  `/users/:name`. The segment after `search` / `q` / `query` / `tag` becomes `:q`.
+* A letters-only segment right after a plural collection noun (lower-case, ending in `s`: `orders`, `tickets`) is a
+  record key and becomes `:id` (`/orders/sato` → `/orders/:id`), unless it is a common route word (`new`, `edit`,
+  `list`, `view`, `detail`, `settings`, `search`, `pending`, `draft`, … — the same list in both reducers). This can
+  template a real route word that is not on the list (`/tickets/escalated` → `/tickets/:id`); losing a route word is
+  the price of not recording a customer's name.
 * The page title is redacted like window titles (e-mail addresses, 7+ digit runs, 200 characters).
 * The same reduction runs in the extension (TypeScript) and again in the recorder (C#); both are tested against the
   same vectors (`browser-extension/test/vectors/url.json`).
@@ -226,7 +239,8 @@ desktop events, so a click is written before the alert it caused.
 * **Who may talk to the recorder:** the pipe admits the current user only (`PipeOptions.CurrentUserOnly` on both
   ends: the ACL on the server, the owner check on the client). Another user's process can neither connect nor pose as
   the recorder. On Windows the recorder also checks the client process (`GetNamedPipeClientProcessId`): its image
-  must be the host executable named in the installed manifest (`<data dir>\browser\com.wintrail.browser.json`), and
+  must be the host executable named in the installed manifest — the one the browsers' registry keys point at (as the
+  host checks), else `<data dir>\browser\com.wintrail.browser.json` — and
   the hello must name an extension id that manifest allows; other clients are disconnected and counted
   (`hosts refused` in `source_health`).
 * **One recorder per user on the pipe:** the recorder creates the pipe with `FirstPipeInstance` and always keeps a
@@ -272,7 +286,9 @@ wintrail browser status
   extension is required: `--dev` for the unpacked development extension, `--extension-id` for others.
 * Load the extension: `cd browser-extension && npm ci && npm run build`, then *Extensions → Developer mode → Load
   unpacked* → `browser-extension/dist`. Open the extension's options page and press *Grant access* after allowing
-  domains in wintrail. When the running recorder stops allowing a domain, the extension gives its access back.
+  domains in wintrail. When the running recorder stops allowing a domain, the extension gives its access back (it
+  remembers the recorder's last domains in its local storage, so this also works after the service worker or the
+  browser restarted).
 * `status` shows whether the keys and the manifest are in place, which host path and extension ids they name, and
   whether a recorder is listening on the pipe.
 * Publishing to the Chrome Web Store / Edge Add-ons is out of scope.

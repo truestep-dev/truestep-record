@@ -138,9 +138,10 @@ to the running recorder. Filtering happens in the extension **and again** in the
   window, links, cells, rows, list items, options, headings and checkboxes in table rows stay unnamed (unless they have
   an `aria-label`), and `aria-labelledby` is followed only to labels, legends, captions and column headers.
 * **URLs** keep origin and path (and a single-page application's `#/` route); query strings and other fragments
-  are dropped, identifier-like path segments become `:id` (`/orders/48213` → `/orders/:id`), e-mail addresses
-  `:email`, free text and names `:name` (`/users/yamada-taro` → `/users/:name`), search terms `:q`. Titles are
-  redacted like window titles.
+  are dropped (a `#/` route ends at its first `?`, `&` or `;`), identifier-like path segments become `:id`
+  (`/orders/48213` → `/orders/:id`, and a key after a plural collection: `/orders/sato` → `/orders/:id`), e-mail
+  addresses `:email`, free text and names `:name` (`/users/yamada-taro` → `/users/:name`), search terms and
+  parameters in the path `:q` (`#/reset/pw=…` → `#/reset/:q`). Titles are redacted like window titles.
 * **Values and page text** (field values, alert text, validation messages, dialog messages) only during the
   time-boxed value window, on allowed sites, and never for password, `autocomplete=cc-*` / one-time-code, or
   card / PIN / OTP-like fields. Outside the window the recorder writes `NotRead` even if text arrived (checked by
