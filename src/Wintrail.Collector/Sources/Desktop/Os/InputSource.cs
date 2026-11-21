@@ -50,7 +50,6 @@ public sealed class InputSource(DesktopContext context) : ISource
     private long _overlayHwnd;
 
     private readonly CaptureArming _arming = new();
-    private readonly ImeEnterFilter _ime = new();
     private nint _lastForeground = -1;
 
     /// <summary>Wall-clock time of a Stopwatch timestamp taken earlier (<paramref name="stamp"/>), given the wall clock
@@ -278,7 +277,6 @@ public sealed class InputSource(DesktopContext context) : ISource
                     bool down = r.Message is WM_KEYDOWN or WM_SYSKEYDOWN;
                     if (!down && r.Message is not (WM_KEYUP or WM_SYSKEYUP)) continue;
                     if (context.InputResets != resets) { resets = context.InputResets; keys.Reset(); }
-                    bool imeEnter = down && !_ime.SendsEnter(r.Vk); // an Enter that commits an IME composition sends nothing
                     var fact = keys.OnKey(r.Vk, down, r.Mods, r.Extended, (vk, mods) => Win.TypesCharacter(r.Foreground, vk, mods)); // the key code goes no further than this
                     if (fact.Kind == KeyKind.None) continue;
                     var ctx = Capture(r.Foreground != 0 ? r.Foreground : Win.Foreground());
@@ -288,11 +286,12 @@ public sealed class InputSource(DesktopContext context) : ISource
                         Write(Slice(slicer.Interrupt()));
                         if (fact.Kind is KeyKind.Copy or KeyKind.Cut) context.CopyInputSeen();
                         CaptureKey(fact.Keys, ctx, t);
-                        // a prompt sent with Enter in a desktop AI app: the composer is read now (it is emptied right after)
-                        if (fact.Keys == "Enter" && !imeEnter && ctx.App is { } ai && ToolCatalog.IsAiChatApp(ai.Exe) && context.Allowed(ai.Exe)
+                        // Enter in a desktop AI app's composer: a prompt candidate, read now (the composer is emptied
+                        // right after a send) and confirmed later
+                        if (fact.Keys == "Enter" && ctx.App is { } ai && ToolCatalog.IsAiChatApp(ai.Exe) && context.Allowed(ai.Exe)
                             && context.Refs.FocusAt(t) is { } focus && focus.Pid == ai.Pid
                             && AiAppAdapters.IsComposer(ai.Exe, focus.Subject.ControlType, focus.Subject.AutomationId, focus.Subject.ClassName))
-                            Write(AiPrompt(ctx, t, worker, null));
+                            PromptCandidate(ctx, t, worker);
                         deferred.Enqueue((t, fact, ctx, r.ClipSeq));
                     }
                 }
@@ -300,6 +299,7 @@ public sealed class InputSource(DesktopContext context) : ISource
             }
             Flush(stopping);
             OverlayTick();
+            foreach (var p in ConfirmPrompts(worker)) Write(p);
             CaptureElement(worker);
             Write(Slice(stopping ? slicer.Interrupt() : slicer.Tick(context.Clock())));
             if (Environment.TickCount64 - lastStats > 10_000) { lastStats = Environment.TickCount64; Health.Detail = Stats(worker); }
@@ -362,17 +362,7 @@ public sealed class InputSource(DesktopContext context) : ISource
     /// sends a prompt.</summary>
     private IEnumerable<RawEvent> Click(string verb, DateTimeOffset t, int x, int y, long clipSeq, UiaWorker worker)
     {
-        // in a desktop AI app the composer is read before the click is resolved (the press moves the focus to the
-        // button); kept only if the click turns out to be its Send button
-        string? composer = null;
-        nint fgNow = Win.Foreground();
-        if (verb == "click" && fgNow != 0 && Processes.Exe(Win.Pid(fgNow)) is { } fgExe && ToolCatalog.IsAiChatApp(fgExe) && context.Allowed(fgExe)
-            && !context.Options.ValueDenyApps.Contains(Path.GetFileName(fgExe)) && !context.Ping.IsSlow(Win.Pid(fgNow), context.Clock()))
-        {
-            int fgPid = Win.Pid(fgNow);
-            worker.TryRun(c => ComposerText(c, fgPid, fgExe), out composer, out _);
-        }
-        if (ClickOnly(verb, t, x, y, worker, out var res, out var top) is not { } click) { composer = null; yield break; }
+        if (ClickOnly(verb, t, x, y, worker, out var res, out var top) is not { } click) yield break;
         yield return click;
         if (verb != "click" || res == null || click.App is not { } app) yield break;
         if (ClipboardCommands.Classify(res.Info.Name, res.Info.ControlTypeId) is { } command)
@@ -385,10 +375,8 @@ public sealed class InputSource(DesktopContext context) : ISource
                 Payload = ClipboardInput(command, app, top, clipSeq, "command"),
             };
         }
-        else if (ToolCatalog.IsAiChatApp(app.Exe) && AiAppTurns.IsSendButton(res.Info.Name, res.Info.ControlTypeId)
-                 && AiPrompt(new KeyContext(top, app.Pid, app, null), t + TimeSpan.FromTicks(1), worker, composer ?? "") is { } prompt)
-            yield return prompt;
-        composer = null;
+        else if (ToolCatalog.IsAiChatApp(app.Exe) && AiAppTurns.IsSendButton(res.Info.Name, res.Info.ControlTypeId))
+            PromptCandidate(new KeyContext(top, app.Pid, app, null), t + TimeSpan.FromTicks(1), worker); // only a Send click reads the composer
     }
 
     private RawEvent? ClickOnly(string verb, DateTimeOffset t, int x, int y, UiaWorker worker, out Resolved? res, out long topLevel)
@@ -547,35 +535,60 @@ public sealed class InputSource(DesktopContext context) : ISource
 
     // ------------------------------------------------------------------ desktop AI apps (docs/lineage.md#desktop-ai-apps)
 
-    /// <summary>A prompt sent in a desktop AI app: the composer (the focused element) is read once, now, to classify and
-    /// hash it; the text is kept only while the value window is on (the privacy filter checks again by event time).</summary>
-    private RawEvent? AiPrompt(KeyContext ctx, DateTimeOffset t, UiaWorker worker, string? preRead)
+    private readonly PromptConfirmations _prompts = new();
+
+    /// <summary>A prompt candidate in a desktop AI app (Enter in its composer, or a click on its Send button): the
+    /// composer is read once, now, to classify and hash it; the prompt is written only once it is confirmed (the
+    /// composer emptied, <see cref="ConfirmPrompts"/>), with the time of the Enter / click. Never while paused.</summary>
+    private void PromptCandidate(KeyContext ctx, DateTimeOffset t, UiaWorker worker)
     {
-        if (ctx.App is not { } app || context.IsPaused || ctx.Foreground == 0) return null;
+        if (ctx.App is not { } app || context.IsPaused || ctx.Foreground == 0) return;
         var exe = Path.GetFileName(app.Exe.Replace('\\', '/'));
-        string? text = preRead is { Length: > 0 } ? preRead : null;
-        if (preRead == null && !context.Options.ValueDenyApps.Contains(exe) && !context.Ping.IsSlow(app.Pid, context.Clock()))
-            worker.TryRun(c => ComposerText(c, app.Pid, exe), out text, out _);
-        bool keep = context.Options.TemporaryValues?.Invoke() == true;
-        var (subject, payload) = context.AiApps.Prompt(app.Exe, ctx.Foreground, Win.Text((nint)ctx.Foreground), text, keep);
-        text = null; // the text goes no further than the classifier, the hash and (in the value window) the payload
-        return new RawEvent(SourceNames.Input, t, "ai_prompt", subject with { TopLevelRef = context.Refs.TopLevel(ctx.Foreground, Win.ClassName((nint)ctx.Foreground)) })
-        {
-            App = app,
-            AlsoFrom = [SourceNames.Uia],
-            Payload = payload,
-        };
+        if (context.Options.ValueDenyApps.Contains(exe) || context.Ping.IsSlow(app.Pid, context.Clock())) return;
+        if (!worker.TryRun(c => ComposerRead(c, app.Pid, exe), out var read, out _) || read is not { } r) return; // not the composer
+        _prompts.Add(new PromptCandidate(t, ctx.Foreground, app, Win.Text((nint)ctx.Foreground), r.text, r.id, context.Options.TemporaryValues?.Invoke() == true));
     }
 
-    /// <summary>The focused element's value, when it is an editable, non-password element of <paramref name="pid"/>.</summary>
-    private static string? ComposerText(UiaWorker.Ctx c, int pid, string exe)
+    /// <summary>Checks the due prompt candidates (300 ms – 1.2 s after the Enter / click): sent when the composer is now
+    /// empty (only its emptiness is used; the value read is dropped at once). A confirmed candidate becomes the
+    /// <c>ai_prompt</c> (and only then counts as a turn and takes the pasted images); an unconfirmed one (an IME commit,
+    /// a line break, a refused send) gives nothing.</summary>
+    private IEnumerable<RawEvent> ConfirmPrompts(UiaWorker worker)
+    {
+        var now = context.Clock();
+        foreach (var c in _prompts.Due(now))
+        {
+            bool? empty = null;
+            if (!context.IsPaused && worker.TryRun(w => ComposerEmpty(w, c.App.Pid, Path.GetFileName(c.App.Exe.Replace('\\', '/')), c.ComposerId), out var e, out _)) empty = e;
+            if (!_prompts.Resolve(c, empty, now)) continue;
+            var (subject, payload) = context.AiApps.Prompt(c.App.Exe, c.Hwnd, c.Title, c.Text, c.KeepText);
+            yield return new RawEvent(SourceNames.Input, c.Time, "ai_prompt", subject with { TopLevelRef = context.Refs.TopLevel(c.Hwnd, Win.ClassName((nint)c.Hwnd)) })
+            {
+                App = c.App,
+                AlsoFrom = [SourceNames.Uia],
+                Payload = payload,
+            };
+        }
+    }
+
+    /// <summary>The composer's text and runtime id, when the focused element is the app's composer (its adapter), an
+    /// editable, non-password element of <paramref name="pid"/>; else null.</summary>
+    private static (string? text, string? id)? ComposerRead(UiaWorker.Ctx c, int pid, string exe)
     {
         var e = c.Auto.GetFocusedElementBuildCache(c.Cache);
         if (e == null) return null;
         var info = Uia.Extract(e);
         if (info.Pid != pid || info.IsPassword || !info.HasValue) return null;
-        // only the app's composer (its adapter), never another field of the app
         if (!AiAppAdapters.IsComposer(exe, info.ControlTypeId != 0 ? UiaIds.ControlTypeName(info.ControlTypeId) : null, info.AutomationId, info.ClassName)) return null;
-        return e.GetCurrentPropertyValue(UiaIds.ValueValue) as string;
+        return (e.GetCurrentPropertyValue(UiaIds.ValueValue) as string, info.RuntimeId);
+    }
+
+    /// <summary>Whether the composer (the same element, when its runtime id is known) is empty now; null = it is not
+    /// the focused element (unknown). Only the emptiness leaves this method.</summary>
+    private static bool? ComposerEmpty(UiaWorker.Ctx c, int pid, string exe, string? composerId)
+    {
+        var read = ComposerRead(c, pid, exe);
+        if (read is not { } r || (composerId != null && r.id != null && r.id != composerId)) return null;
+        return string.IsNullOrWhiteSpace(r.text);
     }
 }

@@ -117,29 +117,43 @@ public static class AiAppAdapters
     }
 }
 
-/// <summary>
-/// Enter while an IME composes (Japanese input) commits the composition, it does not send. The low-level hook sees the
-/// keys the IME handles as VK_PROCESSKEY (0xE5); an Enter after such keys, before any other key, is the commit.
-/// </summary>
-public sealed class ImeEnterFilter
-{
-    public const int VK_PROCESSKEY = 0xE5;
-    private bool _composing;
+/// <summary>A prompt that may have been sent: the Enter / Send click in a desktop AI app's composer, with what was read
+/// then (the text is held only until the candidate is confirmed or dropped, at most <see cref="PromptConfirmations.MaxWait"/>).</summary>
+public sealed record PromptCandidate(DateTimeOffset Time, long Hwnd, RawApp App, string? Title, string? Text, string? ComposerId, bool KeepText);
 
-    /// <summary>Feeds a key-down; true when this key is an Enter that may send (not an IME commit).</summary>
-    public bool SendsEnter(int vk)
+/// <summary>
+/// Post-confirmation of desktop AI prompts: an Enter (or Send click) in the composer is only a candidate — it may commit
+/// an IME composition, insert a line break or be refused. Between <see cref="MinWait"/> and <see cref="MaxWait"/> after
+/// it, the composer is checked (every <see cref="Recheck"/>): empty = sent (confirmed). Otherwise the candidate is
+/// dropped: no prompt, no turn, the pasted images stay for the next one. One candidate per window (a newer one
+/// replaces it). Pure; single-threaded (the input consumer).
+/// </summary>
+public sealed class PromptConfirmations
+{
+    public static readonly TimeSpan MinWait = TimeSpan.FromMilliseconds(300), MaxWait = TimeSpan.FromMilliseconds(1200), Recheck = TimeSpan.FromMilliseconds(150);
+
+    private readonly Dictionary<long, (PromptCandidate c, DateTimeOffset checkedAt)> _pending = [];
+
+    public int Count => _pending.Count;
+
+    public void Add(PromptCandidate c) => _pending[c.Hwnd] = (c, DateTimeOffset.MinValue);
+
+    /// <summary>The candidates to check at <paramref name="now"/>; expired ones are dropped.</summary>
+    public IReadOnlyList<PromptCandidate> Due(DateTimeOffset now)
     {
-        switch (vk)
-        {
-            case VK_PROCESSKEY: _composing = true; return false;
-            case KeyClassifier.VK_RETURN:
-                if (_composing) { _composing = false; return false; }
-                return true;
-            case KeyClassifier.VK_ESCAPE: _composing = false; return false;
-            default:
-                // modifiers do not end a composition; any other key that is not the IME's does
-                if (KeyClassifier.ModifierOf(vk) == Modifiers.None) _composing = false;
-                return false;
-        }
+        foreach (var k in _pending.Where(kv => now - kv.Value.c.Time > MaxWait).Select(kv => kv.Key).ToList()) _pending.Remove(k);
+        var due = _pending.Values.Where(x => now - x.c.Time >= MinWait && now - x.checkedAt >= Recheck).Select(x => x.c).ToList();
+        foreach (var c in due) _pending[c.Hwnd] = (c, now);
+        return due;
+    }
+
+    /// <summary>The check's result: <c>true</c> (the composer is empty) confirms the candidate (returns true, it is
+    /// removed); otherwise it stays until <see cref="MaxWait"/>.</summary>
+    public bool Resolve(PromptCandidate c, bool? composerEmpty, DateTimeOffset now)
+    {
+        if (!_pending.TryGetValue(c.Hwnd, out var x) || !ReferenceEquals(x.c, c)) return false;
+        if (composerEmpty == true) { _pending.Remove(c.Hwnd); return true; }
+        if (now - c.Time >= MaxWait) _pending.Remove(c.Hwnd);
+        return false;
     }
 }

@@ -224,17 +224,51 @@ public class LineageRecorderTests
 
     // ---- desktop AI apps: IME and the composer (review major 5)
 
-    [Fact]
-    public void AnImeCommitIsNotASend()
+    /// <summary>Drives the confirmation like the input consumer (every 15 ms) against a fake composer that is empty
+    /// from <paramref name="emptyAt"/> on (null = never): returns the confirmation time, or null.</summary>
+    private static DateTimeOffset? Confirm(PromptConfirmations p, PromptCandidate c, TimeSpan? emptyAt)
     {
-        var f = new ImeEnterFilter();
-        Assert.True(f.SendsEnter(KeyClassifier.VK_RETURN));
-        foreach (var _ in Enumerable.Range(0, 4)) Assert.False(f.SendsEnter(ImeEnterFilter.VK_PROCESSKEY)); // composing
-        Assert.False(f.SendsEnter(KeyClassifier.VK_RETURN)); // commits the composition
-        Assert.True(f.SendsEnter(KeyClassifier.VK_RETURN)); // sends
-        f.SendsEnter(ImeEnterFilter.VK_PROCESSKEY);
-        f.SendsEnter(KeyClassifier.VK_LSHIFT); // a modifier does not end it
-        Assert.False(f.SendsEnter(KeyClassifier.VK_RETURN));
+        p.Add(c);
+        for (var now = c.Time; now <= c.Time + TimeSpan.FromSeconds(2); now += TimeSpan.FromMilliseconds(15))
+            foreach (var due in p.Due(now))
+                if (p.Resolve(due, emptyAt is { } e && now - c.Time >= e, now)) return now;
+        return null;
+    }
+
+    private static PromptCandidate Candidate(long hwnd = 0x10) =>
+        new(T0, hwnd, new RawApp(5, "ChatGPT.exe"), "ChatGPT", "この画像の文字を読み取って", "42.1", KeepText: false);
+
+    [Fact]
+    public void APromptIsWrittenOnlyWhenTheComposerEmptied()
+    {
+        var p = new PromptConfirmations();
+        // sent: the composer empties 100 ms later; confirmed at the first check (300 ms), not before
+        var at = Confirm(p, Candidate(), TimeSpan.FromMilliseconds(100));
+        Assert.NotNull(at);
+        Assert.True(at!.Value - T0 >= PromptConfirmations.MinWait && at.Value - T0 < PromptConfirmations.MinWait + TimeSpan.FromMilliseconds(30));
+        // sent slowly: confirmed when it empties (800 ms)
+        Assert.True(Confirm(p, Candidate(), TimeSpan.FromMilliseconds(800)) is { } slow && slow - T0 >= TimeSpan.FromMilliseconds(800));
+        // an IME commit / a line break: the composer keeps its text: nothing, and the candidate is gone
+        Assert.Null(Confirm(p, Candidate(), null));
+        Assert.Equal(0, p.Count);
+        // emptied only after the last check: not a send
+        Assert.Null(Confirm(p, Candidate(), TimeSpan.FromSeconds(1.5)));
+    }
+
+    [Fact]
+    public void AnUnconfirmedPromptKeepsThePastedImagesAndTheTurn()
+    {
+        var turns = new AiAppTurns(new RefRegistry(), AiHash.DeriveKey(Key));
+        turns.Pasted(0x10, 120, image: true);
+        var p = new PromptConfirmations();
+        var c = Candidate();
+        if (Confirm(p, c, null) != null) turns.Prompt(c.App.Exe, c.Hwnd, c.Title, c.Text, c.KeepText); // not confirmed: not called
+        var c2 = Candidate();
+        Assert.NotNull(Confirm(p, c2, TimeSpan.Zero));
+        var (subject, payload) = turns.Prompt(c2.App.Exe, c2.Hwnd, c2.Title, c2.Text, c2.KeepText);
+        Assert.Equal(1, subject.TurnIndex); // the unconfirmed Enter did not count
+        Assert.Equal("""[{"kind":"clipboard_image","clipSeq":120}]""", payload["attachments"]!.ToJsonString());
+        Assert.Equal("ocr", (string)payload["promptKind"]!);
     }
 
     [Fact]
