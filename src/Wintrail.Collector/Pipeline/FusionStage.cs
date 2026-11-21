@@ -82,12 +82,33 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
         return ready;
     }
 
-    /// <summary>Emits everything whose window closed before <paramref name="now"/> (call periodically when idle).</summary>
+    /// <summary>True for a hook click in a browser process whose page reports arrive through a connected browser host:
+    /// such a click is held up to <see cref="PageWait"/> (instead of <see cref="Hold"/>) for the page's report of the
+    /// same click, which can arrive seconds late (the extension batches, a tab's first events wait for its script).
+    /// Null = no browser.</summary>
+    public Func<RawEvent, bool>? WaitForPage { get; init; }
+
+    /// <summary>How long a hook click waits for its page counterpart (see <see cref="WaitForPage"/>).</summary>
+    public TimeSpan PageWait { get; init; } = TimeSpan.FromSeconds(3);
+
+    private TimeSpan HoldOf(Pending p) =>
+        WaitForPage != null && p.Reporters.Count == 1 && !p.Reporters.Contains(SourceNames.Browser) && MouseClicks.Contains(p.Merged.Verb)
+        && WaitForPage(p.Merged) && PageWait > Hold
+            ? PageWait : Hold;
+
+    /// <summary>Emits, in event-time order, the held events whose hold has passed at <paramref name="now"/> — up to the
+    /// first one still held: an event is never written before an earlier one (a click waiting for its page report keeps
+    /// the events after it waiting too). Call periodically when idle.</summary>
     public IReadOnlyList<FusedEvent> FlushExpired(DateTimeOffset now)
     {
-        var done = _pending.Where(p => now - p.FirstTime > Hold).ToList();
+        var done = new List<Pending>();
+        foreach (var p in _pending.OrderBy(p => p.FirstTime))
+        {
+            if (now - p.FirstTime <= HoldOf(p)) break;
+            done.Add(p);
+        }
         foreach (var p in done) _pending.Remove(p);
-        return done.OrderBy(p => p.FirstTime).Select(ToFused).ToList();
+        return done.Select(ToFused).ToList();
     }
 
     /// <summary>Emits everything (end of recording).</summary>

@@ -5,6 +5,11 @@
 
 (() => {
   const EVENT = 'wintrail-dialog';
+  // injected twice when a page is open both at registration and through executeScript: wrap once
+  const marker = Symbol.for('wintrail.dialogs');
+  const flagged = window as unknown as Record<symbol, boolean>;
+  if (flagged[marker]) return;
+  flagged[marker] = true;
   const w = window as unknown as Record<'alert' | 'confirm' | 'prompt', (...args: unknown[]) => unknown>;
   const fire = (detail: object) => document.dispatchEvent(new CustomEvent(EVENT, { detail: JSON.stringify(detail) }));
   for (const type of ['alert', 'confirm', 'prompt'] as const) {

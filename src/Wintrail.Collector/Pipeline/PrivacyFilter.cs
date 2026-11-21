@@ -110,8 +110,8 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             // addresses or account numbers
             Subject = s with
             {
-                Name = Text(s.Name), AutomationId = Text(s.AutomationId), ClassName = Text(s.ClassName),
-                Path = SubjectPath(s.Kind, s.Path), Url = browser ? PageUrl(s.Url) : UrlOf(s.Url),
+                Name = Text(s.Name), AutomationId = Text(DomId(app?.Exe, s.AutomationId)), ClassName = Text(s.ClassName),
+                Path = s.Kind == "Element" ? ElementPathOf(s.Path, app?.Exe) : PathOf(s.Path), Url = browser ? PageUrl(s.Url) : UrlOf(s.Url),
             },
             Before = browser ? PageValue(e.Before, pageText) : Value(e.Before, values),
             After = browser ? PageValue(e.After, pageText) : Value(e.After, values),
@@ -154,20 +154,26 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// <summary>An element path ("/Pane[@AutomationId='form']/Edit[@Name='…']"): each step's Name goes through
     /// <see cref="Text"/>, exactly as in the element table (<see cref="RedactStep(PathStepInfo)"/>). A path that does not
     /// parse is redacted as a whole.</summary>
-    internal string? ElementPathOf(string? p)
+    internal string? ElementPathOf(string? p, string? exe = null)
     {
         if (p == null) return null;
         var steps = ElementPath.tryParse(p);
         if (steps == null) return Text(p);
-        return Cap(ElementPath.render(ListModule.OfSeq(steps.Value.Select(RedactSchemaStep))));
+        return Cap(ElementPath.render(ListModule.OfSeq(steps.Value.Select(st => RedactSchemaStep(st, exe)))));
     }
 
-    /// <summary>A path step as recorded: its Name, AutomationId and class name redacted and capped like any label.</summary>
-    internal PathStepInfo RedactStep(PathStepInfo s) =>
-        s with { Name = Text(s.Name), AutomationId = Text(s.AutomationId), ClassName = Text(s.ClassName) };
+    /// <summary>A path step as recorded: its Name, AutomationId and class name redacted and capped like any label
+    /// (in Chromium browsers, a data-like DOM id dropped: <see cref="DomId"/>).</summary>
+    internal PathStepInfo RedactStep(PathStepInfo s, string? exe = null) =>
+        s with { Name = Text(s.Name), AutomationId = Text(DomId(exe, s.AutomationId)), ClassName = Text(s.ClassName) };
 
-    private PathStep RedactSchemaStep(PathStep s) =>
-        new(s.controlType, Label(s.automationId), Label(s.name), Label(s.className), s.index);
+    /// <summary>An AutomationId of <paramref name="exe"/>: in chrome.exe / msedge.exe it is a DOM id, kept only when it
+    /// looks hand-written (the browser probe's rule, <see cref="DomIds.Stable"/>): <c>o48213</c> is a record key.</summary>
+    internal static string? DomId(string? exe, string? automationId) =>
+        DomIds.IsChromium(exe) ? DomIds.Stable(automationId) : automationId;
+
+    private PathStep RedactSchemaStep(PathStep s, string? exe) =>
+        new(s.controlType, Label(DomId(exe, s.automationId?.Value) is { } id ? FSharpOption<string>.Some(id) : null), Label(s.name), Label(s.className), s.index);
 
     private FSharpOption<string> Label(FSharpOption<string>? v) =>
         Text(v?.Value) is { Length: > 0 } t ? FSharpOption<string>.Some(t) : FSharpOption<string>.None;

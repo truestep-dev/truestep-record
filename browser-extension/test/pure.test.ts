@@ -6,7 +6,7 @@ import { allowsHost, matchPatterns, observing, OFF, sanitizePolicy, valuesActive
 import { redact } from '../src/redact.ts';
 import { Batcher, RateLimiter, TokenBucket } from '../src/flow.ts';
 import { prepareEvent, revokedPatterns, senderKind, tabTitleFor } from '../src/relay.ts';
-import { clickVerb, cooldownDelay } from '../src/protocol.ts';
+import { clickVerb, cooldownDelay, pageShownAt } from '../src/protocol.ts';
 
 const vectors = JSON.parse(readFileSync(new URL('./vectors/url.json', import.meta.url), 'utf8')) as { in: string; out: string | null }[];
 
@@ -74,13 +74,27 @@ test('token bucket and rate limiter', () => {
   assert.equal(r.dropped, 60);
 });
 
-test('batcher flushes at the size limit and after the delay', async () => {
+test('batcher: the first event after a quiet period goes out at once, bursts are batched', async () => {
   const out: number[][] = [];
   const b = new Batcher<number>((xs) => out.push(xs), 20, 3);
-  b.push(1); b.push(2); b.push(3); b.push(4);
-  assert.deepEqual(out, [[1, 2, 3]]);
+  b.push(1); // leading edge: immediately
+  assert.deepEqual(out, [[1]]);
+  b.push(2); b.push(3); b.push(4); // within 20 ms: the size limit flushes 2..4
+  assert.deepEqual(out, [[1], [2, 3, 4]]);
+  b.push(5);
+  assert.deepEqual(out, [[1], [2, 3, 4]]); // still within the interval: waits
   await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual(out, [[1, 2, 3], [4]]);
+  assert.deepEqual(out, [[1], [2, 3, 4], [5]]);
+  await new Promise((r) => setTimeout(r, 30));
+  b.push(6); // quiet again: immediately
+  assert.deepEqual(out.at(-1), [6]);
+});
+
+test('the first navigate is dated when the page was shown, not when the script attached', () => {
+  const now = 1_000_000;
+  assert.equal(pageShownAt(now, 3_600, 120), now - 3_600 + 120); // attached 3.5 s after the page arrived
+  assert.equal(pageShownAt(now, 60_000, 120), now);              // a page from before observation: attach time
+  assert.equal(pageShownAt(now, 100, 500), now);                 // never in the future
 });
 
 test('click verbs follow the press count like the input hook', () => {
@@ -137,6 +151,25 @@ test('a frame never gets the title of a tab whose own origin is not allowed', ()
   assert.equal(tabTitleFor(allowed, { url: 'https://orders.example.com/x', title: 'T' }), 'T');
   assert.equal(tabTitleFor(allowed, { url: 'https://mail.example.net/', title: 'Inbox (3) - bob' }), undefined);
   assert.equal(tabTitleFor(allowed, { title: 'no url: no access' }), undefined);
+});
+
+/** Chromium grants an optional host permission only when the requested pattern lies within ONE pattern the manifest
+ * lists (`http://*\/*` + `https://*\/*` do not together cover `*://localhost/*`). */
+function within(outer: string, inner: string): boolean {
+  const p = (s: string) => /^(\*|https?):\/\/([^/]+)(\/.*)$/.exec(s);
+  const o = p(outer), i = p(inner);
+  if (!o || !i) return false;
+  const scheme = o[1] === '*' || o[1] === i[1];
+  const host = o[2] === '*' || o[2] === i[2] || (o[2].startsWith('*.') && (i[2] === o[2].slice(2) || i[2].endsWith(o[2].slice(1))));
+  const path = o[3] === '/*' || o[3] === i[3];
+  return scheme && host && path;
+}
+
+test('every host pattern the extension requests lies within one optional_host_permissions pattern', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')) as { optional_host_permissions: string[] };
+  const requested = matchPatterns(['localhost', 'orders.example.com', '*.intra.example', 'xn--uor469c.example']);
+  for (const r of requested) assert.ok(manifest.optional_host_permissions.some((m) => within(m, r)), `${r} is not within one of ${manifest.optional_host_permissions}`);
+  assert.ok(!within('http://*/*', '*://localhost/*')); // the bug this guards against
 });
 
 test('host permissions are given back only for domains a recorder dropped', () => {

@@ -32,6 +32,21 @@ public static class BrowserPipe
         new(name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly | (first ? PipeOptions.FirstPipeInstance : PipeOptions.None));
 
+    /// <summary>Asks whether a recorder listens (<c>wintrail browser status</c>): sends <c>{"type":"probe"}</c>, which the
+    /// recorder answers without treating the caller as a (refused) host.</summary>
+    public static async Task<bool> ProbeAsync(string name, TimeSpan timeout, CancellationToken ct)
+    {
+        await using var s = await TryConnectAsync(name, timeout, ct).ConfigureAwait(false);
+        if (s == null) return false;
+        try
+        {
+            await Framing.WriteAsync(s, new System.Text.Json.Nodes.JsonObject { ["type"] = "probe" }, ct).ConfigureAwait(false);
+            var reply = await Framing.ReadAsync(s, ct).WaitAsync(timeout, ct).ConfigureAwait(false);
+            return reply != null && Framing.TypeOf(reply) == "probe";
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or TimeoutException) { return false; }
+    }
+
     /// <summary>Connects to the recorder; null when no recorder listens (within <paramref name="timeout"/>).</summary>
     public static async Task<Stream?> TryConnectAsync(string name, TimeSpan timeout, CancellationToken ct)
     {

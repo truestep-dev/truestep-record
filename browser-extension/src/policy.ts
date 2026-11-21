@@ -61,3 +61,9 @@ export function valuesActive(p: Policy, now: number): boolean {
 export function matchPatterns(domains: string[]): string[] {
   return domains.map((d) => `*://${d}/*`);
 }
+
+/** What is injected into tabs that were already open when observation starts (registered scripts only run on the
+ * next load): the dialog wrapper into the page's main world when JS dialogs are observed, then the content script. */
+export function existingTabInjections(dialogs: boolean): { file: string; world: 'MAIN' | 'ISOLATED' }[] {
+  return [...(dialogs ? [{ file: 'dialogs-main.js', world: 'MAIN' as const }] : []), { file: 'content.js', world: 'ISOLATED' as const }];
+}

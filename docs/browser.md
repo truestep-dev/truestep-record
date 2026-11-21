@@ -64,7 +64,9 @@ The digest adds the pages visited and the page alerts / validation errors
   *Settings… → Web sites to record*. `example.com` is that host only; `*.example.com` is `example.com` and every
   subdomain. Scheme (`http` / `https`) and port are not part of the match. There is no "all sites" wildcard.
 * **The extension attaches nothing elsewhere.** It has no host permissions at install time
-  (`optional_host_permissions` only). For the allowed domains it asks the user for access (the options page shows
+  (`optional_host_permissions: ["*://*/*"]` only — one pattern: Chromium grants a requested pattern such as
+  `*://localhost/*` only when it lies within a single listed pattern, and `http://*/*` + `https://*/*` together do
+  not count). For the allowed domains it asks the user for access (the options page shows
   *Grant access*, a browser prompt — a user gesture is required), then registers the content script dynamically
   (`chrome.scripting.registerContentScripts`) for exactly those origins and injects it into tabs already open on them.
   When the policy no longer allows a domain, the script is unregistered and running copies are told to detach their
@@ -200,6 +202,10 @@ functions and reports the call to the isolated content script (a `CustomEvent` o
 * the page can forge the notification (dispatch the same event): a forged dialog in an allowed page would be recorded
   as one. The isolated side accepts at most one open and one close per 500 ms and only well-formed messages.
 
+The wrapper is registered for `document_start` and, like the content script, also injected (main world) into tabs
+that were already open when observation started — a registered script only runs on the next load, so a page loaded
+before the policy arrived would otherwise never report a dialog. It wraps only once when injected twice.
+
 Hence **off by default**. Without it, the native dialog that Chromium draws may still be seen by the desktop sources
 (UI Automation) as a dialog of the browser process, with its title (e.g. "orders.example.com says") and buttons.
 `beforeunload` prompts are not wrapped.
@@ -250,9 +256,16 @@ The content script stamps each event with the wall clock at the moment of the DO
 (`Date.now() - (performance.now() - event.timeStamp)`; not `performance.timeOrigin`, which drifts from the wall clock
 in long-lived tabs and across sleep). The recorder uses the system clock as well, so the two agree to a few
 milliseconds. The recorder clamps: a time in the future becomes "now", a time more than 10 s in the past (a stalled
-tab, a changed system clock) becomes "now" too, and is marked `partialReason: browser_clock`. Events reach the recorder
-within about 0.3 s (batching) and the pipeline's reorder hold (1.5 s) writes them in event-time order with the
-desktop events, so a click is written before the alert it caused.
+tab, a changed system clock) becomes "now" too, and is marked `partialReason: browser_clock`. The first `navigate`
+of a content script is dated when the page was shown (navigation timing), not when the script attached (it runs at
+`document_idle`, or seconds later when injected into an open tab); a page older than 10 s was there before observation
+started and gets the attach time.
+
+The first event after a quiet period leaves the service worker at once; only bursts are batched (250 ms). The
+pipeline's reorder hold (1.5 s) writes events in event-time order with the desktop events, so a click is written
+before the alert it caused. A hook click in a browser process with a connected host is held up to 3 s for the page's
+report of the same click (a tab's first events can arrive late), and the events after it wait for it, so the two
+reports still fuse and nothing is written ahead of the click.
 
 ## Security
 
@@ -315,7 +328,11 @@ wintrail browser status
   remembers the recorder's last domains in its local storage, so this also works after the service worker or the
   browser restarted).
 * `status` shows whether the keys and the manifest are in place, which host path and extension ids they name, and
-  whether a recorder is listening on the pipe.
+  whether a recorder is listening on the pipe (it sends `{"type":"probe"}`, which the recorder answers without counting
+  it as a refused host).
+* UI Automation sees the same page from outside: in `chrome.exe` / `msedge.exe` an element's AutomationId is its DOM
+  id, so the desktop sources apply the probe's stable-id rule too (`o48213` or `row-48213` are dropped, in events,
+  element paths and the element table).
 * Publishing to the Chrome Web Store / Edge Add-ons is out of scope.
 
 ## Development

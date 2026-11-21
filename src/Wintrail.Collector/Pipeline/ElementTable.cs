@@ -81,9 +81,9 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
         if (d == null) return null;
         var exe = Path.GetFileName(d.TopLevelExe.Replace('\\', '/'));
         var descriptor = new ElementDescriptor(
-            Opt(privacy.Text(d.AutomationId)), Opt(privacy.Text(d.Name)), Opt(d.ControlType), Opt(privacy.Text(d.ClassName)), Opt(d.FrameworkId),
+            Opt(privacy.Text(PrivacyFilter.DomId(exe, d.AutomationId))), Opt(privacy.Text(d.Name)), Opt(d.ControlType), Opt(privacy.Text(d.ClassName)), Opt(d.FrameworkId),
             d.Path == null ? FSharpOption<FSharpList<PathStep>>.None
-                : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select(p => privacy.RedactStep(p).ToSchema()))),
+                : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select(p => privacy.RedactStep(p, exe).ToSchema()))),
             new TopLevel(exe, Opt(d.TopLevelClassName), Opt(privacy.Text(d.TopLevelTitle))));
         return new ElementEntry(r, DurableRefModule.create(recordingId, r), descriptor, first, last);
     }

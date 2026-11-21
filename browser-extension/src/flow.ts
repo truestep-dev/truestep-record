@@ -52,30 +52,40 @@ export class RateLimiter {
   }
 }
 
-/** Collects events and hands them out every `batchMs` or at `batchMax` events. */
+/** Collects events and hands them out at most every `batchMs` or at `batchMax` events. The first event after a quiet
+ * period goes out at once (leading edge): a click's report must reach the recorder while it still holds the hook's
+ * click for fusion; only bursts are batched. */
 export class Batcher<T> {
   private items: T[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private lastFlush = Number.NEGATIVE_INFINITY;
   private readonly flush: (items: T[]) => void;
   private readonly ms: number;
   private readonly max: number;
+  private readonly now: () => number;
 
-  constructor(flush: (items: T[]) => void, ms: number = LIMITS.batchMs, max: number = LIMITS.batchMax) {
+  constructor(flush: (items: T[]) => void, ms: number = LIMITS.batchMs, max: number = LIMITS.batchMax, now: () => number = Date.now) {
     this.flush = flush;
     this.ms = ms;
     this.max = max;
+    this.now = now;
   }
 
   push(item: T): void {
     this.items.push(item);
     if (this.items.length >= this.max) this.flushNow();
-    else if (this.timer === null) this.timer = setTimeout(() => this.flushNow(), this.ms);
+    else if (this.timer === null) {
+      const wait = this.lastFlush + this.ms - this.now();
+      if (wait <= 0) this.flushNow();
+      else this.timer = setTimeout(() => this.flushNow(), wait);
+    }
   }
 
   flushNow(): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     if (this.items.length === 0) return;
+    this.lastFlush = this.now();
     const items = this.items;
     this.items = [];
     this.flush(items);

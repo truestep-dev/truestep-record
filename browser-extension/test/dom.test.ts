@@ -136,3 +136,9 @@ test('names carry their source: label always, content only inside the value wind
   assert.equal(describe($('#cust'), elementKeys(), true).nameSource, 'content');
   assert.equal(describe($('#del'), elementKeys(), true).path.at(-1)?.nameSource, 'content');
 });
+
+test('stable ids: shared cases with the recorder (DomIds.cs, also applied to UIA ids in Chromium browsers)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const cases = JSON.parse(readFileSync(new URL('./vectors/ids.json', import.meta.url), 'utf8')) as { id: string; stable: boolean }[];
+  for (const c of cases) assert.equal(stableId(c.id) !== undefined, c.stable, c.id);
+});

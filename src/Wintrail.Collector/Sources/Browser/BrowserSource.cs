@@ -16,46 +16,30 @@ public interface IBrowserListener
 /// <summary>
 /// The per-user named pipe (<see cref="BrowserPipe"/>). The first instance is created with FirstPipeInstance (a
 /// second recorder of the same user cannot share the name), and the next instance is created before a connected one
-/// is handed out, so the name never lapses while the recorder runs. On Windows, a client whose process image is not
-/// the installed host (<see cref="VerifyClientImage"/>) is disconnected.
+/// is handed out, so the name never lapses while the recorder runs. Who the client is, is checked by the source
+/// (<see cref="BrowserSourceOptions.VerifyClient"/>) once it said what it wants (a status probe is answered, not refused).
 /// </summary>
 public sealed class PipeBrowserListener(string name) : IBrowserListener
 {
     public string Name { get; } = name;
 
-    /// <summary>Windows: the client's executable path → accept? Null = no check.</summary>
-    public Func<string?, bool>? VerifyClientImage { get; init; }
-
     private System.IO.Pipes.NamedPipeServerStream? _next;
-    private long _rejected;
-
-    /// <summary>Connections refused because the client was not the installed host.</summary>
-    public long Rejected => Interlocked.Read(ref _rejected);
 
     public async Task<Stream> AcceptAsync(CancellationToken ct)
     {
-        while (true)
+        var server = _next ?? BrowserPipe.CreateServer(Name, first: true);
+        _next = null;
+        try
         {
-            var server = _next ?? BrowserPipe.CreateServer(Name, first: true);
-            _next = null;
-            try
-            {
-                await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
-            }
-            catch
-            {
-                await server.DisposeAsync().ConfigureAwait(false);
-                throw;
-            }
-            _next = BrowserPipe.CreateServer(Name); // while `server` still holds the name
-            if (OperatingSystem.IsWindows() && VerifyClientImage != null && !VerifyClientImage(PipeClient.ImageOf(server)))
-            {
-                Interlocked.Increment(ref _rejected);
-                await server.DisposeAsync().ConfigureAwait(false);
-                continue;
-            }
-            return server;
+            await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
         }
+        catch
+        {
+            await server.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+        _next = BrowserPipe.CreateServer(Name); // while `server` still holds the name
+        return server;
     }
 }
 
@@ -79,6 +63,10 @@ public sealed class BrowserSourceOptions
     /// <summary>The installed host (read again per connection): a host whose hello names an extension the manifest does
     /// not allow is refused. Null = no check (tests); a function returning null = not installed: every host is refused.</summary>
     public Func<InstalledHost?>? Installed { get; init; }
+    /// <summary>Is the connected client the installed host (Windows: the pipe client's process image)? Checked after the
+    /// first message; a status probe (<c>{"type":"probe"}</c>, e.g. <c>wintrail browser status</c>) is only answered
+    /// and never counted as refused. Null = no check.</summary>
+    public Func<Stream, bool>? VerifyClient { get; init; }
     public Action<string> Log { get; init; } = static _ => { };
 }
 
@@ -169,12 +157,21 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
         catch (OperationCanceledException) { }
     }
 
+    private readonly SemaphoreSlim _broadcast = new(1, 1);
+
+    /// <summary>Sends the policy when it changed. Serialized: the poll and the value window's Changed event must not both
+    /// send the same change (hosts would get duplicates, and an older policy after a newer one).</summary>
     private async Task BroadcastIfChanged(CancellationToken ct)
     {
-        var p = CurrentPolicy();
-        if (p.SameAs(_policy)) return;
-        _policy = p;
-        foreach (var c in _connections.Keys) await Send(c, p.ToJson(), ct).ConfigureAwait(false);
+        await _broadcast.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var p = CurrentPolicy();
+            if (p.SameAs(_policy)) return;
+            _policy = p;
+            foreach (var c in _connections.Keys) await Send(c, p.ToJson(), ct).ConfigureAwait(false);
+        }
+        finally { _broadcast.Release(); }
     }
 
     private async Task Serve(Stream s, ChannelWriter<RawEvent> output, CancellationToken ct)
@@ -188,8 +185,18 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
                 timeout.CancelAfter(options.HelloTimeout);
                 hello = await Framing.ReadAsync(s, timeout.Token).ConfigureAwait(false);
             }
+            if (hello != null && Framing.TypeOf(hello) == "probe")
+            {
+                // `wintrail browser status`: "a recorder listens" is all it learns
+                await Framing.WriteAsync(s, new JsonObject { ["type"] = "probe", ["recorder"] = true }, ct).ConfigureAwait(false);
+                return;
+            }
             if (hello == null || Framing.TypeOf(hello) != "hello") return;
-            if (!ExtensionAllowed(hello)) { Interlocked.Increment(ref _refusedHosts); return; }
+            if ((options.VerifyClient != null && !options.VerifyClient(s)) || !ExtensionAllowed(hello))
+            {
+                Interlocked.Increment(ref _refusedHosts);
+                return;
+            }
             c = new Connection(s, ClientOf(hello));
             _connections[c] = 0;
             UpdateHealth();
@@ -237,6 +244,9 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
         return id != null && options.Installed() is { } host && host.ExtensionIds.Contains(id);
     }
 
+    /// <summary>A browser host of this browser process is connected (its page reports can still arrive).</summary>
+    public bool HasConnection(int pid) => pid > 0 && _connections.Keys.Any(c => c.Client.Pid == pid);
+
     private static BrowserClient ClientOf(JsonObject hello)
     {
         var exe = hello["browser"] is JsonValue b && b.TryGetValue<string>(out var x) && x is "msedge.exe" or "chrome.exe" ? x : "browser.exe";
@@ -261,7 +271,7 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
         Health.Detail = options.Domains.IsEmpty
             ? "no web site allowed (--allow-domain)"
             : $"{_connections.Count} browser connection(s){(browsers.Length > 0 ? " (" + browsers + ")" : "")}; {Interlocked.Read(ref _events)} events, "
-              + $"{_map.Rejected} rejected, {Interlocked.Read(ref _refusedHosts) + ((options.Listener as PipeBrowserListener)?.Rejected ?? 0)} hosts refused, dropped: {Interlocked.Read(ref _browserDropped)} in the browser, {Interlocked.Read(ref _hostDropped)} in the host, "
+              + $"{_map.Rejected} rejected, {Interlocked.Read(ref _refusedHosts)} hosts refused, dropped: {Interlocked.Read(ref _browserDropped)} in the browser, {Interlocked.Read(ref _hostDropped)} in the host, "
               + $"{Interlocked.Read(ref _channelFull)} channel full";
     }
 

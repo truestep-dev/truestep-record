@@ -54,6 +54,17 @@ dotnet build
 dotnet test          # Windows-only tests are skipped elsewhere
 ```
 
+### Publish (Windows, one folder)
+
+```sh
+# single-file executables; the SQLite native library is bundled inside (IncludeNativeLibrariesForSelfExtract is set
+# in the projects). Add --self-contained true to run without an installed .NET runtime.
+dotnet publish src/Wintrail.Cli         -c Release -r win-x64 -p:PublishSingleFile=true -o C:\tools\wintrail
+dotnet publish src/Wintrail.Mcp         -c Release -r win-x64 -p:PublishSingleFile=true -o C:\tools\wintrail
+dotnet publish src/Wintrail.Tray        -c Release -r win-x64 -p:PublishSingleFile=true -o C:\tools\wintrail
+dotnet publish src/Wintrail.BrowserHost -c Release -r win-x64 -p:PublishSingleFile=true -o C:\tools\wintrail
+```
+
 ## Command line (sketch)
 
 ```text

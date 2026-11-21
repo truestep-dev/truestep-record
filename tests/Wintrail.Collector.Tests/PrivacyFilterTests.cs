@@ -93,6 +93,22 @@ public class PrivacyFilterTests
     }
 
     [Fact]
+    public void ChromiumUiaAutomationIdsAreDomIdsAndDataLikeOnesAreDropped()
+    {
+        var p = new PrivacyFilter(Opts("msedge.exe", "notepad.exe"));
+        RawEvent Focus(string exe) => new(SourceNames.Uia, T0, "focus", new RawSubject("Element")
+        {
+            Ref = "e1", AutomationId = "o48213",
+            Path = "/Pane[@AutomationId='row-48213']/Button[@AutomationId='btnSave']",
+        }) { App = new RawApp(1, exe) };
+        var edge = p.Apply(F(Focus("msedge.exe")))!.Event.Subject;
+        Assert.Null(edge.AutomationId);
+        Assert.Equal("/Pane/Button[@AutomationId='btnSave']", edge.Path);
+        var notepad = p.Apply(F(Focus("notepad.exe")))!.Event.Subject;
+        Assert.Equal("o48213", notepad.AutomationId); // other applications: their own ids, unchanged
+    }
+
+    [Fact]
     public void UrlsLoseQueryAndFragment()
     {
         var p = new PrivacyFilter(Opts("msedge.exe"));
@@ -280,7 +296,7 @@ public class IdRedactionTests
         {
             Ref = "e1", AutomationId = "row_tanaka@example.com", ClassName = "acct-12345678",
             Path = "/Pane[@AutomationId='inbox_tanaka@example.com']/Edit[@AutomationId='card-4111111111111111']",
-        }) { App = new RawApp(1, "chrome.exe") };
+        }) { App = new RawApp(1, "app.exe") }; // in chrome.exe / msedge.exe such ids are dropped altogether (ChromiumUiaAutomationIds… test)
         var s = p.Apply(new FusedEvent(raw, [raw.Source], 1))!.Event.Subject;
         foreach (var v in new[] { s.AutomationId!, s.ClassName!, s.Path! })
         {

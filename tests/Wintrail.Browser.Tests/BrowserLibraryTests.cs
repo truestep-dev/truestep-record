@@ -114,6 +114,20 @@ public class UrlReducerTests
     }
 }
 
+public class DomIdTests
+{
+    public static IEnumerable<object[]> Cases() =>
+        JsonNode.Parse(File.ReadAllText(Repo.At("browser-extension/test/vectors/ids.json")))!.AsArray()
+            .Select(v => new object[] { v!["id"]!.GetValue<string>(), v["stable"]!.GetValue<bool>() });
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void SharedCases(string id, bool stable) => Assert.Equal(stable, DomIds.Stable(id) != null);
+
+    [Fact]
+    public void ChromiumBrowsers() => Assert.True(DomIds.IsChromium("MSEDGE.EXE") && DomIds.IsChromium("chrome.exe") && !DomIds.IsChromium("notepad.exe"));
+}
+
 public class PolicyTests
 {
     [Fact]
