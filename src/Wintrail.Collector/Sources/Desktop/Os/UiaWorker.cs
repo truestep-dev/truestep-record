@@ -272,6 +272,26 @@ internal static class Uia
         return PathBuilder.Build(chain, topLevelHwnd);
     }
 
+    /// <summary>Buttons below a dialog's containers (see <see cref="DialogContent.DeepButtons"/>).</summary>
+    public static List<string> DeepDialogButtons(UiaWorker.Ctx c, nint hwnd)
+    {
+        var root = c.Auto.ElementFromHandle(hwnd);
+        if (root == null) return [];
+        var all = c.Auto.CreateTrueCondition();
+        return DialogContent.DeepButtons(root, el =>
+        {
+            var found = el.FindAllBuildCache(TreeScope.TreeScope_Children, all, c.NamesLive);
+            int n = Math.Min(found?.Length ?? 0, DialogContent.DeepMaxNodes);
+            var list = new List<(IUIAutomationElement, DialogChild)>(n);
+            for (int i = 0; i < n; i++)
+            {
+                var child = found!.GetElement(i);
+                list.Add((child, new DialogChild(child.GetCachedPropertyValue(UiaIds.ControlType) is int ct ? ct : 0, child.GetCachedPropertyValue(UiaIds.Name) as string)));
+            }
+            return list;
+        });
+    }
+
     /// <summary>
     /// A dialog's buttons and texts: its direct children (one children-only FindAll with a names cache), stepping into a
     /// lone container pane at most <see cref="DialogContent.MaxDescent"/> times (Office's NUIDialog). Never a subtree

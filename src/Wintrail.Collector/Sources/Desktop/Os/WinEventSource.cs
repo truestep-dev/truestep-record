@@ -251,6 +251,9 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         {
             (children, container) = found;
             also.Add(SourceNames.Uia);
+            if (!children.Any(ch => ch.ControlTypeId == UiaIds.ButtonType && !string.IsNullOrWhiteSpace(ch.Name))
+                && worker.TryRun(c => Uia.DeepDialogButtons(c, w), out var deep, out _, TimeSpan.FromMilliseconds(1500)) && deep is { Count: > 0 })
+                children = [.. children, .. deep.Select(b => new DialogChild(UiaIds.ButtonType, b))];
         }
         else partial = err;
 
@@ -319,7 +322,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
                 Interlocked.Increment(ref _commandBar);
                 return null;
             }
-            if (f.Verb == "name_change" && topRef is ['d', ..] && DialogNoise.IsBuilding(context.Refs.DialogOpenInfo(topRef)?.at, f.T))
+            if (f.Verb == "name_change" && topRef is ['d', ..] && DialogNoise.IsBuilding(context.Refs.DialogOpenInfo(topRef)?.at, f.T, context.LastInput))
             {
                 Interlocked.Increment(ref _filtered); // buttons and icons of a dialog that just opened getting their names
                 return null;

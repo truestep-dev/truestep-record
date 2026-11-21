@@ -13,6 +13,44 @@ public readonly record struct DialogChild(int ControlTypeId, string? Name);
 /// <summary>Where a dialog's buttons and texts are.</summary>
 public static class DialogContent
 {
+    /// <summary>Deep search limits: levels below the dialog and container nodes visited.</summary>
+    public const int DeepMaxDepth = 4, DeepMaxNodes = 50;
+
+    /// <summary>Containers the deep search steps into. Lists, trees, grids and documents are never entered (Explorer's
+    /// file list can hold thousands of items).</summary>
+    public static bool IsSearchContainer(int controlTypeId) =>
+        controlTypeId is UiaIds.PaneType or UiaIds.WindowType or 50026 /*Group*/ or 50025 /*Custom*/ or 50021 /*ToolBar*/;
+
+    /// <summary>
+    /// Buttons of a dialog whose direct children have none (TaskDialog, Explorer's Save As): breadth-first over container
+    /// children, at most <see cref="DeepMaxDepth"/> levels and <see cref="DeepMaxNodes"/> containers, one children-only
+    /// query per container. Off the event path (dialog enrichment worker, with a timeout).
+    /// </summary>
+    public static List<string> DeepButtons<TNode>(TNode root, Func<TNode, IReadOnlyList<(TNode node, DialogChild info)>> children)
+    {
+        var buttons = new List<string>();
+        var level = new List<TNode> { root };
+        int visited = 0;
+        for (int depth = 0; depth < DeepMaxDepth && level.Count > 0; depth++)
+        {
+            var next = new List<TNode>();
+            foreach (var n in level)
+            {
+                if (++visited > DeepMaxNodes) return buttons;
+                foreach (var (child, info) in children(n))
+                {
+                    if (info.ControlTypeId == UiaIds.ButtonType)
+                    {
+                        if (!string.IsNullOrWhiteSpace(info.Name) && buttons.Count < DesktopEvents.MaxDialogItems) buttons.Add(info.Name);
+                    }
+                    else if (IsSearchContainer(info.ControlTypeId)) next.Add(child);
+                }
+            }
+            level = next;
+        }
+        return buttons;
+    }
+
     /// <summary>How many lone containers to step into (Office dialogs: Pane → Window → Pane → buttons).</summary>
     public const int MaxDescent = 3;
 
@@ -224,13 +262,16 @@ public static class ClipboardReports
 /// <summary>Events a dialog raises while it builds itself, right after it opens.</summary>
 public static class DialogNoise
 {
-    public static readonly TimeSpan BuildTime = TimeSpan.FromMilliseconds(500);
+    /// <summary>Up to 1.5 s after dialog_open (Explorer's Save As fills its "Save Fields" ~0.7 s after opening), unless
+    /// the user acted in between.</summary>
+    public static readonly TimeSpan BuildTime = TimeSpan.FromMilliseconds(1500);
 
     /// <summary>A title_change of a dialog to the title its dialog_open already reported.</summary>
     public static bool IsOwnTitle(string? openTitle, string? title) => !string.IsNullOrEmpty(title) && title == openTitle;
 
     /// <summary>A name change of an element in a dialog within <see cref="BuildTime"/> of its dialog_open (buttons and
     /// icons getting their names).</summary>
-    public static bool IsBuilding(DateTimeOffset? openedAt, DateTimeOffset t) =>
-        openedAt is { } o && t >= o - TimeSpan.FromMilliseconds(100) && t - o <= BuildTime;
+    public static bool IsBuilding(DateTimeOffset? openedAt, DateTimeOffset t, DateTimeOffset? lastInput = null) =>
+        openedAt is { } o && t >= o - TimeSpan.FromMilliseconds(100) && t - o <= BuildTime
+        && !(lastInput is { } i && i > o && i <= t);
 }

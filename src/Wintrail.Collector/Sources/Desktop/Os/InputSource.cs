@@ -225,6 +225,7 @@ public sealed class InputSource(DesktopContext context) : ISource
                 try
                 {
                     var t = StampTime(r.Stamp);
+                    context.InputSeen(t);
                     if (r.Mouse)
                     {
                         Write(Slice(slicer.Interrupt()));

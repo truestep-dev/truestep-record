@@ -151,6 +151,10 @@ interop FlaUI also builds on).
   `EVENT_SYSTEM_DIALOGSTART` are opened on their first window event. Buttons and texts are read once per dialog from its
   direct children, stepping into a lone container pane at most 3 times (Office dialogs wrap their content in one) —
   children-only queries, never a subtree search; a container's name is the title when the window has no text.
+  If those hold no button (TaskDialog, Explorer's Save As), a bounded breadth-first search looks for Buttons below
+  container panes only (at most 4 levels and 50 containers, never into lists, trees, grids or documents), on the
+  dialog enrichment worker with its own 1.5 s timeout. Name changes inside a dialog during its first 1.5 s (until the
+  user's first input) are the dialog building itself and are not recorded.
   `owner` is the owning application and `modal` whether the owner window is disabled. `dialog_open` is written once
   per dialog: a later report (show after DIALOGSTART) whose UIA read succeeded where the first one failed is fused into
   the first while it is still held; other repeats are dropped.
@@ -179,6 +183,16 @@ interop FlaUI also builds on).
   back to the foreground window. Destroyed windows are forgotten (handles are reused).
 * Each source reports counters in `source_health.detail` (UIA calls / timeouts / worker restarts, callbacks and their
   duration, hook duration, pings, skips because the target was slow).
+
+### Never acting on the observed application
+
+The collector only reads. It declares no Win32 function that moves focus, activates a window, sends input or posts
+messages (a test checks every `NativeMethods.txt`), and the UIA / MSAA methods that act — `SetFocus`, acquiring control
+patterns, `Invoke`, `Expand`, `Select`, `Toggle`, `SetValue`, `DoDefaultAction`, `accSelect`, `accDoDefaultAction` — are
+banned at build time (`BannedSymbols.txt`, RS0030). The calls that do reach into an observed process are reads:
+element-scope UIA cache requests and parent navigation, children-only `FindAll` on dialogs, `ElementFromPoint` after a
+click, MSAA `accName` / `accRole` / `accState` / `accValue` (values under the value policy), `WM_NULL` (ping),
+`WM_IME_CONTROL` get-queries to the IME window, Excel COM property reads.
 
 ## COM foundation (`Wintrail.Com`)
 

@@ -40,6 +40,11 @@ public sealed class DesktopContext
     internal Action<long, int, string, string>? Subscribe { get; set; }
     internal Action<long>? Unsubscribe { get; set; }
 
+    private long _lastInputTicks;
+    /// <summary>When the user last pressed a key or a mouse button (any application), or null.</summary>
+    public DateTimeOffset? LastInput => Interlocked.Read(ref _lastInputTicks) is var t && t != 0 ? new DateTimeOffset(t, TimeSpan.Zero) : null;
+    internal void InputSeen(DateTimeOffset t) => Interlocked.Exchange(ref _lastInputTicks, t.UtcTicks);
+
     private long _copyInputs;
     /// <summary>Copy / cut inputs seen so far (the clipboard source uses it to tell a re-copy from a delayed render).</summary>
     public long CopyInputs => Interlocked.Read(ref _copyInputs);
