@@ -54,6 +54,9 @@ public sealed class AiAppTurns(RefRegistry refs, byte[]? hashKey)
         }
     }
 
+    /// <summary>Whether images were pasted into the window since its last prompt.</summary>
+    public bool HasImages(long hwnd) { lock (_lock) return _windows.TryGetValue(hwnd, out var w) && w.ImagePastes.Count > 0; }
+
     /// <summary>The <c>a…</c> ref of the window's latest turn (for a copy in the app), or null.</summary>
     public string? LastTurn(long hwnd) { lock (_lock) return _windows.TryGetValue(hwnd, out var w) ? w.LastTurn : null; }
 
@@ -130,30 +133,36 @@ public sealed record PromptCandidate(DateTimeOffset Time, long Hwnd, RawApp App,
 /// </summary>
 public sealed class PromptConfirmations
 {
-    public static readonly TimeSpan MinWait = TimeSpan.FromMilliseconds(300), MaxWait = TimeSpan.FromMilliseconds(1200), Recheck = TimeSpan.FromMilliseconds(150);
+    /// <summary>The composer is checked twice at most: at <see cref="MinWait"/> and at <see cref="MaxWait"/> after the
+    /// Enter / click.</summary>
+    public static readonly TimeSpan MinWait = TimeSpan.FromMilliseconds(300), MaxWait = TimeSpan.FromMilliseconds(1200);
 
-    private readonly Dictionary<long, (PromptCandidate c, DateTimeOffset checkedAt)> _pending = [];
+    private readonly Dictionary<long, (PromptCandidate c, int checks)> _pending = [];
 
     public int Count => _pending.Count;
 
-    public void Add(PromptCandidate c) => _pending[c.Hwnd] = (c, DateTimeOffset.MinValue);
+    public void Add(PromptCandidate c) => _pending[c.Hwnd] = (c, 0);
 
-    /// <summary>The candidates to check at <paramref name="now"/>; expired ones are dropped.</summary>
+    /// <summary>The candidates whose next check is due at <paramref name="now"/> (the first at <see cref="MinWait"/>,
+    /// the second at <see cref="MaxWait"/>); a candidate never checked in time is dropped.</summary>
     public IReadOnlyList<PromptCandidate> Due(DateTimeOffset now)
     {
-        foreach (var k in _pending.Where(kv => now - kv.Value.c.Time > MaxWait).Select(kv => kv.Key).ToList()) _pending.Remove(k);
-        var due = _pending.Values.Where(x => now - x.c.Time >= MinWait && now - x.checkedAt >= Recheck).Select(x => x.c).ToList();
-        foreach (var c in due) _pending[c.Hwnd] = (c, now);
+        foreach (var k in _pending.Where(kv => now - kv.Value.c.Time > MaxWait + TimeSpan.FromSeconds(1)).Select(kv => kv.Key).ToList()) _pending.Remove(k);
+        var due = _pending.Values
+            .Where(x => x.checks == 0 && now - x.c.Time >= MinWait || x.checks == 1 && now - x.c.Time >= MaxWait)
+            .Select(x => x.c).ToList();
+        foreach (var c in due) _pending[c.Hwnd] = (c, _pending[c.Hwnd].checks + 1);
         return due;
     }
 
-    /// <summary>The check's result: <c>true</c> (the composer is empty) confirms the candidate (returns true, it is
-    /// removed); otherwise it stays until <see cref="MaxWait"/>.</summary>
+    /// <summary>A check's result: <c>true</c> (the composer is empty) confirms the candidate (returns true; it is
+    /// removed); after the second check it is dropped.</summary>
     public bool Resolve(PromptCandidate c, bool? composerEmpty, DateTimeOffset now)
     {
+        _ = now;
         if (!_pending.TryGetValue(c.Hwnd, out var x) || !ReferenceEquals(x.c, c)) return false;
         if (composerEmpty == true) { _pending.Remove(c.Hwnd); return true; }
-        if (now - c.Time >= MaxWait) _pending.Remove(c.Hwnd);
+        if (x.checks >= 2) _pending.Remove(c.Hwnd);
         return false;
     }
 }

@@ -226,12 +226,18 @@ public class LineageRecorderTests
 
     /// <summary>Drives the confirmation like the input consumer (every 15 ms) against a fake composer that is empty
     /// from <paramref name="emptyAt"/> on (null = never): returns the confirmation time, or null.</summary>
+    private static int _reads;
+
     private static DateTimeOffset? Confirm(PromptConfirmations p, PromptCandidate c, TimeSpan? emptyAt)
     {
         p.Add(c);
-        for (var now = c.Time; now <= c.Time + TimeSpan.FromSeconds(2); now += TimeSpan.FromMilliseconds(15))
+        _reads = 0;
+        for (var now = c.Time; now <= c.Time + TimeSpan.FromSeconds(3); now += TimeSpan.FromMilliseconds(15))
             foreach (var due in p.Due(now))
+            {
+                _reads++; // one read of the fake composer's emptiness
                 if (p.Resolve(due, emptyAt is { } e && now - c.Time >= e, now)) return now;
+            }
         return null;
     }
 
@@ -253,6 +259,13 @@ public class LineageRecorderTests
         Assert.Equal(0, p.Count);
         // emptied only after the last check: not a send
         Assert.Null(Confirm(p, Candidate(), TimeSpan.FromSeconds(1.5)));
+        Assert.Equal(2, _reads); // at most two reads: +300 ms and +1.2 s
+        var slow2 = Confirm(p, Candidate(), TimeSpan.FromMilliseconds(800));
+        Assert.True(slow2 is { } s2 && s2 - T0 >= PromptConfirmations.MaxWait && _reads == 2);
+        var turns = new AiAppTurns(new RefRegistry(), null);
+        Assert.False(turns.HasImages(0x10));
+        turns.Pasted(0x10, 5, image: true);
+        Assert.True(turns.HasImages(0x10)); // an empty composer with an image may send
     }
 
     [Fact]

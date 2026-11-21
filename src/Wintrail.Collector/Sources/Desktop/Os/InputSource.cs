@@ -546,6 +546,8 @@ public sealed class InputSource(DesktopContext context) : ISource
         var exe = Path.GetFileName(app.Exe.Replace('\\', '/'));
         if (context.Options.ValueDenyApps.Contains(exe) || context.Ping.IsSlow(app.Pid, context.Clock())) return;
         if (!worker.TryRun(c => ComposerRead(c, app.Pid, exe), out var read, out _) || read is not { } r) return; // not the composer
+        // an empty composer sends nothing — unless images were pasted (an image-only prompt)
+        if (string.IsNullOrWhiteSpace(r.text) && !context.AiApps.HasImages(ctx.Foreground)) return;
         _prompts.Add(new PromptCandidate(t, ctx.Foreground, app, Win.Text((nint)ctx.Foreground), r.text, r.id, context.Options.TemporaryValues?.Invoke() == true));
     }
 
@@ -559,7 +561,9 @@ public sealed class InputSource(DesktopContext context) : ISource
         foreach (var c in _prompts.Due(now))
         {
             bool? empty = null;
-            if (!context.IsPaused && worker.TryRun(w => ComposerEmpty(w, c.App.Pid, Path.GetFileName(c.App.Exe.Replace('\\', '/')), c.ComposerId), out var e, out _)) empty = e;
+            // a slow or hung app is not asked (the check is unknown; the second one may still confirm)
+            if (!context.IsPaused && !context.Ping.IsSlow(c.App.Pid, now) && Win.Ping((nint)c.Hwnd, 200)
+                && worker.TryRun(w => ComposerEmpty(w, c.App.Pid, Path.GetFileName(c.App.Exe.Replace('\\', '/')), c.ComposerId), out var e, out _)) empty = e;
             if (!_prompts.Resolve(c, empty, now)) continue;
             var (subject, payload) = context.AiApps.Prompt(c.App.Exe, c.Hwnd, c.Title, c.Text, c.KeepText);
             yield return new RawEvent(SourceNames.Input, c.Time, "ai_prompt", subject with { TopLevelRef = context.Refs.TopLevel(c.Hwnd, Win.ClassName((nint)c.Hwnd)) })

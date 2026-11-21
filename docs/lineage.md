@@ -125,8 +125,11 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
 
 * **Prompt**: Enter in the app's **composer** (not Shift+Enter) or a click on its Send / 送信 button is a
   **candidate**. The composer is recognised by an adapter per app (control type plus the class / automation id of its
-  prompt box; to be verified on Windows); Enter in any other field is nothing. The candidate is **confirmed** 300 ms –
-  1.2 s later by one check: the composer is now empty (only its emptiness is used). Only a confirmed candidate becomes
+  prompt box; to be verified on Windows); Enter in any other field is nothing, and so is Enter in an empty composer
+  unless images were pasted. The candidate is **confirmed** by at most two checks, 300 ms and 1.2 s after it (each only
+  if the app answers a ping): the composer is now empty. Only the emptiness is used — UI Automation has no length
+  property, and reading it through TextPattern would mean acquiring a control pattern, which wintrail never does, so the
+  value is read and dropped at once. Only a confirmed candidate becomes
   `ai_prompt`, with the time of the Enter / click; an Enter that commits an IME composition or inserts a line break,
   or a refused send, leaves the composer filled and gives nothing (no turn; pasted images stay for the next prompt). The focused element's value (the
   composer) is read **once, at that moment**, on the UI Automation worker — never for password fields or value-denied
@@ -140,10 +143,17 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
 * **Content in the app**: outside the value window the names of elements that are not labels (texts, list items,
   groups of the conversation) are dropped from events (also their name changes), their paths and the element table;
   the app's title (the conversation's) is always recorded as the app's name. On AI chat sites the page title is the
-  site's name outside the value window — in the browser probe's events, and in the desktop events of the browser's
-  window while the page in front (its last `tab_activate` / `navigate`) is an AI chat site, in windows under a capture
-  and in the element table. Without the extension, a browser window whose title names ChatGPT, Claude, Gemini or
-  Copilot is treated the same; **the title of an AI chat site that names none of them cannot be recognised** then.
+  site's name outside the value window — in the browser probe's events, and in the desktop events of a browser window
+  that shows an AI chat tab, in windows under a capture and in the element table (kept inside the window, such rows are
+  flagged for the short retention). A browser window is recognised by its title: the recorder keeps, **in memory
+  only**, the raw titles of AI-chat tabs the extension reported (at most 50 per browser, 24 h, all dropped when the
+  extension disconnects); a window title that, without the browser's suffix (" - Microsoft Edge", a profile name,
+  "and N more pages" / "他 N ページ"), equals or starts with one of them is such a tab. The extension's report may
+  arrive after the window's event: it is taken when the report is received, so an event still held for ordering (1.5 s)
+  is recognised. Otherwise, a title naming ChatGPT, Claude, Gemini or Copilot is treated the same. **Without the
+  extension, or when the AI chat site is not an allowed domain** (the extension then reports nothing about it), the
+  title of an AI chat tab that names none of these is treated like any other page title — redacted by the title rules
+  only.
 * Not seen (to be verified on Windows): the composer text when Electron clears it before the read (a few ms; then the
   kind is `other` and there is no hash), when it is not exposed as a UIA value, or when a Send click moved the focus
   away from the composer (then it is not read and the send is not confirmed); which answer a Copy button belongs to
