@@ -6,6 +6,7 @@ import { allowsHost, matchPatterns, observing, OFF, sanitizePolicy, valuesActive
 import { redact } from '../src/redact.ts';
 import { Batcher, RateLimiter, TokenBucket } from '../src/flow.ts';
 import { prepareEvent } from '../src/relay.ts';
+import { clickVerb, cooldownDelay } from '../src/protocol.ts';
 
 const vectors = JSON.parse(readFileSync(new URL('./vectors/url.json', import.meta.url), 'utf8')) as { in: string; out: string | null }[];
 
@@ -80,6 +81,16 @@ test('batcher flushes at the size limit and after the delay', async () => {
   assert.deepEqual(out, [[1, 2, 3]]);
   await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(out, [[1, 2, 3], [4]]);
+});
+
+test('click verbs follow the press count like the input hook', () => {
+  assert.deepEqual([0, 1, 2, 3, 4].map(clickVerb), ['invoke', 'click', 'double_click', 'click', 'double_click']);
+});
+
+test('cooldown', () => {
+  assert.equal(cooldownDelay(1000, undefined, 500), 0);
+  assert.equal(cooldownDelay(1000, 800, 500), 300);
+  assert.equal(cooldownDelay(1000, 500, 500), 0);
 });
 
 const allowed = sanitizePolicy({ type: 'policy', recorder: true, domains: ['orders.example.com'], values: false });

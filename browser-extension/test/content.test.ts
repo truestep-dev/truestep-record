@@ -55,7 +55,9 @@ test('an alert appearing is reported as a fact, without text outside the value w
 });
 
 test('validation errors: aria-invalid on and off; the message only inside the value window', async () => {
-  listener!({ type: 'content-policy', observe: true, values: true, valuesUntil: Date.now() + 60_000, dialogs: false });
+  hello = { type: 'content-policy', observe: true, values: true, valuesUntil: Date.now() + 60_000, dialogs: true };
+  listener!({ type: 'policy-changed' });
+  await wait(10);
   sent.length = 0;
   const input = d.getElementById('amount')!;
   input.setAttribute('aria-invalid', 'true');
@@ -80,8 +82,59 @@ test('a title change is reported once (debounced)', async () => {
   assert.equal(titles[0].title, '受注 編集 *');
 });
 
+test('a live region reports at most once per 500 ms', async () => {
+  sent.length = 0;
+  const region = d.createElement('div');
+  region.setAttribute('aria-live', 'polite');
+  region.textContent = 'saved';
+  d.getElementById('slot')!.appendChild(region);
+  await wait(50);
+  region.textContent = 'saved again';
+  await wait(50);
+  region.textContent = 'and again';
+  await wait(350);
+  assert.equal(sent.filter((e) => e.verb === 'alert_show').length, 1);
+  region.textContent = 'later news';
+  await wait(700);
+  const alerts = sent.filter((e) => e.verb === 'alert_show');
+  assert.equal(alerts.length, 2);
+  assert.equal(alerts[1].text, 'later news'); // value window is on in this test
+});
+
+test('a region shown by un-hiding its wrapper is reported', async () => {
+  sent.length = 0;
+  const wrapper = d.createElement('div');
+  wrapper.setAttribute('hidden', '');
+  const region = d.createElement('div');
+  region.setAttribute('role', 'alert');
+  region.textContent = '入力内容を確認してください';
+  wrapper.appendChild(region);
+  d.getElementById('slot')!.appendChild(wrapper);
+  await wait(400);
+  assert.equal(sent.filter((e) => e.verb === 'alert_show').length, 0); // hidden: no news
+  wrapper.removeAttribute('hidden');
+  await wait(400);
+  assert.equal(sent.filter((e) => e.verb === 'alert_show').length, 1);
+});
+
+test('JS dialog notifications are throttled (the page can forge them)', async () => {
+  sent.length = 0;
+  const fire = (detail: object) => d.dispatchEvent(new dom.window.CustomEvent('wintrail-dialog', { detail: JSON.stringify(detail) }));
+  for (let i = 0; i < 5; i++) {
+    fire({ type: 'confirm', phase: 'open', message: 'Delete?' });
+    fire({ type: 'confirm', phase: 'close', result: false });
+  }
+  await wait(10);
+  assert.deepEqual(sent.map((e) => e.verb), ['dialog_open', 'dialog_close']);
+  assert.equal(sent[0].dialog?.message, 'Delete?');
+  fire({ type: 'nonsense', phase: 'open' });
+  assert.equal(sent.length, 2);
+});
+
 test('a policy that no longer allows the origin detaches every listener', async () => {
-  listener!({ type: 'content-policy', observe: false, values: false, valuesUntil: null, dialogs: false });
+  hello = { ...hello, observe: false };
+  listener!({ type: 'policy-changed' });
+  await wait(10);
   sent.length = 0;
   const alert = d.createElement('div');
   alert.setAttribute('role', 'alert');

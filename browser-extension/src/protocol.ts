@@ -6,6 +6,7 @@ export type Verb =
   | 'tab_activate'
   | 'title_change'
   | 'click'
+  | 'double_click'
   | 'invoke'
   | 'submit'
   | 'value_change'
@@ -79,3 +80,16 @@ export interface ContentPolicy {
 }
 
 export const DIALOG_EVENT = 'wintrail-dialog';
+
+/** The verb of a DOM `click` by its `detail` (the press count): 0 = keyboard activation (`invoke`), 2, 4, … = the
+ * second press of a double click (`double_click`, as the input hook classifies it), otherwise `click`. The `dblclick`
+ * event itself is not reported (it would count the double click twice). */
+export function clickVerb(detail: number): Verb {
+  if (detail === 0) return 'invoke';
+  return detail % 2 === 0 ? 'double_click' : 'click';
+}
+
+/** At most one report per `cooldown` ms per key: how long to wait before reporting at `now` (0 = now). */
+export function cooldownDelay(now: number, last: number | undefined, cooldown: number): number {
+  return last === undefined || now - last >= cooldown ? 0 : cooldown - (now - last);
+}

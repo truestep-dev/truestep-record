@@ -2,7 +2,7 @@
 // no clicks, no typing, no focus changes, no DOM modification (test/no-actions.test.ts checks the sources).
 
 import type { ContentPolicy, PageEvent, Verb } from './protocol.ts';
-import { DIALOG_EVENT } from './protocol.ts';
+import { clickVerb, cooldownDelay, DIALOG_EVENT } from './protocol.ts';
 import { actionable, describe, elementKeys, errorMessage, isHidden, isSensitive, LIVE_SELECTOR, liveRole, valueOf } from './describe.ts';
 import { clean } from './redact.ts';
 import { reduceUrl } from './url.ts';
@@ -24,11 +24,16 @@ declare global {
   let lastFocus = 0;
   let lastDown: { el: EventTarget | null; t: number } = { el: null, t: 0 };
   const liveTimers = new Map<Element, ReturnType<typeof setTimeout>>();
+  const liveLast = new WeakMap<Element, number>();
+  /** A live region was seen on this page: only then are text changes (characterData) observed at all. */
+  let liveKnown = false;
   const invalid = new WeakMap<Element, boolean>();
   let titleTimer: ReturnType<typeof setTimeout> | null = null;
-  let lastDialog = 0;
+  const dialogLast = { open: 0, close: 0 };
 
   const values = () => policy.values && policy.valuesUntil !== null && Date.now() < policy.valuesUntil;
+  /** Element names use page text only inside the value window. */
+  const desc = (x: Element) => describe(x, keyOf, values());
 
   /** Wall-clock time of a DOM event (not performance.timeOrigin, which drifts in long-lived tabs). */
   const stamp = (e: Event) => Date.now() - (performance.now() - e.timeStamp);
@@ -56,17 +61,18 @@ declare global {
     const target = el(e.target);
     if (!e.isTrusted || !target) return;
     const a = actionable(target);
-    if (e.detail === 0) {
-      send('invoke', stamp(e), { el: describe(a, keyOf) }); // Enter / Space on a control
+    const verb = clickVerb(e.detail);
+    if (verb === 'invoke') {
+      send('invoke', stamp(e), { el: desc(a) }); // Enter / Space on a control
       return;
     }
     const down = lastDown.el === e.target && stamp(e) - lastDown.t < 2000 ? lastDown.t : stamp(e);
-    send('click', down, { el: describe(a, keyOf) });
+    send(verb, down, { el: desc(a) });
   }
 
   function onSubmit(e: Event): void {
     const form = el(e.target);
-    if (e.isTrusted && form) send('submit', stamp(e), { el: describe(form, keyOf) });
+    if (e.isTrusted && form) send('submit', stamp(e), { el: desc(form) });
   }
 
   function onChange(e: Event): void {
@@ -75,11 +81,11 @@ declare global {
     const type = (target.getAttribute('type') ?? '').toLowerCase();
     if (target.localName === 'input' && (type === 'checkbox' || type === 'radio')) {
       const checked = (target as Element & { checked?: boolean }).checked === true;
-      send('toggle_change', stamp(e), { el: describe(target, keyOf), state: checked ? 'on' : 'off' });
+      send('toggle_change', stamp(e), { el: desc(target), state: checked ? 'on' : 'off' });
       return;
     }
     if (!['input', 'select', 'textarea'].includes(target.localName)) return;
-    const extra: Partial<PageEvent> = { el: describe(target, keyOf) };
+    const extra: Partial<PageEvent> = { el: desc(target) };
     if (values() && !isSensitive(target)) {
       const v = valueOf(target);
       if (v !== undefined) Object.assign(extra, { value: v });
@@ -93,7 +99,7 @@ declare global {
     const t = stamp(e);
     if (t - lastFocus < 250) return;
     lastFocus = t;
-    send('focus', t, { el: describe(target, keyOf) });
+    send('focus', t, { el: desc(target) });
   }
 
   function checkUrl(): void {
@@ -113,17 +119,35 @@ declare global {
 
   // --- alerts, live regions, validation errors, title ---
 
+  function knowLive(): void {
+    if (liveKnown) return;
+    liveKnown = true;
+    if (attached) observe(); // now also text changes
+  }
+
+  /** At most one alert_show per region per 500 ms; the text is read once it settled (300 ms). */
   function reportLive(region: Element): void {
-    if (liveTimers.has(region)) return; // at most one per region per 500 ms; the text is read when it settled
+    knowLive();
+    if (liveTimers.has(region)) return;
+    const wait = Math.max(300, cooldownDelay(Date.now(), liveLast.get(region), 500));
     liveTimers.set(region, setTimeout(() => {
       liveTimers.delete(region);
       if (!attached || !region.isConnected || isHidden(region)) return;
       const text = clean(region.textContent, 1000);
       if (!text) return; // an empty (cleared) region is no news
-      const extra: Partial<PageEvent> = { el: describe(region, keyOf), role: liveRole(region) ?? 'alert' };
+      liveLast.set(region, Date.now());
+      const extra: Partial<PageEvent> = { el: desc(region), role: liveRole(region) ?? 'alert' };
       if (values()) extra.text = text;
       send('alert_show', Date.now(), extra);
-    }, 300));
+    }, wait));
+  }
+
+  function scanLive(root: Element): void {
+    if (liveRole(root)) reportLive(root);
+    else {
+      const inner = root.querySelectorAll(LIVE_SELECTOR);
+      for (let i = 0; i < inner.length && i < 5; i++) reportLive(inner[i]);
+    }
   }
 
   function reportInvalid(field: Element): void {
@@ -131,7 +155,7 @@ declare global {
     const isInvalid = now !== null && now !== 'false';
     if ((invalid.get(field) ?? false) === isInvalid) return;
     invalid.set(field, isInvalid);
-    const extra: Partial<PageEvent> = { el: describe(field, keyOf), state: isInvalid ? 'invalid' : '' };
+    const extra: Partial<PageEvent> = { el: desc(field), state: isInvalid ? 'invalid' : '' };
     if (isInvalid && values()) {
       const msg = errorMessage(field);
       if (msg) extra.text = msg;
@@ -140,11 +164,7 @@ declare global {
   }
 
   function scanAdded(node: Element): void {
-    if (liveRole(node)) reportLive(node);
-    else {
-      const inner = node.querySelectorAll(LIVE_SELECTOR);
-      for (let i = 0; i < inner.length && i < 5; i++) reportLive(inner[i]);
-    }
+    scanLive(node);
     if (node.matches('[aria-invalid]')) reportInvalid(node);
     const fields = node.querySelectorAll('[aria-invalid]');
     for (let i = 0; i < fields.length && i < 10; i++) reportInvalid(fields[i]);
@@ -163,16 +183,28 @@ declare global {
       }
       if (r.type === 'attributes') {
         if (r.attributeName === 'aria-invalid') reportInvalid(target);
-        else if (liveRole(target) && !isHidden(target)) reportLive(target);
+        else if (r.attributeName === 'hidden' || r.attributeName === 'aria-hidden') {
+          // a wrapper un-hidden: the regions inside it appear
+          if (!isHidden(target)) scanLive(target);
+        } else if (liveRole(target) && !isHidden(target)) reportLive(target);
         continue;
       }
       if (r.type === 'childList') for (const n of Array.from(r.addedNodes)) if (n.nodeType === 1) scanAdded(n as Element);
+      if (!liveKnown) continue; // cheap pre-filter: no live region on this page, no closest() per mutation
       const region = target.closest(LIVE_SELECTOR);
       if (region) reportLive(region);
     }
   }
 
   const observer = new MutationObserver(onMutations);
+
+  /** Text changes (characterData) are observed only once a live region is known. */
+  function observe(): void {
+    observer.observe(document.documentElement, {
+      subtree: true, childList: true, characterData: liveKnown, attributes: true,
+      attributeFilter: ['role', 'aria-invalid', 'aria-live', 'hidden', 'aria-hidden'],
+    });
+  }
 
   function onDialog(e: Event): void {
     if (!policy.dialogs) return;
@@ -184,13 +216,16 @@ declare global {
       return;
     }
     if (d.type !== 'alert' && d.type !== 'confirm' && d.type !== 'prompt') return;
+    // at most one open and one close per 500 ms: the page can forge these notifications
     if (d.phase === 'open') {
-      if (now - lastDialog < 250) return; // forged floods
-      lastDialog = now;
+      if (cooldownDelay(now, dialogLast.open, 500) > 0) return;
+      dialogLast.open = now;
       const dialog: PageEvent['dialog'] = { type: d.type };
       if (values() && typeof d.message === 'string') dialog.message = d.message.slice(0, 1000);
       send('dialog_open', now, { dialog });
     } else if (d.phase === 'close') {
+      if (cooldownDelay(now, dialogLast.close, 500) > 0) return;
+      dialogLast.close = now;
       send('dialog_close', now, { dialog: { type: d.type, result: d.result === true } });
     }
   }
@@ -212,10 +247,8 @@ declare global {
     window.addEventListener('popstate', checkUrl, opts);
     window.addEventListener('hashchange', checkUrl, opts);
     (globalThis as { navigation?: EventTarget }).navigation?.addEventListener('navigatesuccess', checkUrl);
-    observer.observe(document.documentElement, {
-      subtree: true, childList: true, characterData: true, attributes: true,
-      attributeFilter: ['role', 'aria-invalid', 'aria-live', 'hidden', 'aria-hidden'],
-    });
+    if (document.querySelector(LIVE_SELECTOR)) liveKnown = true;
+    observe();
     lastUrl = null;
     checkUrl();
     for (const f of Array.from(document.querySelectorAll('[aria-invalid]')).slice(0, 10)) invalid.set(f, f.getAttribute('aria-invalid') !== 'false');
@@ -253,9 +286,18 @@ declare global {
     else detach();
   }
 
+  /** Asks the service worker what this frame may do (it decides by this frame's own URL). */
+  function hello(): void {
+    chrome.runtime.sendMessage({ type: 'content-hello' }).then(apply, () => {});
+  }
+
   chrome.runtime.onMessage.addListener((m: unknown) => {
-    apply(m);
+    if (typeof m === 'object' && m !== null && (m as { type?: unknown }).type === 'policy-changed') hello();
     return false;
   });
-  chrome.runtime.sendMessage({ type: 'content-hello' }).then(apply, () => {});
+
+  // a prerendered page is not shown yet: observe it only once it is activated
+  const d = document as Document & { prerendering?: boolean };
+  if (d.prerendering) d.addEventListener('prerenderingchange', hello, { once: true });
+  else hello();
 })();

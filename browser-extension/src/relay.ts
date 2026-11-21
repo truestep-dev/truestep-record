@@ -9,7 +9,7 @@ import { clean, redact } from './redact.ts';
 import { hostOf, reduceUrl } from './url.ts';
 
 export const VERBS: ReadonlySet<Verb> = new Set<Verb>([
-  'navigate', 'tab_activate', 'title_change', 'click', 'invoke', 'submit', 'value_change', 'toggle_change', 'focus',
+  'navigate', 'tab_activate', 'title_change', 'click', 'double_click', 'invoke', 'submit', 'value_change', 'toggle_change', 'focus',
   'itemstatus_change', 'alert_show', 'dialog_open', 'dialog_close',
 ]);
 
