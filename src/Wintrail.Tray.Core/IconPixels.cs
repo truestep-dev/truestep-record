@@ -88,6 +88,8 @@ public static class IconPixels
         {
             case TrayIconKind.Recording:
                 return d <= 0.40 ? Red : d <= 0.47 ? RedEdge : Transparent;
+            case TrayIconKind.RecordingValues:
+                return d <= 0.40 ? (d is >= 0.13 and <= 0.24 ? White : Red) : d <= 0.47 ? RedEdge : Transparent;
             case TrayIconKind.Paused:
                 if (d > 0.47) return Transparent;
                 if (d > 0.40) return GreyEdge;
