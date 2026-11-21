@@ -38,9 +38,9 @@ public class TrayQualityTests
         var reader = new Reader();
         var ja = TrayQuality.Check(reader, Fixture, TrayText.Japanese.Language);
         Assert.NotNull(ja);
-        Assert.Equal(9, ja.Count);
+        Assert.Equal(8, ja.Count);
         Assert.StartsWith("観測品質:", ja.Text);
-        Assert.Equal("観測品質: 9 件の要確認。クリックでレポートを開きます。", TrayText.Japanese.QualityBalloon(ja.Count));
+        Assert.Equal("観測品質: 8 件の要確認。クリックでレポートを開きます。", TrayText.Japanese.QualityBalloon(ja.Count));
         var en = TrayQuality.Check(reader, Fixture, TrayText.English.Language)!;
         Assert.StartsWith("observation quality:", en.Text);
         Assert.Null(TrayQuality.Check(reader, Browser, "en"));      // nothing to check: no balloon
@@ -58,6 +58,11 @@ public class TrayQualityTests
             Assert.Equal(System.IO.Path.Combine(temp.Directory, $"wintrail-quality-{Fixture}.txt"), path);
             Assert.Contains("\r\n", File.ReadAllText(path));
             Assert.Throws<ArgumentException>(() => temp.QualityFile("..\\..\\evil"));
+            var older = temp.QualityFile("rec-20261130-090000-aaaa");
+            File.WriteAllText(older, "old");
+            TrayQuality.Write(temp, notice);
+            Assert.False(File.Exists(older));                     // one report at a time
+            Assert.True(File.Exists(path));
             Assert.Null(temp.Clean());
             Assert.False(File.Exists(path));
         }
@@ -77,5 +82,26 @@ public class TrayQualityTests
         Assert.Equal("観測品質: 3 件の要確認 — 開く", stopped.QualityLine);
         Assert.Null(TrayMenuState.From(new TrayInputs { Phase = RecorderPhase.Stopped, MayRecord = true, QualityToCheck = 0 }, TrayText.English).QualityLine);
         Assert.False(TrayMenuState.From(new TrayInputs { Phase = RecorderPhase.Stopped, MayRecord = false }, TrayText.English).CanStart);
+    }
+
+    [Fact]
+    public void OnlyTheSegmentSinceTheLastStartCounts()
+    {
+        var reader = new Reader();
+        var lines = reader.ReadEvents(Fixture).Lines;
+        var restarted = lines.Append(lines[0].Replace("\"seq\":1,", "\"seq\":100,")).ToList();
+        var segment = new SegmentReader(restarted);
+        Assert.Null(TrayQuality.Check(segment, Fixture, "en"));    // nothing since the restart
+    }
+
+    private sealed class SegmentReader(List<string> lines) : IRecordingReader
+    {
+        public string Root => "/nowhere";
+        public IReadOnlyList<RecordingInfo> List() => [];
+        public IReadOnlyList<string> Ids() => [Fixture];
+        public bool Exists(string id) => id == Fixture;
+        public RecordingLines ReadEvents(string id, long afterSeq = 0) => new(lines, 0);
+        public long LastSeq(string id) => lines.Count;
+        public string? ReadElementsJson(string id) => null;
     }
 }

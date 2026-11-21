@@ -38,8 +38,8 @@ internal sealed class TrayApp : ApplicationContext
     private DateTimeOffset _statsAt = DateTimeOffset.MinValue;
     private int _statsBusy;
     private TrayIconKind? _shownIcon;
-    private bool _busy; // a long action (purge, restart, export) is running
-    private bool _exiting;
+    private volatile bool _busy; // a long action (purge, restart, export) is running
+    private volatile bool _exiting;
     /// <summary>The observation quality report of the recording the user stopped last, when it had rows.</summary>
     private QualityNotice? _qualityNotice;
     /// <summary>The balloon on screen is the quality notice (a click opens the report).</summary>
@@ -264,8 +264,9 @@ internal sealed class TrayApp : ApplicationContext
     /// and purge).</summary>
     private Task OpenQuality() => Run(async () =>
     {
-        if (_qualityNotice is not { } notice) return;
+        if (_exiting || _qualityNotice is not { } notice) return;
         var path = await Task.Run(() => TrayQuality.Write(_temp, notice));
+        if (_exiting) { DeleteTempFiles(); return; } // signing out meanwhile: never leave the names behind
         using var _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     });
 
@@ -420,6 +421,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (MessageBox.Show(_t.PurgeConfirm, _t.AppTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return;
+        bool wasRunning = _recorder.Phase == RecorderPhase.Running;
         await _recorder.StopAsync(); // the store can only be deleted while nothing holds it open
         try
         {
@@ -436,7 +438,7 @@ internal sealed class TrayApp : ApplicationContext
         }
         finally
         {
-            _recorder.Start(); // a fresh recording with new keys
+            if (wasRunning) _recorder.Start(); // a fresh recording with new keys (only if it was recording before)
         }
     });
 
@@ -463,7 +465,11 @@ internal sealed class TrayApp : ApplicationContext
         _exiting = true;
         _log.Write($"session ending ({e.Reason})");
         _recorder.StopAsync().Wait(TimeSpan.FromSeconds(5));
-        DeleteTempFiles(); // the timeline files hold titles and names: never leave them behind
+        DeleteTempFiles(); // the timeline and quality files hold titles and names: never leave them behind
+        // an action writing a file may still be running (it checks _exiting after writing); delete again once it ended
+        var waited = Stopwatch.StartNew();
+        while (_busy && waited.Elapsed < TimeSpan.FromSeconds(3)) Thread.Sleep(50);
+        DeleteTempFiles();
     }
 
     protected override void Dispose(bool disposing)
