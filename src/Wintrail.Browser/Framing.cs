@@ -36,10 +36,18 @@ public static class Framing
         }
     }
 
+    /// <summary>JSON as written on the wire: non-ASCII as UTF-8, not \uXXXX (a Japanese page title would otherwise grow
+    /// sixfold). Safe here: the bytes go over stdio and a pipe, never into HTML.</summary>
+    private static readonly JsonSerializerOptions Wire = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>The UTF-8 body of a message as <see cref="WriteAsync"/> writes it.</summary>
+    public static byte[] Encode(JsonObject message) => Encoding.UTF8.GetBytes(message.ToJsonString(Wire));
+
     /// <summary>Writes one message (and flushes). Callers serialize writes to one stream themselves.</summary>
+    /// <exception cref="InvalidDataException">the message is larger than <see cref="MaxMessageBytes"/> (nothing is written).</exception>
     public static async Task WriteAsync(Stream s, JsonObject message, CancellationToken ct = default)
     {
-        var body = Encoding.UTF8.GetBytes(message.ToJsonString());
+        var body = Encode(message);
         if (body.Length > MaxMessageBytes) throw new InvalidDataException($"message too large: {body.Length} bytes");
         var frame = new byte[4 + body.Length];
         BinaryPrimitives.WriteInt32LittleEndian(frame, body.Length);

@@ -277,6 +277,42 @@ public sealed class HostRelayTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task OversizedBatchesAreSplitAndAnOversizedEventIsDroppedNeverACrash()
+    {
+        await using var server = BrowserPipe.CreateServer(_pipe);
+        var accept = server.WaitForConnectionAsync();
+        var relay = new HostRelay(_hostIn, _hostOut, ct => BrowserPipe.TryConnectAsync(_pipe, TimeSpan.FromMilliseconds(200), ct),
+            new HostIdentity("msedge.exe", 4242, HostInstall.DevExtensionId))
+        { RetryInterval = TimeSpan.FromMilliseconds(100), HelloWait = TimeSpan.FromMilliseconds(500), MaxOutgoingBytes = 2_000 };
+        var run = relay.RunAsync(CancellationToken.None);
+        await Framing.WriteAsync(_browserWrites, new JsonObject { ["type"] = "hello" });
+        await accept.WaitAsync(TimeSpan.FromSeconds(10));
+        await Read(server); // hello
+        JsonObject Ev(int i, int size) => new() { ["verb"] = "click", ["i"] = i, ["title"] = new string('請', size) };
+        // each of 0..2 fits (~0.8 KB as UTF-8), together they do not; 3 alone is too large; 4 is small
+        await Framing.WriteAsync(_browserWrites, new JsonObject { ["type"] = "events", ["events"] = new JsonArray(Ev(0, 250), Ev(1, 250), Ev(2, 250), Ev(3, 1_000), Ev(4, 1)) });
+        var got = new List<int>();
+        while (got.Count < 4)
+        {
+            var m = await Read(server);
+            Assert.True(Framing.Encode(m!).Length <= 2_000);
+            got.AddRange(m["events"]!.AsArray().Select(e => e!["i"]!.GetValue<int>()));
+        }
+        Assert.Equal([0, 1, 2, 4], got);
+        _browserWrites.Dispose();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, relay.Dropped);
+        Assert.Equal(4, relay.Relayed);
+    }
+
+    [Fact]
+    public void NonAsciiIsWrittenAsUtf8NotEscaped()
+    {
+        var body = Framing.Encode(new JsonObject { ["t"] = "請求書" });
+        Assert.Equal("{\"t\":\"請求書\"}", System.Text.Encoding.UTF8.GetString(body));
+    }
+
+    [Fact]
     public async Task WhenTheRecorderGoesAwayTheExtensionIsToldToStop()
     {
         var server = BrowserPipe.CreateServer(_pipe);

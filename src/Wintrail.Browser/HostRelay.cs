@@ -19,6 +19,8 @@ public sealed class HostRelay(Stream fromBrowser, Stream toBrowser, Func<Cancell
     public const int MaxEventsPerBatch = 100;
 
     public TimeSpan RetryInterval { get; init; } = TimeSpan.FromSeconds(3);
+    /// <summary>Largest message sent to the recorder (a batch above it is split).</summary>
+    public int MaxOutgoingBytes { get; init; } = Framing.MaxMessageBytes;
     /// <summary>How long to wait for the extension's hello (browser name) before connecting without it.</summary>
     public TimeSpan HelloWait { get; init; } = TimeSpan.FromSeconds(2);
     public string Version { get; init; } = "1";
@@ -83,18 +85,40 @@ public sealed class HostRelay(Stream fromBrowser, Stream toBrowser, Func<Cancell
 
     private async Task RelayEvents(JsonArray events, CancellationToken ct)
     {
-        var batch = new JsonArray();
-        foreach (var e in events.Take(MaxEventsPerBatch))
-            if (e is JsonObject o) batch.Add(o.DeepClone());
-        int skipped = events.Count - batch.Count;
-        if (_recorder != null && await ToRecorder(new JsonObject { ["type"] = "events", ["events"] = batch }, ct).ConfigureAwait(false))
+        var batch = events.Take(MaxEventsPerBatch).OfType<JsonObject>().ToList();
+        long dropped = events.Count - batch.Count;
+        if (_recorder == null)
         {
-            Interlocked.Add(ref _relayed, batch.Count);
-            if (skipped > 0) Interlocked.Add(ref _dropped, skipped);
+            await CountDropped(events.Count, ct).ConfigureAwait(false);
             return;
         }
+        var (sent, tooLarge, failed) = await SendSplit(batch, ct).ConfigureAwait(false);
+        Interlocked.Add(ref _relayed, sent);
+        await CountDropped(dropped + tooLarge + failed, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Sends a batch; one that would exceed the frame limit is split in halves, and a single event that alone
+    /// exceeds it is dropped (counted). Never throws for size.</summary>
+    private async Task<(int sent, int tooLarge, int failed)> SendSplit(IReadOnlyList<JsonObject> items, CancellationToken ct)
+    {
+        if (items.Count == 0) return (0, 0, 0);
+        var m = new JsonObject { ["type"] = "events", ["events"] = new JsonArray(items.Select(i => (JsonNode?)i.DeepClone()).ToArray()) };
+        if (Framing.Encode(m).Length > MaxOutgoingBytes)
+        {
+            if (items.Count == 1) return (0, 1, 0);
+            int half = items.Count / 2;
+            var a = await SendSplit(items.Take(half).ToList(), ct).ConfigureAwait(false);
+            var b = await SendSplit(items.Skip(half).ToList(), ct).ConfigureAwait(false);
+            return (a.sent + b.sent, a.tooLarge + b.tooLarge, a.failed + b.failed);
+        }
+        return await ToRecorder(m, ct).ConfigureAwait(false) ? (items.Count, 0, 0) : (0, 0, items.Count);
+    }
+
+    private async Task CountDropped(long n, CancellationToken ct)
+    {
+        if (n <= 0) return;
         long before = Interlocked.Read(ref _dropped);
-        Interlocked.Add(ref _dropped, events.Count);
+        Interlocked.Add(ref _dropped, n);
         if (before == 0 || before / 100 != Dropped / 100) await ToBrowser(Status(), ct).ConfigureAwait(false);
     }
 
@@ -158,7 +182,7 @@ public sealed class HostRelay(Stream fromBrowser, Stream toBrowser, Func<Cancell
     {
         await _browserWrite.WaitAsync(ct).ConfigureAwait(false);
         try { await Framing.WriteAsync(toBrowser, m, ct).ConfigureAwait(false); }
-        catch (IOException) { } // the browser went away; the read loop ends
+        catch (Exception ex) when (ex is IOException or InvalidDataException) { } // the browser went away; the read loop ends
         finally { _browserWrite.Release(); }
     }
 
@@ -169,7 +193,7 @@ public sealed class HostRelay(Stream fromBrowser, Stream toBrowser, Func<Cancell
         if (s == null) return false;
         await _recorderWrite.WaitAsync(ct).ConfigureAwait(false);
         try { await Framing.WriteAsync(s, m, ct).ConfigureAwait(false); return true; }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { return false; }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidDataException) { return false; }
         finally { _recorderWrite.Release(); }
     }
 
