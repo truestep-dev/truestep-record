@@ -13,9 +13,14 @@ open Json.Schema
 let private schema =
     lazy (JsonSchema.FromText(File.ReadAllText(Paths.testFile "ocel/ocel20-structure.schema.json")))
 
+/// JsonSchema.Net 7.x: evaluating a JsonSchema from several threads at once is not thread-safe, so evaluations are
+/// serialised (test classes run in parallel).
+let private evaluateLock = obj ()
+
 let private schemaErrors (json: string) =
     let options = EvaluationOptions(OutputFormat = OutputFormat.List, RequireFormatValidation = true)
-    let result = schema.Value.Evaluate(JsonNode.Parse json, options)
+    let instance = JsonNode.Parse json
+    let result = lock evaluateLock (fun () -> schema.Value.Evaluate(instance, options))
     if result.IsValid then
         []
     else
