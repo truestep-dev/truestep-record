@@ -68,6 +68,8 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         var now = clock();
         var (time, late) = TimeOf(ev["t"], now);
         var tabRef = TabRef(client, tab);
+        // an AI chat page's title is the conversation's title (content): outside the value window only the site's name
+        title = AiChatTitle(url, title, values?.IsActive(time) == true && valueDenyApps?.Contains(client.Exe) != true);
         var app = new RawApp(client.Pid, client.Exe, title, "Chromium");
 
         RawEvent E(RawSubject subject) => new(SourceNames.Browser, time, verb, subject)
@@ -186,6 +188,11 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
     }
 
     /// <summary>The chat site: scheme + host (+ port) of the reduced URL.</summary>
+    /// <summary>The title of a page as recorded: on an AI chat site (shared/tool-catalog.json) it is the conversation's
+    /// title, kept only inside the value window; otherwise the site's name ("ChatGPT").</summary>
+    internal static string? AiChatTitle(string url, string? title, bool valueWindow) =>
+        title != null && !valueWindow && Lineage.ToolCatalog.OfUrl(url) is { Role: "ai_chat" } site ? site.Name : title;
+
     internal static string SiteOf(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Authority) : url;
 

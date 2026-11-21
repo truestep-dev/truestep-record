@@ -28,6 +28,28 @@ public static class ToolCatalog
         return d;
     }
 
+    private static readonly List<(string domain, Tool tool)> Domains = LoadDomains();
+
+    private static List<(string, Tool)> LoadDomains()
+    {
+        using var s = typeof(ToolCatalog).Assembly.GetManifestResourceStream("tool-catalog.json")!;
+        using var doc = JsonDocument.Parse(s);
+        return doc.RootElement.GetProperty("domains").EnumerateObject()
+            .Select(p => (p.Name.ToLowerInvariant(), new Tool(p.Name, p.Value.GetProperty("role").GetString() ?? "", p.Value.TryGetProperty("name", out var n) ? n.GetString() ?? p.Name : p.Name, false)))
+            .ToList();
+    }
+
+    /// <summary>The tool of a page URL (its host or a parent domain), or null.</summary>
+    public static Tool? OfUrl(string? url)
+    {
+        if (url == null || !Uri.TryCreate(url, UriKind.Absolute, out var u)) return null;
+        var host = u.Host.ToLowerInvariant();
+        return Domains.FirstOrDefault(d => host == d.domain || host.EndsWith("." + d.domain, StringComparison.Ordinal)).tool;
+    }
+
+    /// <summary>An AI chat site: its page titles are conversation titles (content).</summary>
+    public static bool IsAiChatSite(string? url) => OfUrl(url)?.Role == "ai_chat";
+
     public static Tool? Of(string? exe) => exe != null && Exes.TryGetValue(Path.GetFileName(exe.Replace('\\', '/')), out var t) ? t : null;
 
     /// <summary>A tool whose overlay selects a region of the screen: capture tools, and OCR tools that are not

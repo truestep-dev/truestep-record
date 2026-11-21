@@ -482,10 +482,19 @@ public sealed class EventStore : IDisposable
                 for (int i = 0; i < vals.Count; i++)
                     if (vals[i] is JsonObject x && (string?)x["kind"] == "Text") vals[i] = "NotRead";
         }
+        if (o["payload"] is JsonObject ai && ai["promptText"] is JsonObject) ai["promptText"] = "NotRead"; // an AI prompt's text
         bool browser = o["source"] is JsonArray src && src.Any(s => (string?)s == "Browser");
-        if (browser && o["subject"] is JsonObject subj) { subj.Remove("name"); subj.Remove("path"); }
+        // a desktop AI app's message names (kept only in the window; docs/lineage.md)
+        bool aiApp = o["app"]?["exe"] is JsonValue exe && exe.TryGetValue<string>(out var e) && AiChatApps.Contains(e);
+        if ((browser || aiApp) && o["subject"] is JsonObject subj) { subj.Remove("name"); subj.Remove("path"); }
         return o.ToJsonString(JsonOptions);
     }
+
+    /// <summary>The desktop AI chat apps of shared/tool-catalog.json (role ai_chat; a test keeps both in step).</summary>
+    public static readonly IReadOnlySet<string> AiChatApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "ChatGPT.exe", "Claude.exe", "Copilot.exe", "M365Copilot.exe",
+    };
 
     /// <summary>An element entry without names: the descriptor's name and the names in its path.</summary>
     internal static string RedactElementNames(string json)

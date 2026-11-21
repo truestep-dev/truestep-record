@@ -487,7 +487,7 @@ public sealed class InputSource(DesktopContext context) : ISource
     private System.Text.Json.Nodes.JsonObject CapturedEntry(TopWindow w)
     {
         bool recorded = context.Allowed(w.Exe);
-        return CaptureRegion.CapturedEntry(recorded, w.Exe, recorded ? context.Refs.TopLevel(w.Hwnd, Win.ClassName((nint)w.Hwnd)) : null, recorded ? w.Title : null, null);
+        return CaptureRegion.CapturedEntry(recorded, w.Exe, recorded ? context.Refs.TopLevel(w.Hwnd, Win.ClassName((nint)w.Hwnd)) : null, recorded ? (ToolCatalog.Of(w.Exe) is { Role: "ai_chat" } ai ? ai.Name : w.Title) : null, null); // an AI app's title is its conversation
     }
 
     /// <summary>Capture keys: PrintScreen (full screen), Alt+PrintScreen (the window in front), Win+PrintScreen, and

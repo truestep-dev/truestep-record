@@ -369,6 +369,55 @@ public class LineageRecorderTests
         Assert.True(f.LastHadWindowData);
     }
 
+    // ---- AI chats: message names and conversation titles are content (review majors 6, 7)
+
+    [Fact]
+    public void DesktopAiAppMessagesAndTitlesAreDroppedOutsideTheWindow()
+    {
+        var app = new RawApp(5, @"C:\Apps\ChatGPT.exe", "請求書の読み取り - ChatGPT");
+        RawEvent Focus(string controlType, string name) =>
+            new(SourceNames.Uia, T0, "focus", new RawSubject("Element")
+            {
+                Ref = "e3", ControlType = controlType, Name = name,
+                Path = "/Group[@Name='請求書の読み取り']/Text[@Name='金額は 12,300 円です']/Button[@Name='コピーする']",
+            }) { App = app };
+        var outside = new PrivacyFilter(Opts("ChatGPT.exe"));
+        var text = outside.Apply(F(Focus("Text", "金額は 12,300 円です")))!.Event;
+        Assert.Null(text.Subject.Name);
+        Assert.Equal("/Group/Text/Button[@Name='コピーする']", text.Subject.Path);
+        Assert.Equal("ChatGPT", text.App!.Title); // the conversation's title is not kept
+        Assert.Equal("コピーする", outside.Apply(F(Focus("Button", "コピーする")))!.Event.Subject.Name);
+        var title = new RawEvent(SourceNames.WinEvent, T0, "title_change", new RawSubject("Window") { Ref = "w1", Name = "請求書の読み取り - ChatGPT" })
+        { App = app, After = new RawValue.Label("請求書の読み取り - ChatGPT") };
+        var t = outside.Apply(F(title))!.Event;
+        Assert.Equal("ChatGPT", t.Subject.Name);
+        Assert.Equal("ChatGPT", ((RawValue.Label)t.After!).Text);
+        // inside the value window the message names are kept, and the event is flagged for the short retention
+        var inside = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["ChatGPT.exe"], StringComparer.OrdinalIgnoreCase), HashKey = Key, ValuePermission = new FakePermission(T0.AddMinutes(-1), T0.AddMinutes(5)) });
+        Assert.Equal("金額は 12,300 円です", inside.Apply(F(Focus("Text", "金額は 12,300 円です")))!.Event.Subject.Name);
+        Assert.True(inside.LastHadWindowData);
+        // element table: labels only, the app's name as the title
+        Assert.Null(outside.RedactAiStep(new PathStepInfo("Text", Name: "金額は 12,300 円です"), "ChatGPT.exe").Name);
+        Assert.Equal("Send", outside.RedactAiStep(new PathStepInfo("Button", Name: "Send"), "ChatGPT.exe").Name);
+        Assert.Equal("Total", outside.RedactAiStep(new PathStepInfo("Text", Name: "Total"), "EXCEL.EXE").Name);
+    }
+
+    [Fact]
+    public void RetentionRedactsAiAppNamesAndPromptTextAndKnowsTheCatalogsApps()
+    {
+        foreach (var exe in new[] { "ChatGPT.exe", "Claude.exe", "Copilot.exe", "M365Copilot.exe" })
+            Assert.Equal(ToolCatalog.IsAiChatApp(exe), Wintrail.Store.EventStore.AiChatApps.Contains(exe));
+    }
+
+    [Fact]
+    public void AiChatPageTitlesAreTheSiteNameOutsideTheWindow()
+    {
+        Assert.Equal("ChatGPT", Sources.Browser.BrowserEventMap.AiChatTitle("https://chatgpt.com/c/:id", "請求書の読み取り", valueWindow: false));
+        Assert.Equal("請求書の読み取り", Sources.Browser.BrowserEventMap.AiChatTitle("https://chatgpt.com/c/:id", "請求書の読み取り", valueWindow: true));
+        Assert.Equal("受注一覧", Sources.Browser.BrowserEventMap.AiChatTitle("https://orders.example.com/orders", "受注一覧", valueWindow: false));
+        Assert.Equal("Claude", Sources.Browser.BrowserEventMap.AiChatTitle("https://claude.ai/chat/:id", "x", valueWindow: false));
+    }
+
     private sealed class FakePermission(DateTimeOffset from, DateTimeOffset until) : IValuePermission
     {
         public bool IsActive(DateTimeOffset at) => at >= from && at < until;

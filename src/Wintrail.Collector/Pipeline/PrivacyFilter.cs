@@ -103,6 +103,21 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         // names the browser probe took from page content while the window was on, but the window is not on at the
         // event's time (it ended in between): the subject without them
         if (browser && s.HasContentNames && !pageText) s = s with { Name = s.LabelOnlyName, Path = s.LabelOnlyPath };
+        // AI chats (docs/lineage.md): the conversation's title and the messages shown are content. A desktop AI app's
+        // title is always its name; an AI site's title, and the names of message elements, only inside the value window
+        var aiTool = browser ? Sources.Lineage.ToolCatalog.OfUrl(e.Subject.Url) : Sources.Lineage.ToolCatalog.Of(app?.Exe);
+        if (aiTool?.Role != "ai_chat") aiTool = null;
+        bool aiWindow = browser ? pageText
+            : app != null && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
+        bool gateAiNames = aiTool != null && !browser && !aiWindow;
+        var after = e.After;
+        if (aiTool != null && (!browser || !aiWindow))
+        {
+            if (app != null) app = app with { Title = aiTool.Name };
+            if (s.Kind is "Window" or "Dialog") s = s with { Name = aiTool.Name };
+            if (e.Verb == "title_change" && after is RawValue.Label) after = new RawValue.Label(aiTool.Name);
+        }
+        if (gateAiNames && s.Kind == "Element") s = s with { Name = AiAppName(s.ControlType, s.Name) };
         var filtered = e with
         {
             App = app,
@@ -111,17 +126,18 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             Subject = s with
             {
                 Name = Text(s.Name), AutomationId = Text(DomId(app?.Exe, s.AutomationId)), ClassName = Text(s.ClassName),
-                Path = s.Kind == "Element" ? ElementPathOf(s.Path, app?.Exe) : PathOf(s.Path), Url = browser ? PageUrl(s.Url) : UrlOf(s.Url),
+                Path = s.Kind == "Element" ? ElementPathOf(s.Path, app?.Exe, gateAiNames) : PathOf(s.Path), Url = browser ? PageUrl(s.Url) : UrlOf(s.Url),
                 ConversationHash = AiHash.IsHash(s.ConversationHash) ? s.ConversationHash : null,
             },
             Before = browser ? PageValue(e.Before, pageText) : Value(e.Before, values),
-            After = browser ? PageValue(e.After, pageText) : Value(e.After, values),
+            After = browser ? PageValue(after, pageText) : Value(after, values),
             Payload = AiPromptPayload(e.Payload, browser ? pageText : window, browser ? null : app?.Exe) ?? Payload(e.Payload),
         };
         // a browser event mapped with content names is flagged even when they were dropped here: the element table
         // entry the probe registered may hold them
         LastHadWindowData = browser ? pageText || e.Subject.HasContentNames
-            : (values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain)) || filtered.Payload?["promptText"] is JsonObject;
+            : (values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain)) || filtered.Payload?["promptText"] is JsonObject
+              || (aiTool != null && aiWindow && s.Kind == "Element"); // message names of an AI app kept in the window
         return f with { Event = filtered };
     }
 
@@ -168,16 +184,31 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// <summary>An element path ("/Pane[@AutomationId='form']/Edit[@Name='…']"): each step's Name goes through
     /// <see cref="Text"/>, exactly as in the element table (<see cref="RedactStep(PathStepInfo)"/>). A path that does not
     /// parse is redacted as a whole.</summary>
-    internal string? ElementPathOf(string? p, string? exe = null)
+    internal string? ElementPathOf(string? p, string? exe = null, bool gateAiNames = false)
     {
         if (p == null) return null;
         var steps = ElementPath.tryParse(p);
         if (steps == null) return Text(p);
-        return Cap(ElementPath.render(ListModule.OfSeq(steps.Value.Select(st => RedactSchemaStep(st, exe)))));
+        return Cap(ElementPath.render(ListModule.OfSeq(steps.Value.Select(st => RedactSchemaStep(gateAiNames ? new PathStep(st.controlType, st.automationId, AiAppName(st.controlType, st.name?.Value) is { } n ? FSharpOption<string>.Some(n) : null, st.className, st.index) : st, exe)))));
     }
 
     /// <summary>A path step as recorded: its Name, AutomationId and class name redacted and capped like any label
     /// (in Chromium browsers, a data-like DOM id dropped: <see cref="DomId"/>).</summary>
+    /// <summary>Control types whose names are UI labels in an AI chat app (buttons, menus, tabs); every other element's
+    /// name there may be a message (text, list items, groups of the conversation) and is dropped outside the value window.</summary>
+    private static readonly HashSet<string> AiLabelTypes = new(StringComparer.Ordinal)
+    {
+        "Button", "SplitButton", "MenuItem", "Menu", "MenuBar", "TabItem", "Tab", "ToolBar", "TitleBar", "CheckBox", "RadioButton", "ComboBox", "Window",
+    };
+
+    /// <summary>The name of an element of an AI chat app as recorded outside the value window: labels only.</summary>
+    internal static string? AiAppName(string? controlType, string? name) => controlType != null && AiLabelTypes.Contains(controlType) ? name : null;
+
+    /// <summary>An element-table path step of <paramref name="exe"/>: in an AI chat app, the names of message elements are
+    /// dropped (the table is not time-boxed; docs/lineage.md).</summary>
+    internal PathStepInfo RedactAiStep(PathStepInfo s, string exe) =>
+        Sources.Lineage.ToolCatalog.IsAiChatApp(exe) ? RedactStep(s with { Name = AiAppName(s.ControlType, s.Name) }, exe) : RedactStep(s, exe);
+
     internal PathStepInfo RedactStep(PathStepInfo s, string? exe = null) =>
         s with { Name = Text(s.Name), AutomationId = Text(DomId(exe, s.AutomationId)), ClassName = Text(s.ClassName) };
 
