@@ -2,7 +2,7 @@
 // script), filters, rate-limits and batches events. Nothing it receives from the host makes it act on a page.
 
 import { Batcher, RateLimiter } from './flow.ts';
-import { allowsHost, matchPatterns, observing, OFF, sanitizePolicy, valuesActive, type Policy } from './policy.ts';
+import { allowsHost, existingTabInjections, matchPatterns, observing, OFF, sanitizePolicy, valuesActive, type Policy } from './policy.ts';
 import type { ContentPolicy, PageEvent } from './protocol.ts';
 import { prepareEvent, revokedPatterns, senderKind, tabTitleFor } from './relay.ts';
 import { redact } from './redact.ts';
@@ -110,9 +110,12 @@ async function applyNow(): Promise<void> {
     if (policy.dialogs) scripts.push({ id: DIALOGS_ID, matches: granted, js: ['dialogs-main.js'], runAt: 'document_start', allFrames: true, world: 'MAIN', persistAcrossSessions: false });
     await chrome.scripting.registerContentScripts(scripts).catch((e) => (lastError = String(e)));
     const tabs = await chrome.tabs.query({ url: granted }).catch(() => [] as chrome.tabs.Tab[]);
+    // tabs already open: a registered script only runs on the next load. The dialog wrapper must be injected too —
+    // pages loaded before the policy arrived would otherwise never report a JS dialog.
     for (const tab of tabs) {
       if (tab.id === undefined || tab.incognito) continue;
-      await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['content.js'] }).catch(() => {});
+      for (const inj of existingTabInjections(policy.dialogs))
+        await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: [inj.file], world: inj.world }).catch(() => {});
     }
   }
   const all = await chrome.tabs.query({}).catch(() => [] as chrome.tabs.Tab[]);
