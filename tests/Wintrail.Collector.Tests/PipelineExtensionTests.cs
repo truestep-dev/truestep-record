@@ -160,3 +160,39 @@ public class PauseCutoffTests
         Assert.Equal(T0.AddMilliseconds(100), DateTimeOffset.Parse((string)key["t"]!, System.Globalization.CultureInfo.InvariantCulture));
     }
 }
+
+/// <summary>Review 3, minor 2: the cutoff fell back to "now" when the pause start was unknown or in the future.</summary>
+public class PauseFallbackTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "wintrail-pause-" + Guid.NewGuid().ToString("N"));
+    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+
+    private static readonly DateTimeOffset Now = new(2026, 11, 21, 12, 0, 0, TimeSpan.FromHours(9));
+
+    [Fact]
+    public void CutoffIsThePauseStartOrEverythingHeld()
+    {
+        Assert.Equal(Now.AddSeconds(-1), RecordingPipeline.PauseCutoff(Now.AddSeconds(-1), Now));
+        Assert.Equal(DateTimeOffset.MinValue, RecordingPipeline.PauseCutoff(null, Now));               // unknown: drop all held
+        Assert.Equal(DateTimeOffset.MinValue, RecordingPipeline.PauseCutoff(Now.AddMinutes(5), Now));  // future: drop all held
+        var f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500));
+        f.Push(new RawEvent(SourceNames.Input, Now.AddMilliseconds(-900), "key", new RawSubject("Element") { Ref = "e1" }) { App = new RawApp(1, "a.exe") });
+        Assert.Empty(f.FlushBefore(RecordingPipeline.PauseCutoff(null, Now), out int dropped));
+        Assert.Equal(1, dropped);
+    }
+
+    [Fact]
+    public void PausedSinceIsTheFlagsWriteTimeWhenSensible()
+    {
+        var store = new Wintrail.Collector.Recording.RecordingStore(_root);
+        Assert.Null(store.PausedSince());                                         // not paused
+        store.SetPaused(true);
+        var since = store.PausedSince();
+        Assert.NotNull(since);
+        Assert.InRange(DateTimeOffset.Now - since!.Value, TimeSpan.FromSeconds(-1), TimeSpan.FromMinutes(1));
+        File.SetLastWriteTimeUtc(store.ControlFile, DateTime.UtcNow.AddHours(1));  // clock skew / copied file
+        Assert.Null(store.PausedSince());
+        store.SetPaused(false);
+        Assert.Null(store.PausedSince());
+    }
+}

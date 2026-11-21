@@ -126,7 +126,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                         {
                             // the flag is polled once a second: what happened after the pause began is still held by
                             // the fusion stage (1.5 s) and is discarded, not written
-                            var since = options.PausedSince() is { } s && s <= now ? s : now;
+                            var since = PauseCutoff(options.PausedSince(), now);
                             EmitAll(fusion.FlushBefore(since, out _));
                             while (channel.Reader.TryRead(out var late)) if (late.Time < since) EmitAll(fusion.Push(late));
                             EmitAll(fusion.FlushBefore(since, out _));
@@ -162,6 +162,14 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             options.Log($"recording {options.RecordingId}: {writer.Written} events written, {privacy.Dropped} filtered by privacy rules, {ChannelDropped} dropped (channel full)");
         }
     }
+
+    /// <summary>
+    /// From when held events are discarded on noticing a pause: the pause's start when it is known and not in the
+    /// future; otherwise everything still held (the flag is noticed up to a second late, so "now" would let that second
+    /// through).
+    /// </summary>
+    internal static DateTimeOffset PauseCutoff(DateTimeOffset? pausedSince, DateTimeOffset now) =>
+        pausedSince is { } s && s <= now ? s : DateTimeOffset.MinValue;
 
     /// <summary>Fills <c>subject.path</c> of an element event from the catalog when a source learned the path after it
     /// reported the event (paths are computed off the event path; the reorder hold gives them time to arrive).</summary>

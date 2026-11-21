@@ -50,11 +50,19 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
 
     public bool IsPaused(DateTimeOffset now) => ReadPause() is { } p && (p.Until is not { } until || now < until);
 
-    /// <summary>When the pause flag was last written (the start of the current pause), or null when not paused.</summary>
-    public DateTimeOffset? PausedSince()
+    /// <summary>When the pause flag was last written (the start of the current pause), or null when not paused or not
+    /// known (no file, unreadable, or a write time in the future). Callers treat null as "since an unknown time".</summary>
+    public DateTimeOffset? PausedSince() => PausedSince(DateTimeOffset.Now);
+
+    public DateTimeOffset? PausedSince(DateTimeOffset now)
     {
-        if (!IsPaused()) return null;
-        try { return File.Exists(ControlFile) ? new DateTimeOffset(File.GetLastWriteTimeUtc(ControlFile), TimeSpan.Zero).ToLocalTime() : null; }
+        if (!IsPaused(now)) return null;
+        try
+        {
+            if (!File.Exists(ControlFile)) return null;
+            var written = new DateTimeOffset(File.GetLastWriteTimeUtc(ControlFile), TimeSpan.Zero);
+            return written <= now ? written.ToOffset(now.Offset) : null;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
