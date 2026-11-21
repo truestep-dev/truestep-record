@@ -32,7 +32,7 @@ Current version: **`schemaVersion` = "0.2"** (draft, under discussion with downs
 | `session` | string | recording id, `rec-YYYYMMDD-HHMMSS-xxxx` |
 | `source` | `Source[]` | contributing sources, richest first |
 | `app` | `{pid, exe, title?, tech?}` | `exe` is a file name, never a path; `tech` is `AppTech` |
-| `subject` | `{kind, ref?, topLevelRef?, name?, controlType?, automationId?, className?, path?, url?}` | what the event is about |
+| `subject` | `{kind, ref?, topLevelRef?, name?, controlType?, automationId?, className?, path?, url?, conversationHash?, turnIndex?}` | what the event is about (`conversationHash` / `turnIndex`: `AiTurn` subjects only) |
 | `verb` | string | snake_case action (open set, see below) |
 | `actor` | `"user"` \| `"app"` \| `"system"` | who acted, derived by wintrail (absent = unknown); see *Causality and actor* |
 | `before`, `after` | `ValueRepr` | for changes |
@@ -47,10 +47,10 @@ Enumerations (fieldless unions):
 
 * `Source`: `WinEvent` `Uia` `Msaa` `Win32` `Com` `Clipboard` `FileSystem` `Session` `Shell` `Wmi` `Input` `Browser` `Ime` `Recorder`
 * `AppTech`: `Win32` `Wpf` `WinForms` `Vb6` `Delphi` `Java` `Chromium` `Office` `Uwp` `Unknown`
-* `SubjectKind`: `Window` `Dialog` `Element` `Clipboard` `File` `Workbook` `Sheet` `Range` `Session` `Process` `Ime` `Recording` `Source`
+* `SubjectKind`: `Window` `Dialog` `Element` `Clipboard` `File` `Workbook` `Sheet` `Range` `Session` `Process` `Ime` `Recording` `Source` `AiTurn`
 
 `subject.ref` is a short, recording-local reference: `w…` window, `e…` element, `d…` dialog, `t…` browser tab
-(browser probe). `subject.url` never contains a query string or fragment; browser-probe URLs are also reduced to
+(browser probe), `a…` one turn (prompt + answer) of an AI chat. `subject.url` never contains a query string or fragment; browser-probe URLs are also reduced to
 origin + path with identifier- and name-like segments written as `:id` / `:email` / `:name` / `:q`; the one exception
 to "no fragment" is a single-page application's hash route (`#/orders/:id`), reduced the same way
 ([browser.md](browser.md#urls-and-titles)).
@@ -66,6 +66,11 @@ It is absent when the source does not know the top level (and on windows and dia
 * **Element** subjects: an element path, see [Element paths](#element-paths).
 * **File** / **Workbook** subjects: the file path, with `~` for the user profile directory
   (`~\Documents\invoices\invoice-2026-12.xlsx`).
+
+**AiTurn** subjects ([browser.md](browser.md#ai-chats)) are one turn of an AI chat: `ref` `a…` (one per conversation
+and turn: the prompt, its answer and copies out of it share it), `topLevelRef` the browser tab, `url` the reduced chat
+URL, `conversationHash` a keyed hash (HMAC-SHA256, first 16 bytes as 32 lower-case hex characters) of the conversation
+id — absent when the id is not known or no hash key was available —, `turnIndex` the 1-based turn (the n-th prompt).
 
 ### `ValueRepr`
 
@@ -89,7 +94,7 @@ verbs written or reserved today, by family:
 
 | Family | Verbs | Payload `kind` and fields |
 |---|---|---|
-| **Input facts** (the user did something) | `click` `double_click` `right_click` `key` `shortcut` `paste` `copy` `cut` | `Input`: `keys?` — never typed text, see *Keyboard facts* below. The verb carries the kind. |
+| **Input facts** (the user did something) | `click` `double_click` `right_click` `key` `shortcut` `paste` `copy` `cut` | `Input`: `keys?` — never typed text, see *Keyboard facts* below; `aiTurn?` — on a `copy` out of an AI chat answer, the turn's `a…` ref. The verb carries the kind. |
 | **Element** (UI Automation / WinEvent) | `focus` `value_change` `name_change` `toggle_change` `selection_change` `expand_change` `invoke` `itemstatus_change` `enabled_change` `structure_change` `text_change` | `Element`: `property?`, `frameworkId?` |
 | **Window** | `window_show` `window_hide` `window_destroy` `foreground` `title_change` `window_flash` | `Window`: `hwnd?`, `ownerRef?`, `modal?` |
 | **Dialog** | `dialog_open` `dialog_close` | `Dialog`: `title?`, `className?`, `buttons[]`, `text[]`, `owner?` (`{pid, exe, title?}`), `modal?` |
@@ -101,6 +106,7 @@ verbs written or reserved today, by family:
 | **Process** | `app_responsiveness` | `Responsiveness`: `state` (`Responsive` `Slow` `NotResponding`), `pingMs` |
 | | `process_start` `process_exit` | `Process`: `exitCode?` |
 | **Browser page** (browser probe, [browser.md](browser.md)) | `navigate` `tab_activate` (subject: the tab, `Window` `t…`), `submit` `alert_show` (subject: a DOM element); also `click` `invoke` `focus` `value_change` `toggle_change` `itemstatus_change` `title_change` `dialog_open` `dialog_close` | none (`navigate`, `tab_activate`); `Element` with `frameworkId` `DOM` (`property`: `value`, `checked`, `aria-invalid`, or the live role for `alert_show`); `Input`; `Dialog` |
+| **AI chat** (browser probe, [browser.md](browser.md#ai-chats)) | `ai_prompt` `ai_answer` (subject: `AiTurn` `a…`); `copy` out of an answer (subject: the copy button or the answer element) | `AiPrompt`: `site` (origin), `promptKind` (`ocr` `transcribe` `translate` `summarize` `table` `extract` `code` `other`), `promptHash?` (32 hex, keyed), `promptText` (`ValueRepr`: `Text` only inside the value window, else `NotRead`), `attachments[]` of `{kind` (`image` `file` `clipboard_image`)`, nameHash?, size?, mtime?, clipSeq?}`; `AiAnswer`: `turnIndex`; `Input` with `aiTurn` (the turn's `a…` ref) on the copy |
 | **Recorder** | `mark` | `Mark`: `label` |
 | | `recording_state` | `Recording`: `state` (`Started` `Paused` `Resumed` `Stopped`), `reason?` |
 | | `values_on` `values_off` | `Recording`: `state` (`Started` for on, `Stopped` for off), `reason?` (on: `"15 min, until 10:20:00"`; off: `expired` `stopped` `restarted` `paused` `session` `recording stopped`), `since?` (off: the window's start). Edges of the user's time-boxed value recording ([context.md](context.md#value-recording)). `subject.ref` = `"v-<id>"` pairs the on and off of one window (a renewal writes the old window's off after the new window's on); `t` = the window's own start and end. Values of events between them (by time) may be `Text`. `actor`: `system` |
@@ -409,7 +415,12 @@ last responsiveness. The fold is pure and deterministic: the same events always 
 * Additive within the 0.2 draft (no shape change): the browser probe's verbs `navigate`, `tab_activate`, `submit`,
   `alert_show` and the `t…` ref prefix for browser tabs; the `Browser` source was already in the enumeration.
 
-* Additive within the 0.2 draft: `HealthState` `Disabled` — a source turned off by the user's settings (no folder for
+* Additive within the 0.2 draft: AI chats — `SubjectKind` `AiTurn` with the `a…` ref prefix and the optional subject
+  fields `conversationHash` / `turnIndex`; verbs `ai_prompt` / `ai_answer` with the payloads `AiPrompt` / `AiAnswer`;
+  the optional `Input` field `aiTurn`.
+
+* Additive within the 0.2 draft: `HealthState` `Disabled`
+ — a source turned off by the user's settings (no folder for
   file events, Excel not allowed, the responsiveness ping disabled). Unlike `Unavailable` (the source cannot see), it
   is not a problem.
 

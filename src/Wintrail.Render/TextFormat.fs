@@ -127,9 +127,8 @@ let private details (e: Event) =
           match aiTurn with
           | Some a -> yield "from " + Text.token a
           | None -> () ]
-    | Some(Payload.AiPrompt(site, kind, _, text, attachments)) ->
-        [ yield Text.quote site
-          yield Text.token kind
+    | Some(Payload.AiPrompt(_, kind, _, text, attachments)) -> // the site is the URL shown before
+        [ yield Text.token kind
           match text with
           | ValueRepr.Text _ -> yield value text
           | _ -> ()
