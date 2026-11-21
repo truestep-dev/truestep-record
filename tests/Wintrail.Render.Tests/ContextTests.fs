@@ -284,6 +284,22 @@ let ``a capture of a browser says that web page content is not read there`` () =
     let other = ForegroundCapture.Create("notepad.exe", "a.txt - Notepad", [ CapturedElement.Create(0, "Window", "a.txt - Notepad", null, null, null) ], false, false)
     Assert.DoesNotContain("Web page content", (build { input (upTo 24L) error Lang.En "" 15 with capture = Some other }).markdown)
 
+/// JS dialogs from the browser probe (a fixture cut from a recording): the message is in `after` (recorded only in the
+/// value window), and the close carries the answer. Both are shown; the close line does not repeat the page URL.
+[<Fact>]
+let ``js dialogs show their message and the answer`` () =
+    let evs = File.ReadAllLines(Path.Combine(repoRoot, "tests", "Wintrail.Render.Tests", "fixtures", "js-dialogs.jsonl")) |> Json.parseJsonl
+    let pack = build { input evs error Lang.En "Why was the order not deleted?" 15 with elements = None }
+    golden "context-js-dialogs-en.md" pack.markdown
+    Assert.Contains("message (recorded during the permitted period) \"受注 48213 を削除しますか?\"", pack.markdown)
+    Assert.Contains("dialog closed \"confirm\" (answer: \"Cancel\")", pack.markdown)
+    Assert.Contains("with \"Cancel\"", pack.markdown)                          // the related-data entry uses the answer, not the click
+    Assert.DoesNotContain("dialog closed \"alert\" \"http", pack.markdown)
+    golden "context-js-dialogs-ja.md" (build { input evs error Lang.Ja "注文が削除されなかった理由" 15 with elements = None }).markdown
+    // outside a window the probe records no message: nothing is shown
+    let noText = evs |> List.map (fun e -> if e.verb = "dialog_open" then { e with after = None } else e)
+    Assert.DoesNotContain("message (recorded", (build { input noText error Lang.En "" 15 with elements = None }).markdown)
+
 [<Fact>]
 let ``browser events are treated like any application`` () =
     let pack = build (input (upTo 24L) howto Lang.En "" 15)
