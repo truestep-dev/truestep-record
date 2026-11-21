@@ -152,7 +152,7 @@ public sealed class Recorder : IDisposable
                 SaveElements = sink.SaveElements,
                 Log = log,
             };
-            var recorder = new Recorder(@lock, () => store.OpenWriter(id, new StoreWriterOptions { Retention = config.Retention, Log = log }), Options, id, store, sources);
+            var recorder = new Recorder(@lock, () => store.OpenWriter(id, new StoreWriterOptions { Retention = config.Retention with { AllowValuesApps = string.Join(",", config.ValueApps) }, Log = log }), Options, id, store, sources);
             @lock = null; // owned by the recorder
             return recorder;
         }

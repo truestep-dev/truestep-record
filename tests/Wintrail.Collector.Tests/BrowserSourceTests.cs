@@ -84,6 +84,10 @@ public class BrowserEventMapTests
         window.Grant(TimeSpan.FromMinutes(5), Now.AddMinutes(-1));
         var inside = new BrowserEventMap(new RefRegistry(), Domains, () => Now, window).Map(LinkClick(), Edge)!;
         Assert.Equal("Yamada Taro", inside.Subject.Name);
+        Assert.True(inside.Subject.HasContentNames);                    // and the label-only subject travels with it
+        Assert.Null(inside.Subject.LabelOnlyName);
+        Assert.DoesNotContain("ACME", inside.Subject.LabelOnlyPath);
+        Assert.False(new BrowserEventMap(new RefRegistry(), Domains, () => Now, window).Map(Click(), Edge)!.Subject.HasContentNames); // a caption is no content
         // a browser on the value deny list: no content names even in the window
         var denied = new BrowserEventMap(new RefRegistry(), Domains, () => Now, window, new HashSet<string>(["MSEDGE.EXE"], StringComparer.OrdinalIgnoreCase))
             .Map(LinkClick(), Edge)!;

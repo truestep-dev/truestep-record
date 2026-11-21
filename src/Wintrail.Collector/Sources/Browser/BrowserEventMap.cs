@@ -150,12 +150,30 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
             }
         var controlType = ControlTypeOf(role);
         steps.Add(new PathStepInfo(controlType, id, name));
+        // the same subject without content names, for a privacy filter that finds the window closed at the event's time
+        string? labelName = null, labelPath = null;
+        bool hasContent = false;
+        if (contentNames)
+        {
+            labelName = NameFor(role, Str(el["name"], MaxLabel), Str(el["nameSource"], 10), false);
+            var labelSteps = new List<PathStepInfo>();
+            if (el["path"] is JsonArray lp)
+                foreach (var p in lp.OfType<JsonObject>().Take(MaxPathSteps - 1))
+                {
+                    var stepRole = Str(p["role"], 40);
+                    labelSteps.Add(new PathStepInfo(ControlTypeOf(stepRole), Str(p["id"], MaxLabel), NameFor(stepRole, Str(p["name"], MaxLabel), Str(p["nameSource"], 10), false)));
+                }
+            labelSteps.Add(new PathStepInfo(controlType, id, labelName));
+            labelPath = PathStepInfo.Render(labelSteps);
+            hasContent = labelName != name || labelPath != PathStepInfo.Render(steps);
+        }
         var info = new ElementInfo { Pid = client.Pid, RuntimeId = $"dom.{client.Exe}.{tab}.{frame}.{doc}.{key}", Name = name, ControlType = controlType, AutomationId = id };
         var r = refs.Element(info, new ElementDescription(id, name, controlType, null, "DOM", steps, client.Exe, null, title));
         return new RawSubject("Element")
         {
             Ref = r, TopLevelRef = tabRef, Name = name, ControlType = controlType, AutomationId = id,
             Path = PathStepInfo.Render(steps), Url = url,
+            HasContentNames = hasContent, LabelOnlyName = hasContent ? labelName : null, LabelOnlyPath = hasContent ? labelPath : null,
         };
     }
 

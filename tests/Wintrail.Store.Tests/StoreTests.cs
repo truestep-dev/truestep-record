@@ -150,6 +150,7 @@ public class RetentionTests
     {
         using var root = new TempRoot();
         using var s = root.Open();
+        LegacyUntil(root, Sample.AddDays(1)); // these rows were written before the has_values flag existed
         var rows = Rows().Select(r => r.Seq switch
         {
             11 => r with { Verb = "values_on", SubjectRef = "v-a" },
@@ -159,9 +160,10 @@ public class RetentionTests
         s.Append("rec-v", rows);
         Assert.Equal(0, s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(6)).EventsDeleted);
         var r = s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
-        Assert.Equal(3, r.EventsDeleted); // seq 13, 14 (value_change) and 20 (name_change); not 5-7, 38-40 (outside)
+        Assert.Equal(1, r.EventsDeleted); // seq 20 (a value as text); not 13 (masked) or 14 (not read), not 5-7, 38-40 (outside)
         var left = s.ReadEvents("rec-v").Lines.Select(EventRow.Parse).Select(x => x.Seq).ToHashSet();
-        Assert.DoesNotContain(13L, left);
+        Assert.Contains(13L, left);
+        Assert.Contains(14L, left);
         Assert.DoesNotContain(20L, left);
         Assert.Contains(11L, left);
         Assert.Contains(5L, left);
@@ -176,6 +178,7 @@ public class RetentionTests
     {
         using var root = new TempRoot();
         using var s = root.Open();
+        LegacyUntil(root, Sample.AddDays(1));
         s.Append("rec-r", Rows().Select(r => r.Seq switch
         {
             11 => r with { Verb = "values_on", SubjectRef = "v-a" },
@@ -187,14 +190,14 @@ public class RetentionTests
         s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
         var left = s.ReadEvents("rec-r").Lines.Select(EventRow.Parse).Select(x => x.Seq).ToHashSet();
         Assert.DoesNotContain(20L, left);                              // inside v-b, after v-a's late off
-        Assert.DoesNotContain(13L, left);
+        Assert.Contains(13L, left);                                    // masked: not window data
         Assert.Contains(38L, left);                                    // outside both
         Assert.Contains(17L, left);                                    // markers stay
 
         s.Append("rec-c", Rows().Select(r => r.Seq == 11 ? r with { Verb = "values_on", SubjectRef = "v-c" } : r).ToList());
         s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
         var crashed = s.ReadEvents("rec-c").Lines.Select(EventRow.Parse).Select(x => x.Seq).ToHashSet();
-        Assert.DoesNotContain(38L, crashed);                           // no values_off: up to 60 min after the on
+        Assert.DoesNotContain(45L, crashed);                           // no values_off: up to 60 min after the on
         Assert.Contains(11L, crashed);
         Assert.Contains(5L, crashed);
     }
@@ -206,6 +209,7 @@ public class RetentionTests
     {
         using var root = new TempRoot();
         using var s = root.Open();
+        LegacyUntil(root, Sample.AddDays(1));
         var rows = Rows();
         var start = rows.First(r => r.Seq == 12).T;
         var since = start.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
@@ -214,7 +218,6 @@ public class RetentionTests
             : r).ToList());
         s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
         var left = s.ReadEvents("rec-o").Lines.Select(l => EventRow.TrySeq(l) ?? 21).ToHashSet();
-        Assert.DoesNotContain(13L, left);
         Assert.DoesNotContain(20L, left);
         Assert.Contains(5L, left);
         Assert.Contains(38L, left);
@@ -257,6 +260,56 @@ public class RetentionTests
         using var cmd = raw.CreateCommand();
         cmd.CommandText = "SELECT count(*) FROM events WHERE has_values = 1";
         Assert.Equal(0L, (long)cmd.ExecuteScalar()!);
+    }
+
+    /// <summary>Pretends the store got the has_values flag at <paramref name="at"/>: older rows are "legacy".</summary>
+    private static void LegacyUntil(TempRoot root, DateTimeOffset at)
+    {
+        using var raw = root.Raw();
+        using var cmd = raw.CreateCommand();
+        cmd.CommandText = "UPDATE meta SET value = $v WHERE key = 'values_flag_since'";
+        cmd.Parameters.AddWithValue("$v", at.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(1, cmd.ExecuteNonQuery());
+    }
+
+    /// <summary>Prune-minors 6: the marker pass is for rows written before the flag existed only, and never takes
+    /// masked values or values of --allow-values applications.</summary>
+    [Fact]
+    public void TheMarkerPassSparesNewRowsMaskedValuesAndAllowValuesApps()
+    {
+        using var root = new TempRoot();
+        using var s = root.Open();
+        var rows = Rows().Select(r => r.Seq switch
+        {
+            11 => r with { Verb = "values_on", SubjectRef = "v-a" },
+            21 => r with { Verb = "values_off", SubjectRef = "v-a" },
+            _ => r,
+        }).ToList();
+        s.Append("rec-n", rows);
+        // written after the flag existed (the store was created before Sample): untouched by the marker pass
+        Assert.Equal(0, s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8)).EventsDeleted);
+        LegacyUntil(root, Sample.AddDays(1));
+        var allow = new RetentionPolicy(30, 0, ValueRetainDays: 7) { AllowValuesApps = "SampleOrderApp.exe" };
+        Assert.Equal(0, s.Prune(allow, Sample.AddDays(8)).EventsDeleted); // #20 is SampleOrderApp's: kept
+        Assert.Equal(1, s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8)).EventsDeleted);
+    }
+
+    /// <summary>Prune-minors 5: a second open (another process) after the column exists changes nothing.</summary>
+    [Fact]
+    public void TheFlagMigrationIsIdempotent()
+    {
+        using var root = new TempRoot();
+        string? first;
+        using (var s = root.Open()) first = Meta(root);
+        using (var again = root.Open()) Assert.Equal(first, Meta(root));
+        static string? Meta(TempRoot r)
+        {
+            using var raw = r.Raw();
+            using var cmd = raw.CreateCommand();
+            cmd.CommandText = "SELECT value FROM meta WHERE key = 'values_flag_since'";
+            return cmd.ExecuteScalar() as string;
+        }
+        Assert.NotNull(first);
     }
 
     [Fact]
