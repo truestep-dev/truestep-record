@@ -113,11 +113,17 @@ type CapturedElement =
       controlType: string
       name: string option
       automationId: string option
-      value: CapturedValue }
+      value: CapturedValue
+      /// Repeated siblings shown as one ("ListItem ×42"); 1 = a single element.
+      count: int }
 
     /// For C# callers: null = absent. `value` set = shown; else `withheld` set = withheld; else no value.
     static member Create(depth: int, controlType: string, name: string, automationId: string, value: string, withheld: string) =
-        { depth = depth
+        CapturedElement.Create(depth, controlType, name, automationId, value, withheld, 1)
+
+    static member Create(depth: int, controlType: string, name: string, automationId: string, value: string, withheld: string, count: int) =
+        { count = max 1 count
+          depth = depth
           controlType = (if String.IsNullOrEmpty controlType then "Custom" else controlType)
           name = Option.ofObj name |> Option.filter (fun s -> s <> "")
           automationId = Option.ofObj automationId |> Option.filter (fun s -> s <> "")
@@ -587,7 +593,8 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
             [ for el in cap.elements do
                   let indent = String(' ', 2 * max 0 (min 8 el.depth))
                   let label =
-                      [ Some(Text.token el.controlType); el.name |> Option.map Text.quote; el.automationId |> Option.map (fun a -> "#" + Text.token a) ]
+                      [ Some(Text.token el.controlType); el.name |> Option.map Text.quote; el.automationId |> Option.map (fun a -> "#" + Text.token a)
+                        (if el.count > 1 then Some $"×{el.count}" else None) ]
                       |> List.choose id |> String.concat " "
                   let v =
                       match el.value with

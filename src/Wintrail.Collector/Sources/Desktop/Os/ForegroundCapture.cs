@@ -11,9 +11,10 @@ namespace Wintrail.Collector.Sources.Desktop.Os;
 /// <summary>The window a context pack is about. <see cref="Title"/> is redacted like every recorded label.</summary>
 public sealed record CaptureTarget(long Hwnd, int Pid, string Exe, string? Title);
 
-/// <summary>One element of a captured window. <see cref="Value"/> (redacted) only while values are permitted;
-/// <see cref="Withheld"/> says why a value-bearing element's value was not read.</summary>
-public sealed record CapturedNode(int Depth, string ControlType, string? Name, string? AutomationId, string? Value, string? Withheld);
+/// <summary>One element of a captured window (or <see cref="Count"/> repeated siblings shown as one).
+/// <see cref="Value"/> (redacted) only while values are permitted; <see cref="Withheld"/> says why a value-bearing
+/// element's value was not read.</summary>
+public sealed record CapturedNode(int Depth, string ControlType, string? Name, string? AutomationId, string? Value, string? Withheld, int Count = 1);
 
 /// <summary>A capture, or why there is none (<see cref="Failure"/>: not-windows, no-window, not-allowed, denied-app,
 /// not-responding, timeout, uia-unavailable).</summary>
@@ -26,7 +27,8 @@ public sealed class CaptureOptions
 {
     /// <summary>Allowed and never-recorded applications (the same rules as recording).</summary>
     public required PrivacyOptions Privacy { get; init; }
-    /// <summary>Applications whose values are never read (OUTLOOK.EXE always).</summary>
+    /// <summary>Applications whose values — and content names — are never read (OUTLOOK.EXE always; see
+    /// <see cref="Recording.RecorderPolicy.ValueDenyFor"/>).</summary>
     public IEnumerable<string> ValueDenyApps { get; init; } = [];
     /// <summary>Read values: only while the user's time-boxed value permission is on.</summary>
     public bool Values { get; init; }
@@ -39,12 +41,23 @@ public sealed class CaptureOptions
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(6);
 }
 
+/// <summary>How an element's name may appear in a capture.</summary>
+public enum NameShown
+{
+    /// <summary>Not shown: it may be content (a list row, a cell, text on the page, an edit's text).</summary>
+    Hidden,
+    /// <summary>A label (button, menu, tab, title, column header, the label of an input): the label rule.</summary>
+    Label,
+    /// <summary>Content shown during the value window: the value rule.</summary>
+    Value,
+}
+
 /// <summary>
 /// On-demand read of one window's UI structure for a context pack (docs/context.md). Read-only, like the recorder: no
 /// focus change, no activation, no control patterns — children-only UIA queries with element-scope cache requests,
-/// bounded in depth, count and time, after a responsiveness ping. Values only with <see cref="CaptureOptions.Values"/>
-/// and the value policy (never password fields, deny-listed applications, combo boxes or open dropdowns). Nothing is
-/// written to the store: the result lives only in the produced pack.
+/// bounded in depth, count and time, after a responsiveness ping. Outside the value window only labels are shown
+/// (<see cref="NameRule"/>); values and content only while it is on, never for value-denied applications, password
+/// fields, combo boxes or open dropdowns. Nothing is written to the store: the result lives only in the produced pack.
 /// </summary>
 public static class ForegroundCapture
 {
@@ -54,6 +67,21 @@ public static class ForegroundCapture
         "Progman", "WorkerW", "Windows.UI.Core.CoreWindow", "ForegroundStaging", "XamlExplorerHostIslandWindow",
     };
 
+    /// <summary>Controls whose names are labels: commands, menus, tabs, choices, containers and their titles, column
+    /// headers.</summary>
+    private static readonly HashSet<int> LabelTypes =
+    [
+        50000 /*Button*/, 50002 /*CheckBox*/, 50005 /*Hyperlink*/, 50009 /*Menu*/, 50010 /*MenuBar*/, 50011 /*MenuItem*/,
+        50013 /*RadioButton*/, 50018 /*Tab*/, 50019 /*TabItem*/, 50021 /*ToolBar*/, 50026 /*Group*/, 50031 /*SplitButton*/,
+        50032 /*Window*/, 50033 /*Pane*/, 50034 /*Header*/, 50035 /*HeaderItem*/, 50037 /*TitleBar*/,
+    ];
+
+    /// <summary>Rows and text: collapsed to "ListItem ×42" when their names are hidden.</summary>
+    private static readonly HashSet<int> Collapsible = [50007 /*ListItem*/, 50024 /*TreeItem*/, 50029 /*DataItem*/, 50020 /*Text*/, 50025 /*Custom*/, 50006 /*Image*/];
+
+    /// <summary>Longest text that is taken as the label of an input next to it.</summary>
+    public const int MaxInputLabel = 40;
+
     /// <summary>Why a window of <paramref name="exe"/> must not be read (null = it may be).</summary>
     public static string? Refusal(string exe, PrivacyOptions privacy)
     {
@@ -62,31 +90,54 @@ public static class ForegroundCapture
         return privacy.AllowsApp(file) ? null : "not-allowed";
     }
 
-    /// <summary>A name that is content rather than a label: of an edit or document (or any element with a value),
-    /// of a cell, or of anything inside a document (web page or document text). Shown only with values.</summary>
+    /// <summary>A name that is content rather than a label whatever its control: of an edit or document (or any element
+    /// with a value), of a cell, or of anything inside a document (web page or document text).</summary>
     public static bool NameIsContent(int controlTypeId, bool hasValue, bool insideDocument) =>
         ValuePolicy.NameIsValue(controlTypeId, hasValue) || insideDocument || controlTypeId == 50029; // DataItem
 
     /// <summary>
-    /// The window the user was working in: the first visible, titled top-level window in z-order that does not
-    /// belong to <paramref name="excludePid"/> (the asking app itself) and is not <paramref name="excludeHwnd"/> (the
-    /// terminal running the CLI), the shell's taskbar and desktop, a tool window or a cloaked (hidden) window.
+    /// How a name appears. With values allowed (the value window, an application not value-denied): every name — labels
+    /// by the label rule, everything else by the value rule. Otherwise only labels: names of <see cref="LabelTypes"/>
+    /// (unless content), and a Text of at most <see cref="MaxInputLabel"/> characters next to an edit or combo box (its
+    /// label). List and tree rows, cells, other text and anything inside a document stay hidden.
+    /// </summary>
+    public static NameShown NameRule(int controlTypeId, bool hasValue, bool insideDocument, bool besideInput, int nameLength, bool valuesAllowed)
+    {
+        if (nameLength == 0) return NameShown.Hidden;
+        bool content = NameIsContent(controlTypeId, hasValue, insideDocument);
+        bool label = !content && (LabelTypes.Contains(controlTypeId) || (controlTypeId == UiaIds.TextType && besideInput && nameLength <= MaxInputLabel));
+        if (label) return NameShown.Label;
+        return valuesAllowed ? NameShown.Value : NameShown.Hidden;
+    }
+
+    /// <summary>
+    /// The window the user was working in: the first visible, titled top-level window in z-order that does not belong
+    /// to <paramref name="excludePid"/> (the asking app itself), is not <paramref name="excludeHwnd"/> (the terminal
+    /// running the CLI), the shell's taskbar or desktop, a tool window, a cloaked (hidden) or tiny window. Always-on-top
+    /// windows (overlays, notifications) are passed over while a normal window exists.
     /// </summary>
     public static CaptureTarget? FindTarget(int excludePid, long excludeHwnd = 0)
     {
         if (!OperatingSystem.IsWindows()) return null;
-        nint found = 0;
+        nint normal = 0, topmost = 0;
         PInvoke.EnumWindows((h, _) =>
         {
             nint hwnd = h;
             if (hwnd == (nint)excludeHwnd || !PInvoke.IsWindowVisible(h)) return true;
             if (Win.Pid(hwnd) == excludePid) return true;
             if (ShellClasses.Contains(Win.ClassName(hwnd))) return true;
-            if ((Win.ExStyle(hwnd) & 0x80) != 0) return true; // WS_EX_TOOLWINDOW
-            if (Win.Text(hwnd).Length == 0 || IsCloaked(hwnd)) return true;
-            found = hwnd;
+            int ex = Win.ExStyle(hwnd);
+            if ((ex & 0x80) != 0) return true; // WS_EX_TOOLWINDOW
+            if (Win.Text(hwnd).Length == 0 || IsCloaked(hwnd) || IsTiny(hwnd)) return true;
+            if ((ex & 0x8) != 0) // WS_EX_TOPMOST: only if nothing else is there
+            {
+                if (topmost == 0) topmost = hwnd;
+                return true;
+            }
+            normal = hwnd;
             return false;
         }, 0);
+        var found = normal != 0 ? normal : topmost;
         return found == 0 ? null : FromHandle(found, null);
     }
 
@@ -115,6 +166,9 @@ public static class ForegroundCapture
         return hr.Succeeded && cloaked != 0;
     }
 
+    private static bool IsTiny(nint hwnd) =>
+        PInvoke.GetWindowRect((HWND)hwnd, out var r) && (r.right - r.left < 120 || r.bottom - r.top < 60);
+
     /// <summary>Reads the target window (Windows). Never throws for a refused, hung or vanished window.</summary>
     public static CaptureResult Capture(CaptureTarget target, CaptureOptions o)
     {
@@ -123,14 +177,17 @@ public static class ForegroundCapture
         if (!Win.IsWindow((nint)target.Hwnd)) return CaptureResult.Failed("no-window", target);
         if (!Win.Ping((nint)target.Hwnd, 300)) return CaptureResult.Failed("not-responding", target);
         var filter = new PrivacyFilter(o.Privacy);
-        var policy = new ValuePolicy(o.Values, ["OUTLOOK.EXE", .. o.ValueDenyApps]);
+        var deny = new HashSet<string>(["OUTLOOK.EXE", .. o.ValueDenyApps], StringComparer.OrdinalIgnoreCase);
+        // a value-denied application: structure only, no values and no content names, even in the value window
+        bool values = o.Values && !deny.Contains(target.Exe);
+        var policy = new ValuePolicy(values, deny);
         using var worker = new UiaWorker("capture", o.Timeout);
-        if (!worker.TryRun(c => Walk(c, target, o, policy, filter), out var result, out var error, o.Timeout))
+        if (!worker.TryRun(c => Walk(c, target, o, values, policy, filter), out var result, out var error, o.Timeout))
             return CaptureResult.Failed(error == "uia_timeout" ? "timeout" : "uia-unavailable", target);
         return result ?? CaptureResult.Failed("no-window", target);
     }
 
-    private static CaptureResult Walk(UiaWorker.Ctx c, CaptureTarget target, CaptureOptions o, ValuePolicy policy, PrivacyFilter filter)
+    private static CaptureResult Walk(UiaWorker.Ctx c, CaptureTarget target, CaptureOptions o, bool values, ValuePolicy policy, PrivacyFilter filter)
     {
         var clock = Stopwatch.StartNew();
         var nodes = new List<CapturedNode>();
@@ -138,38 +195,66 @@ public static class ForegroundCapture
         var root = c.Auto.ElementFromHandleBuildCache((nint)target.Hwnd, c.Cache);
         if (root == null) return CaptureResult.Failed("no-window", target);
         var all = c.Auto.CreateTrueCondition();
+        bool Out() => nodes.Count >= o.MaxNodes || clock.Elapsed > o.Budget;
 
-        void Visit(IUIAutomationElement el, int depth, bool insideDocument)
+        string? Name(ElementInfo info, bool insideDocument, bool besideInput) =>
+            NameRule(info.ControlTypeId, info.HasValue, insideDocument, besideInput, info.Name?.Length ?? 0, values && !info.IsPassword) switch
+            {
+                NameShown.Label => filter.Text(info.Name),
+                NameShown.Value => filter.ValueText(info.Name),
+                _ => null,
+            };
+
+        CapturedNode Node(IUIAutomationElement el, ElementInfo info, int depth, bool insideDocument, bool besideInput)
         {
-            if (nodes.Count >= o.MaxNodes || clock.Elapsed > o.Budget) { truncated = true; return; }
-            var info = Uia.Extract(el);
-            bool content = NameIsContent(info.ControlTypeId, info.HasValue, insideDocument);
-            // a content name (shown only with values) is a value: the value rule, not the label rule
-            string? name = !content ? filter.Text(info.Name) : o.Values && !info.IsPassword ? filter.ValueText(info.Name) : null;
             string? value = null, withheld = null;
             if (info.HasValue || info.IsPassword)
             {
-                var (v, deny) = info.IsPassword ? (null, "password") : Uia.ReadValue(el, info, policy, target.Exe);
-                if (deny is "no-value") deny = null;
+                var (v, why) = info.IsPassword ? (null, "password") : Uia.ReadValue(el, info, policy, target.Exe);
+                if (why is "no-value") why = null;
                 value = v != null ? filter.ValueText(v) : null;
-                withheld = value == null ? deny : null;
+                withheld = value == null ? why : null;
             }
-            nodes.Add(new CapturedNode(depth, info.ControlType ?? "Custom", name, filter.Text(info.AutomationId), value, withheld));
-            if (depth >= o.MaxDepth) return; // deeper elements are left out (the pack says how deep it goes)
-            IUIAutomationElementArray? children;
-            try { children = el.FindAllBuildCache(TreeScope.TreeScope_Children, all, c.Cache); }
+            return new CapturedNode(depth, info.ControlType ?? "Custom", Name(info, insideDocument, besideInput), filter.Text(info.AutomationId), value, withheld);
+        }
+
+        void Visit(IUIAutomationElement el, ElementInfo info, int depth, bool insideDocument, bool besideInput)
+        {
+            if (Out()) { truncated = true; return; }
+            nodes.Add(Node(el, info, depth, insideDocument, besideInput));
+            if (depth >= o.MaxDepth) return; // deeper elements are left out
+            IUIAutomationElementArray? found;
+            try { found = el.FindAllBuildCache(TreeScope.TreeScope_Children, all, c.Cache); }
             catch (COMException) { truncated = true; return; }
-            int n = children?.Length ?? 0;
+            int n = found?.Length ?? 0;
             if (n > o.MaxChildren) truncated = true;
-            bool inside = insideDocument || info.ControlTypeId == UiaIds.DocumentType;
+            var children = new List<(IUIAutomationElement el, ElementInfo info)>();
             for (int i = 0; i < Math.Min(n, o.MaxChildren); i++)
             {
-                if (nodes.Count >= o.MaxNodes || clock.Elapsed > o.Budget) { truncated = true; return; }
-                Visit(children!.GetElement(i), depth + 1, inside);
+                var child = found!.GetElement(i);
+                children.Add((child, Uia.Extract(child)));
+            }
+            bool inputHere = children.Any(x => x.info.ControlTypeId is UiaIds.EditType or UiaIds.ComboBoxType);
+            bool inside = insideDocument || info.ControlTypeId == UiaIds.DocumentType;
+            for (int i = 0; i < children.Count; i++)
+            {
+                if (Out()) { truncated = true; return; }
+                var (cel, cinfo) = children[i];
+                // rows and text whose names are hidden: one line per run ("ListItem ×42"), not walked into
+                if (Collapsible.Contains(cinfo.ControlTypeId) && Name(cinfo, inside, inputHere) == null && !cinfo.HasValue && !cinfo.IsPassword)
+                {
+                    int j = i;
+                    while (j + 1 < children.Count && children[j + 1].info.ControlTypeId == cinfo.ControlTypeId
+                           && Name(children[j + 1].info, inside, inputHere) == null && !children[j + 1].info.HasValue) j++;
+                    nodes.Add(new CapturedNode(depth + 1, cinfo.ControlType ?? "Custom", null, null, null, null, j - i + 1));
+                    i = j;
+                    continue;
+                }
+                Visit(cel, cinfo, depth + 1, inside, inputHere);
             }
         }
 
-        Visit(root, 0, false);
-        return new CaptureResult(target, nodes, truncated, o.Values, null);
+        Visit(root, Uia.Extract(root), 0, false, false);
+        return new CaptureResult(target, nodes, truncated, values, null);
     }
 }

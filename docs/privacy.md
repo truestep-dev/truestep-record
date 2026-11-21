@@ -126,9 +126,11 @@ chat. It contains what the recording contains (titles, labels, dialog texts, fil
 except:
 
 * **The window in front, read on demand** when you ask for it (tray checkbox, `wintrail context --capture-foreground`):
-  its UI structure, read once with the recorder's read-only rules, only for allowed applications. Names that are
-  content (edit and document names, cells, text inside a document) and typed values are included **only while value
-  recording is on**, under the same never-read rules. Nothing of it is stored; it exists only in the pack.
+  its UI structure, read once with the recorder's read-only rules, only for allowed applications. Outside value
+  recording only labels are shown (buttons, menus, tabs, titles, column headers, the labels of inputs); list rows,
+  cells, text and anything inside a document are left out. Those names and typed values are included **only while
+  value recording is on**, under the same never-read rules and the recorder's value deny list (a value-denied
+  application is read as structure only). Nothing of it is stored; it exists only in the pack.
 * **The MCP server can never read the screen.** Its `context` tool builds the pack from the recording only and cannot
   start value recording or a capture; values appear only if they were recorded during a value-recording period.
 

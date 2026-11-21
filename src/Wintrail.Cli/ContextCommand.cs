@@ -83,12 +83,14 @@ internal static class ContextCommand
         return 0;
     }
 
-    /// <summary>Applications whose windows may be read: --allow, else those the recording already holds events of
-    /// (they were allowed when recorded). Never-recorded applications stay excluded either way.</summary>
-    internal static HashSet<string> AllowedApps(Args a, IEnumerable<string> lines)
+    /// <summary>Applications whose windows may be read: --allow, else the running recorder's list
+    /// (<see cref="RecorderPolicy"/>), else those the recording holds events of (they were allowed when recorded).
+    /// Never-recorded applications stay excluded either way.</summary>
+    internal static HashSet<string> AllowedApps(Args a, IEnumerable<string> lines, string? root = null)
     {
         var allow = a.List("--allow");
         if (allow.Count > 0) return new(allow, StringComparer.OrdinalIgnoreCase);
+        if (root != null && RecorderPolicy.Load(root) is { AllowedApps.Count: > 0 } policy) return new(policy.AllowedApps, StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var l in lines)
         {
@@ -101,7 +103,7 @@ internal static class ContextCommand
     private static CaptureResult Capture(RecordingStore store, Args a, IEnumerable<string> lines, DateTimeOffset now)
     {
         if (!OperatingSystem.IsWindows()) return CaptureResult.Failed("not-windows");
-        var privacy = new PrivacyOptions { AllowedApps = AllowedApps(a, lines) };
+        var privacy = new PrivacyOptions { AllowedApps = AllowedApps(a, lines, store.Root) };
         // the terminal running this command is in front: read the window behind it
         var target = ForegroundCapture.FindTarget(Environment.ProcessId, ForegroundCapture.CurrentForeground());
         if (target == null) return CaptureResult.Failed("no-window");
@@ -109,7 +111,7 @@ internal static class ContextCommand
         return ForegroundCapture.Capture(target, new CaptureOptions
         {
             Privacy = privacy,
-            ValueDenyApps = a.List("--value-deny"),
+            ValueDenyApps = RecorderPolicy.ValueDenyFor(store.Root, a.List("--value-deny")),
             Values = store.ValuesOnForCapture(now),
         });
     }
@@ -118,6 +120,6 @@ internal static class ContextCommand
         r.Failure is { } why || r.Target == null
             ? Context.ForegroundCapture.Failed(r.Failure ?? "no-window")
             : Context.ForegroundCapture.Create(r.Target.Exe, r.Target.Title,
-                r.Nodes.Select(n => Context.CapturedElement.Create(n.Depth, n.ControlType, n.Name, n.AutomationId, n.Value, n.Withheld)),
+                r.Nodes.Select(n => Context.CapturedElement.Create(n.Depth, n.ControlType, n.Name, n.AutomationId, n.Value, n.Withheld, n.Count)),
                 r.Truncated, r.ValuesIncluded);
 }

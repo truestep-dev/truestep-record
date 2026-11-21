@@ -166,6 +166,7 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
         if (recordingId != null) return StoreAdmin.Delete(Root, Keys, recordingId) ? 1 : 0;
         int n = StoreAdmin.DeleteAll(Root, Keys);
         if (File.Exists(KeyFile)) File.Delete(KeyFile);
+        if (File.Exists(RecorderPolicy.PathFor(Root))) File.Delete(RecorderPolicy.PathFor(Root));
         Values.Stop();
         if (IsPaused()) SetPaused(true, PausedUntil()); // rewritten: a damaged flag that reads as paused becomes a valid one
         else if (File.Exists(ControlFile)) File.Delete(ControlFile);

@@ -92,14 +92,21 @@ UI structure of one window **at that moment**: control types, labels and automat
   *Create*, the dialog itself is in front). In the CLI, the window just behind the terminal (the first visible, titled
   window in z-order that is not the terminal, the shell's taskbar or desktop, a tool window or a hidden one). The
   dialog and the CLI show which window it is (application and title, redacted like recorded titles).
-* **Which applications.** Only applications allowed for recording (tray: its settings; CLI: `--allow`, else the
-  applications the recording holds events of). Never-recorded applications (password managers) are refused, and so
-  is a window that does not answer a 300 ms ping.
+* **Which applications.** Only applications allowed for recording (tray: its settings; CLI: `--allow`, else the list
+  the running recorder was started with — `recorder-policy.json`, written at every start — else the applications the
+  recording holds events of). Never-recorded applications (password managers) are refused, and so is a window that
+  does not answer a 300 ms ping. The value deny list is the recorder's too (Outlook always, plus `wintrail record
+  --value-deny`); a value-denied application is read as structure only, without values or content names, even
+  while value recording is on.
 * **How.** The recorder's read-only rules: children-only UI Automation queries with element-scope cache requests, no
   focus change, no activation, no control patterns (`BannedSymbols.txt` still applies), at most 10 levels, 300
   elements, 60 children per element and 3 seconds (a hung provider is abandoned after 6 s). What is cut off is said.
-* **Labels vs content.** Names of edits and documents, of cells, and of everything inside a document (web page or
-  document text) are content: they are shown only while value recording is on.
+* **Labels vs content.** Outside value recording only **labels** are shown: names of buttons, menus and menu items,
+  tabs, check boxes and radio buttons, toolbars, groups, panes and window titles, column headers, and a short text
+  (40 characters at most) next to an edit or combo box — its label. List and tree rows, cells, other text, the names
+  of edits and documents and everything inside a document (web page or document text) are content and are not
+  shown; runs of such rows become one line (`ListItem ×42`) and are not walked into. While value recording is on
+  (and the application is not value-denied), content names are shown too, by the value rule.
 * **Values.** Typed values are included **only while value recording is on** ([below](#value-recording)), under the
   value policy: never password fields, never applications on the value deny list (Outlook by default), never combo
   boxes or fields whose dropdown is open. Labels are redacted like recorded labels (`~` for the profile, `[email]`,

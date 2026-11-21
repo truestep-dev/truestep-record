@@ -49,7 +49,12 @@ public sealed class ContextAssistant(RecordingStore store, Func<TraySettings> se
         if (target == null) return CaptureResult.Failed("no-window");
         var s = settings();
         var privacy = new PrivacyOptions { AllowedApps = new(s.AllowedApps, StringComparer.OrdinalIgnoreCase) };
-        return ForegroundCapture.Capture(target, new CaptureOptions { Privacy = privacy, Values = ValuesOn(now) });
+        return ForegroundCapture.Capture(target, new CaptureOptions
+        {
+            Privacy = privacy,
+            ValueDenyApps = RecorderPolicy.ValueDenyFor(store.Root), // the recorder's list: Outlook and any added
+            Values = ValuesOn(now),
+        });
     }
 
     /// <summary>Builds the pack from the latest recording; null when nothing has been recorded yet.</summary>
@@ -114,6 +119,6 @@ public sealed class ContextAssistant(RecordingStore store, Func<TraySettings> se
         r.Failure != null || r.Target == null
             ? Context.ForegroundCapture.Failed(r.Failure ?? "no-window")
             : Context.ForegroundCapture.Create(r.Target.Exe, r.Target.Title,
-                r.Nodes.Select(n => Context.CapturedElement.Create(n.Depth, n.ControlType, n.Name, n.AutomationId, n.Value, n.Withheld)),
+                r.Nodes.Select(n => Context.CapturedElement.Create(n.Depth, n.ControlType, n.Name, n.AutomationId, n.Value, n.Withheld, n.Count)),
                 r.Truncated, r.ValuesIncluded);
 }

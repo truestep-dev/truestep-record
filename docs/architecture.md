@@ -248,6 +248,7 @@ closes it. `Wintrail.Com` makes ownership explicit and checks it at build time:
   values.json                       {"id", "state": open|ended, "startedAt", "until", "endedAt"?}: time-boxed value recording
   recorder.lock                     held open (no sharing) by the running recorder: one recorder per directory
   recorder.lock.held                also held open (no sharing) by the running recorder; what `IsHeld` probes
+  recorder-policy.json              allowed / value-denied executables of the last recorder start (for captures)
   tray-settings.json                the tray app's settings and the consent answer
   tray.log, tray.log.1              the tray app's diagnostic log (recorder messages, no event data; 1 MB each)
   recordings\<recordingId>\         recordings of older versions (still read; `wintrail migrate` imports them)

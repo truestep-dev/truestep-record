@@ -103,6 +103,9 @@ public sealed class Recorder : IDisposable
             sources.AddRange(DesktopSources.Create(desktop));
 
             store.Log ??= log;
+            // the lists captures for context packs follow (docs/context.md): the same as this recording's
+            try { new RecorderPolicy(config.AllowedApps, [.. denyValues]).Save(store.Root); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log($"recorder policy not saved: {ex.Message}"); }
             if (config.ResumeOnStart) store.SetPaused(false);
             if (permission is ValuePermission owned)
             {

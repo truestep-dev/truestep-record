@@ -12,11 +12,12 @@
 
 - [観測] 前面のアプリ: SampleOrderApp.exe "Order entry - SampleOrderApp"（09:00:11 から） [#10]
 - [観測] 入力フォーカス: Edit #txtCustomer (SampleOrderApp.exe) [#11]
-- [観測] 前面ウィンドウの内容（相談時にその場で読み取り、記録には保存していない。入力値を含む）: SampleOrderApp.exe "Order entry - SampleOrderApp"、要素 4 個
+- [観測] 前面ウィンドウの内容（相談時にその場で読み取り、記録には保存していない。入力値を含む）: SampleOrderApp.exe "Order entry - SampleOrderApp"、要素 5 個
   - [観測] Window "Order entry - SampleOrderApp"
   - [観測]   Edit #txtCustomer = 入力値 "ACME"
   - [観測]   Edit "Approval PIN" = （パスワード欄: 読み取らない）
   - [観測]   Button "Save" #btnSave
+  - [観測]   ListItem ×42
 
 ## 関連アプリ
 

@@ -136,7 +136,8 @@ let ``values from a permitted period and a foreground capture`` () =
             [ CapturedElement.Create(0, "Window", "Order entry - SampleOrderApp", null, null, null)
               CapturedElement.Create(1, "Edit", null, "txtCustomer", "ACME", null)
               CapturedElement.Create(1, "Edit", "Approval PIN", null, null, "password")
-              CapturedElement.Create(1, "Button", "Save", "btnSave", null, null) ],
+              CapturedElement.Create(1, "Button", "Save", "btnSave", null, null)
+              CapturedElement.Create(1, "ListItem", null, null, null, null, 42) ],
             false,
             true
         )
@@ -144,6 +145,7 @@ let ``values from a permitted period and a foreground capture`` () =
     golden "context-values-ja.md" pack.markdown
     Assert.Contains("入力値（許可期間中に記録） \"1200\"", pack.markdown)
     Assert.Contains("パスワード欄", pack.markdown)
+    Assert.Contains("ListItem ×42", pack.markdown)
     Assert.Contains(pack.allItems, fun (_, it) -> it.id = "now.capture")
     let failed = build { input (upTo 20L) error Lang.En "" 15 with capture = Some(ForegroundCapture.Failed "not-allowed") }
     Assert.Contains("The foreground window was not read (the application is not allowed for recording)", failed.markdown)

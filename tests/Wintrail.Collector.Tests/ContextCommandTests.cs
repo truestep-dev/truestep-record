@@ -44,6 +44,52 @@ public class ContextCommandTests
             Sources.Desktop.ClipboardPolicy.Decide(["CF_UNICODETEXT", .. ClipboardText.PrivateFormats], 0, 0, true, "wintrail.exe"));
     }
 
+    /// <summary>Review major 6: outside the value window only labels are shown; rows, cells and text are hidden.</summary>
+    [Theory]
+    [InlineData(50000, false, false, false, false, NameShown.Label)]   // Button
+    [InlineData(50011, false, false, false, false, NameShown.Label)]   // MenuItem
+    [InlineData(50019, false, false, false, false, NameShown.Label)]   // TabItem
+    [InlineData(50035, false, false, false, false, NameShown.Label)]   // HeaderItem (column header)
+    [InlineData(50032, false, false, false, false, NameShown.Label)]   // Window title
+    [InlineData(50007, false, false, false, false, NameShown.Hidden)]  // ListItem: a row is content
+    [InlineData(50024, false, false, false, false, NameShown.Hidden)]  // TreeItem
+    [InlineData(50029, false, false, false, false, NameShown.Hidden)]  // DataItem (cell)
+    [InlineData(50020, false, false, false, false, NameShown.Hidden)]  // Text on its own
+    [InlineData(50020, false, false, true, false, NameShown.Label)]    // Text next to an edit: its label
+    [InlineData(50004, false, false, false, false, NameShown.Hidden)]  // Edit: its name can be its text
+    [InlineData(50000, false, true, false, false, NameShown.Hidden)]   // a button inside a web page / document
+    [InlineData(50007, false, false, false, true, NameShown.Value)]    // value window: rows by the value rule
+    [InlineData(50000, false, false, false, true, NameShown.Label)]    // value window: labels stay labels
+    public void NamesFollowTheLabelOrValueRule(int controlType, bool hasValue, bool insideDocument, bool besideInput, bool values, NameShown expected) =>
+        Assert.Equal(expected, ForegroundCapture.NameRule(controlType, hasValue, insideDocument, besideInput, 12, values));
+
+    [Fact]
+    public void LongTextNextToAnInputIsNotALabel() =>
+        Assert.Equal(NameShown.Hidden, ForegroundCapture.NameRule(50020, false, false, true, ForegroundCapture.MaxInputLabel + 1, false));
+
+    /// <summary>Review major 5: captures follow the recorder's value deny list (Outlook always).</summary>
+    [Fact]
+    public void CapturesUseTheRecordersValueDenyList()
+    {
+        var root = Directory.CreateTempSubdirectory("wintrail-policy-");
+        try
+        {
+            Assert.Equal(["OUTLOOK.EXE"], Recording.RecorderPolicy.ValueDenyFor(root.FullName));
+            new Recording.RecorderPolicy(["EXCEL.EXE", "crm.exe"], ["OUTLOOK.EXE", "crm.exe"]).Save(root.FullName);
+            var deny = Recording.RecorderPolicy.ValueDenyFor(root.FullName, ["bank.exe"]);
+            Assert.True(deny.SetEquals(["OUTLOOK.EXE", "CRM.EXE", "bank.exe"]));
+            var lines = File.ReadAllLines(Path.Combine(Repo.Root, "samples", "events-sample.jsonl"));
+            Assert.True(ContextCommand.AllowedApps(Args.Parse(["context"]), lines, root.FullName).SetEquals(["EXCEL.EXE", "crm.exe"]));
+            var store = new Recording.RecordingStore(root.FullName);
+            store.Purge();
+            Assert.Null(Recording.RecorderPolicy.Load(root.FullName));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void CaptureMayReadOnlyApplicationsTheRecordingAllowed()
     {

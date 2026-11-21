@@ -64,3 +64,4 @@ UnregisterClass
 ToUnicodeEx
 DwmGetWindowAttribute
 DWMWINDOWATTRIBUTE
+GetWindowRect
