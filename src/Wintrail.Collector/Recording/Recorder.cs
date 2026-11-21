@@ -81,6 +81,7 @@ public sealed class Recorder : IDisposable
         {
             IValuePermission permission = config.ValuePermission ?? store.Values;
             var denyValues = new HashSet<string>(["OUTLOOK.EXE", .. config.ValueDenyApps], StringComparer.OrdinalIgnoreCase);
+            var aiTitles = new Sources.Lineage.AiTabTitles(); // in memory only (docs/lineage.md)
             var privacy = new PrivacyOptions
             {
                 ValueDenyApps = denyValues,
@@ -90,6 +91,7 @@ public sealed class Recorder : IDisposable
                 HashKey = store.GetOrCreateHashKey(),
                 AllowedDomains = new DomainList(config.AllowedDomains),
                 ValuePermission = permission,
+                AiTabTitles = aiTitles,
             };
             var id = RecordingStore.NewRecordingId(DateTimeOffset.Now);
             var privacyFilter = new PrivacyFilter(privacy); // the keyed HMAC for clipboard text
@@ -125,6 +127,7 @@ public sealed class Recorder : IDisposable
                 ValueDenyApps = denyValues,
                 Dialogs = config.BrowserDialogs,
                 AiHashKey = privacy.HashKey is { } installKey ? AiHash.DeriveKey(installKey) : null,
+                AiTitles = aiTitles,
                 IsPaused = store.IsPaused,
                 Refs = desktop.Refs,
                 Listener = new PipeBrowserListener(BrowserPipe.NameForCurrentUser()),

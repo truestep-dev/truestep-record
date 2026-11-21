@@ -45,6 +45,10 @@ public sealed class PrivacyOptions
     /// (<see cref="ValueText"/>; never for password fields). Null = never.</summary>
     public IValuePermission? ValuePermission { get; init; }
 
+    /// <summary>Raw titles of AI-chat tabs (in memory, from the browser probe): a browser window showing one is
+    /// recorded with the site's name outside the value window. Null = only the title markers.</summary>
+    public Sources.Lineage.AiTabTitles? AiTabTitles { get; init; }
+
     /// <summary>Applications whose values are never kept, even in the value window (OUTLOOK.EXE by default; also
     /// browsers: a browser here gets no page text from the probe).</summary>
     public HashSet<string> ValueDenyApps { get; init; } = new(StringComparer.OrdinalIgnoreCase) { "OUTLOOK.EXE" };
@@ -105,16 +109,13 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         if (browser && s.HasContentNames && !pageText) s = s with { Name = s.LabelOnlyName, Path = s.LabelOnlyPath };
         // AI chats (docs/lineage.md): the conversation's title and the messages shown are content. A desktop AI app's
         // title is always its name; an AI site's title, and the names of message elements, only inside the value window
-        if (browser && e.App != null && e.Verb is "tab_activate" or "navigate" && Uri.TryCreate(e.Subject.Url, UriKind.Absolute, out var page))
-            _browserPage[e.App.Pid] = page.Host.ToLowerInvariant(); // the page in front of that browser from now on
         var aiTool = browser ? Sources.Lineage.ToolCatalog.OfUrl(e.Subject.Url) : Sources.Lineage.ToolCatalog.Of(app?.Exe);
         if (aiTool?.Role != "ai_chat") aiTool = null;
-        // a desktop event in a browser while its page in front is an AI chat site (or, without the extension, its window
-        // title names an AI chat): the title is the conversation's
+        // a desktop event in a browser window whose title is an AI chat tab's (the extension reported it) or names an AI
+        // chat product: the title is the conversation's
         bool browserWindow = !browser && app != null && Sources.Desktop.ValuePolicy.IsBrowser(app.Exe);
-        if (browserWindow && aiTool == null)
-            aiTool = (_browserPage.TryGetValue(e.App!.Pid, out var host) ? Sources.Lineage.ToolCatalog.OfUrl("https://" + host + "/") : null) is { Role: "ai_chat" } site
-                ? site : AiTitleMarker(e.App.Title ?? e.Subject.Name) is { } marker ? new Sources.Lineage.ToolCatalog.Tool("", "ai_chat", marker, false) : null;
+        if (browserWindow && aiTool == null && AiSiteOfTitle(e.App!.Exe, e.App.Title ?? e.Subject.Name) is { } siteName)
+            aiTool = new Sources.Lineage.ToolCatalog.Tool("", "ai_chat", siteName, false);
         bool aiWindow = browser ? pageText
             : app != null && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
         bool gateAiNames = aiTool != null && !browser && !browserWindow && !aiWindow;
@@ -152,13 +153,15 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         // entry the probe registered may hold them
         LastHadWindowData = browser ? pageText || e.Subject.HasContentNames
             : (values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain)) || filtered.Payload?["promptText"] is JsonObject
-              || (aiTool != null && aiWindow && s.Kind == "Element"); // message names of an AI app kept in the window
+              || (aiTool != null && aiWindow && s.Kind == "Element") // message names of an AI app kept in the window
+              || (browserWindow && aiTool != null && aiWindow); // an AI chat tab's title kept in the window
         return f with { Event = filtered };
     }
 
-    /// <summary>Per browser process: the host of the page in front (from tab_activate / navigate), for desktop events
-    /// in that browser's window.</summary>
-    private readonly Dictionary<int, string> _browserPage = [];
+    /// <summary>The site's name when a browser window title shows an AI chat: a tab title the extension reported
+    /// (<see cref="PrivacyOptions.AiTabTitles"/>), else a product named in the title.</summary>
+    internal string? AiSiteOfTitle(string? browserExe, string? title) =>
+        Options.AiTabTitles?.SiteOf(browserExe, title) ?? AiTitleMarker(title);
 
     /// <summary>AI chat products named in window titles ("… - ChatGPT", "Claude", "Gemini", "Copilot"): without the
     /// browser extension, the only way to recognise an AI chat page's window (a site whose title has none of them is not
@@ -180,7 +183,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             var title = (string?)c["title"];
             if (title == null || exe == null) continue;
             if (Sources.Lineage.ToolCatalog.Of(exe) is { Role: "ai_chat" } app) c["title"] = app.Name;
-            else if (Sources.Desktop.ValuePolicy.IsBrowser(exe) && AiTitleMarker(title) is { } marker) c["title"] = marker;
+            else if (Sources.Desktop.ValuePolicy.IsBrowser(exe) && AiSiteOfTitle(exe, title) is { } site) c["title"] = site;
         }
         return payload;
     }

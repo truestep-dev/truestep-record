@@ -463,23 +463,28 @@ public class LineageRecorderTests
     [Fact]
     public void DesktopEventsInABrowserOnAnAiChatPageLoseTheConversationTitle()
     {
+        var titles = new AiTabTitles();
         var p = new PrivacyFilter(new PrivacyOptions
         {
-            AllowedApps = new(["msedge.exe"], StringComparer.OrdinalIgnoreCase), HashKey = Key,
-            AllowedDomains = new Wintrail.Browser.DomainList(["chatgpt.com", "orders.example.com"]),
+            AllowedApps = new(["msedge.exe"], StringComparer.OrdinalIgnoreCase), HashKey = Key, AiTabTitles = titles,
         });
-        var edge = new RawApp(6120, "msedge.exe", "請求書の読み取り - Microsoft Edge");
-        RawEvent Tab(string url) => new(SourceNames.Browser, T0, "tab_activate", new RawSubject("Window") { Ref = "t1", Url = url }) { App = edge };
-        RawEvent Desktop(string verb) => new(SourceNames.WinEvent, T0.AddSeconds(1), verb, new RawSubject("Window") { Ref = "w9", Name = edge.Title })
-        { App = edge, After = verb == "title_change" ? new RawValue.Label(edge.Title!) : null };
-        p.Apply(F(Tab("https://chatgpt.com/c/abc")));
-        var fg = p.Apply(F(Desktop("foreground")))!.Event;
+        var edge = new RawApp(6120, "msedge.exe", "請求書の読み取り - 個人 - Microsoft\u200b Edge");
+        RawEvent Desktop(string verb, string title) => new(SourceNames.WinEvent, T0.AddSeconds(1), verb, new RawSubject("Window") { Ref = "w9", Name = title })
+        { App = edge with { Title = title }, After = verb == "title_change" ? new RawValue.Label(title) : null };
+        // the browser source mapped the extension's tab_activate of a chatgpt.com tab: its raw title is known
+        var map = new Sources.Browser.BrowserEventMap(new RefRegistry(), new Wintrail.Browser.DomainList(["chatgpt.com"]), () => T0) { AiTitles = titles };
+        map.Map(new JsonObject { ["verb"] = "tab_activate", ["url"] = "https://chatgpt.com/c/abc", ["tab"] = 1, ["title"] = "請求書の読み取り", ["t"] = T0.ToUnixTimeMilliseconds() },
+            new Sources.Browser.BrowserClient("msedge.exe", 6120));
+        var fg = p.Apply(F(Desktop("foreground", edge.Title!)))!.Event;
         Assert.Equal("ChatGPT", fg.App!.Title);
         Assert.Equal("ChatGPT", fg.Subject.Name);
-        Assert.Equal("ChatGPT", ((RawValue.Label)p.Apply(F(Desktop("title_change")))!.Event.After!).Text);
-        // another page in front: the title stays
-        p.Apply(F(Tab("https://orders.example.com/orders")));
-        Assert.Equal("請求書の読み取り - Microsoft Edge", p.Apply(F(Desktop("foreground")))!.Event.App!.Title);
+        Assert.Equal("ChatGPT", ((RawValue.Label)p.Apply(F(Desktop("title_change", "請求書の読み取り - Microsoft Edge")))!.Event.After!).Text);
+        Assert.Equal("ChatGPT", p.Apply(F(Desktop("foreground", "請求書の読み取り and 2 more pages - Microsoft Edge")))!.Event.App!.Title);
+        // another page: its title stays (no marker, not a known AI tab)
+        Assert.Equal("受注一覧 - Microsoft Edge", p.Apply(F(Desktop("foreground", "受注一覧 - Microsoft Edge")))!.Event.App!.Title);
+        // the extension disconnected: nothing is kept
+        titles.Clear();
+        Assert.Equal("請求書の読み取り - Microsoft Edge", p.Apply(F(Desktop("foreground", "請求書の読み取り - Microsoft Edge")))!.Event.App!.Title);
         // without the extension: a title that names an AI chat
         var q = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["chrome.exe"], StringComparer.OrdinalIgnoreCase), HashKey = Key });
         var chrome = new RawEvent(SourceNames.WinEvent, T0, "foreground", new RawSubject("Window") { Ref = "w2", Name = "請求書の読み取り - Claude - Google Chrome" })
@@ -515,6 +520,58 @@ public class LineageRecorderTests
         var second = new CaptureRect(1920, 0, 3840, 1080);
         Assert.True(CaptureArming.IsOverlay("ShareX.exe", topmost: true, second, Screen, new CaptureRect(0, 0, 3840, 1080), second));
         Assert.False(CaptureArming.IsOverlay("ShareX.exe", topmost: false, second, Screen, new CaptureRect(0, 0, 3840, 1080), second));
+    }
+
+    [Fact]
+    public void TheExtensionsTitleMayArriveAfterTheDesktopForeground()
+    {
+        // the desktop foreground (time T0) is pushed first; the extension's report of the tab arrives 0.8 s later, while
+        // the fused event is still held (1.5 s): the title is recognised when the held event reaches the filter
+        var titles = new AiTabTitles();
+        var p = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["chrome.exe"], StringComparer.OrdinalIgnoreCase), HashKey = Key, AiTabTitles = titles });
+        var fusion = new FusionStage(hold: TimeSpan.FromMilliseconds(1500));
+        var fg = new RawEvent(SourceNames.WinEvent, T0, "foreground", new RawSubject("Window") { Ref = "w1", Name = "見積の確認 - Google Chrome" })
+        { App = new RawApp(77, "chrome.exe", "見積の確認 - Google Chrome") };
+        Assert.Empty(fusion.Push(fg));
+        Assert.Empty(fusion.FlushExpired(T0.AddMilliseconds(800)));
+        titles.Add("chrome.exe", "見積の確認", "Claude"); // the browser source maps the late report
+        var out1 = Assert.Single(fusion.FlushExpired(T0.AddSeconds(2)));
+        Assert.Equal("Claude", p.Apply(out1)!.Event.App!.Title);
+    }
+
+    [Theory]
+    [InlineData("見積 - Google Chrome", "見積")]
+    [InlineData("見積 - Personal - Microsoft\u200b Edge", "見積 - Personal|見積")]
+    [InlineData("見積 and 3 more pages - Microsoft Edge", "見積")]
+    [InlineData("見積 他 3 ページ - Microsoft Edge", "見積")]
+    [InlineData("ChatGPT", "ChatGPT")]
+    public void BrowserSuffixesAreStripped(string title, string expected) =>
+        Assert.Equal(expected.Split('|'), AiTabTitles.Stripped(title));
+
+    [Fact]
+    public void AiTabTitlesExpireAndAreBounded()
+    {
+        var now = T0;
+        var t = new AiTabTitles(() => now);
+        t.Add("msedge.exe", "a", "ChatGPT");
+        Assert.Equal("ChatGPT", t.SiteOf("msedge.exe", "a - Microsoft Edge"));
+        Assert.Null(t.SiteOf("chrome.exe", "a - Google Chrome")); // per browser
+        now = T0 + AiTabTitles.MaxAge + TimeSpan.FromMinutes(1);
+        Assert.Null(t.SiteOf("msedge.exe", "a - Microsoft Edge"));
+        for (int i = 0; i < AiTabTitles.MaxPerBrowser + 5; i++) t.Add("msedge.exe", "t" + i, "Claude");
+        Assert.Null(t.SiteOf("msedge.exe", "t0 - Microsoft Edge")); // the oldest went
+        Assert.Equal("Claude", t.SiteOf("msedge.exe", "t54 - Microsoft Edge"));
+    }
+
+    [Fact]
+    public void AnAiTabTitleKeptInTheWindowIsFlagged()
+    {
+        var titles = new AiTabTitles();
+        titles.Add("msedge.exe", "見積", "ChatGPT");
+        var f = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["msedge.exe"], StringComparer.OrdinalIgnoreCase), HashKey = Key, AiTabTitles = titles, ValuePermission = new FakePermission(T0.AddMinutes(-1), T0.AddMinutes(5)) });
+        var e = new RawEvent(SourceNames.WinEvent, T0, "foreground", new RawSubject("Window") { Ref = "w1", Name = "見積 - Microsoft Edge" }) { App = new RawApp(6, "msedge.exe", "見積 - Microsoft Edge") };
+        Assert.Equal("見積 - Microsoft Edge", f.Apply(F(e))!.Event.App!.Title);
+        Assert.True(f.LastHadWindowData);
     }
 
     [Fact]

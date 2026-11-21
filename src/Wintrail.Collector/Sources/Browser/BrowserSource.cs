@@ -57,6 +57,9 @@ public sealed class BrowserSourceOptions
     /// <summary>The key for the AI-chat hashes (<see cref="AiHash.DeriveKey"/> of the installation key), sent to the
     /// extension in the policy. Null: no hashes (prompt, conversation and attachment-name hashes are left out).</summary>
     public byte[]? AiHashKey { get; init; }
+    /// <summary>Raw titles of AI-chat tabs, in memory only (the privacy filter recognises browser windows showing them;
+    /// docs/lineage.md). Cleared when no extension is connected. Null = not kept.</summary>
+    public Lineage.AiTabTitles? AiTitles { get; init; }
     public Func<bool> IsPaused { get; init; } = static () => false;
     public required RefRegistry Refs { get; init; }
     public required IBrowserListener Listener { get; init; }
@@ -83,7 +86,7 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
     public string Name => SourceNames.Browser;
     public SourceHealth Health { get; } = new();
 
-    private readonly BrowserEventMap _map = new(options.Refs, options.Domains, options.Clock, options.Values, options.ValueDenyApps, hashKeyed: options.AiHashKey != null);
+    private readonly BrowserEventMap _map = new(options.Refs, options.Domains, options.Clock, options.Values, options.ValueDenyApps, hashKeyed: options.AiHashKey != null) { AiTitles = options.AiTitles };
     /// <summary>AI-chat adapter health per site, as the extensions last reported it ("ok", "unrecognised", "partial").</summary>
     private readonly ConcurrentDictionary<string, string> _ai = new();
     private readonly ConcurrentDictionary<Connection, byte> _connections = new();
@@ -244,6 +247,7 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
         finally
         {
             if (c != null) _connections.TryRemove(c, out _);
+            if (_connections.IsEmpty) options.AiTitles?.Clear(); // the extension is gone: nothing it reported is kept
             await s.DisposeAsync().ConfigureAwait(false);
             UpdateHealth();
         }
