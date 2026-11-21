@@ -165,7 +165,7 @@ the same installation. Treat it like the recording.
 | Pause immediately | `wintrail pause` — events are discarded, not buffered; `wintrail resume` to continue. Tray: *Pause*, *Pause for 15 min* (resumes by itself), *Resume* |
 | See it from the tray | *Open today's timeline* (a plain-text copy in `%TEMP%\wintrail`, deleted when the tray app exits or purges), *Export* |
 | Delete one recording | `wintrail purge <recording> --yes` |
-| Delete everything | `wintrail purge --yes` (all recordings, the data key, the hash key, the pause flag and the tray app's diagnostic log `tray.log` / `tray.log.1`; stop the recorder first). Tray: *Delete all data…* (stops, purges, starts a fresh recording) |
+| Delete everything | `wintrail purge --yes` (all recordings, the data key, the hash key, the pause flag and the tray app's diagnostic log `tray.log` / `tray.log.1`; stop the recorder first). A pause in effect is **kept** (with its end, for a timed pause): deleting data never resumes recording. Tray: *Delete all data…* (stops, purges, starts a fresh recording — still paused if it was) |
 | Delete old events now | `wintrail prune [--retain-days <n>] [--max-size-mb <n>]` (the recorder also does this at start and daily) |
 
 ## Local only
