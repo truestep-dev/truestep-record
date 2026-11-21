@@ -120,9 +120,13 @@ public sealed class Recorder : IDisposable
     /// <inheritdoc cref="RecordingPipeline.Mark"/>
     public void Mark(string label) => _pipeline.Mark(label);
 
-    /// <summary>Health of every source (the tray app shows an error state when one is unavailable or stopped).</summary>
+    /// <summary>Name of the store's entry in <see cref="Health"/>.</summary>
+    public const string StoreHealthName = "Store";
+
+    /// <summary>Health of every source, then of the store (the tray app shows an error state when a source is
+    /// unavailable or stopped, or the store cannot be written).</summary>
     public IReadOnlyList<(string Source, HealthState State, string? Detail)> Health() =>
-        Sources.Select(s => (s.Name, s.Health.State, s.Health.Detail)).ToList();
+        [.. Sources.Select(s => (s.Name, s.Health.State, s.Health.Detail)), (StoreHealthName, _sink.Health.State, _sink.Health.Detail)];
 
     public void Dispose()
     {

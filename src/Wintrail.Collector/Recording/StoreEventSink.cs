@@ -11,6 +11,10 @@ public sealed class StoreEventSink(StoreWriter writer) : IEventSink, IDisposable
 {
     public long Written => writer.Written;
 
+    /// <summary>Health of the store side: Degraded while writes fail (events are kept in memory and retried).</summary>
+    public (Pipeline.HealthState State, string? Detail) Health =>
+        writer.Degraded ? (Pipeline.HealthState.Degraded, writer.LastError) : (Pipeline.HealthState.Healthy, null);
+
     public void Write(JsonObject encoded) => writer.Add(JsonlWriter.Serialize(encoded));
 
     public void Commit() => writer.Commit();
