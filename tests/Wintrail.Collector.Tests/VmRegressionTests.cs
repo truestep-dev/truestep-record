@@ -216,3 +216,31 @@ public class VmRegression2Tests
         Assert.NotEqual(d2, w1);
     }
 }
+
+/// <summary>Regression from the third VM run (wintrail-wt3-default, rec-20261121-051750-66d3): elements inside the
+/// #32770 dialogs (e7 OK, e13 / e26 Yes) lost their path, which run 2 had ("/Button[@AutomationId='2']").</summary>
+public class VmRegression3Tests
+{
+    private const long Main = 0x1660456, Dialog = 0x2A0F12, OkButton = 0x2A0F30;
+
+    [Fact]
+    public void ElementsFoundAsTheFocusedElementGetAPathRelativeToTheirOwnTopLevel()
+    {
+        // the dialog's OK button is a Win32 control: its own handle's root is the dialog
+        Assert.Equal(Dialog, Resolve.PathTopLevel(viaFocused: true, eventRoot: Dialog, elementOwnRoot: Dialog, knownTopLevel: 0));
+        // a WPF element has no handle: the window it was last reliably seen in (btnSave after the dialog closed)
+        Assert.Equal(Main, Resolve.PathTopLevel(viaFocused: true, eventRoot: Dialog, elementOwnRoot: 0, knownTopLevel: Main));
+        Assert.Equal(0, Resolve.PathTopLevel(viaFocused: true, eventRoot: Dialog, elementOwnRoot: 0, knownTopLevel: 0)); // unknown: no path
+        Assert.Equal(Dialog, Resolve.PathTopLevel(viaFocused: false, eventRoot: Dialog, elementOwnRoot: 0, knownTopLevel: Main));
+
+        var path = PathBuilder.Build([
+            new AncestorFact(UiaIds.ButtonType, "2", "OK", "Button", OkButton),
+            new AncestorFact(UiaIds.WindowType, null, "入力エラー", "#32770", Dialog),
+        ], Resolve.PathTopLevel(true, Dialog, Dialog, 0));
+        Assert.Equal("/Button[@AutomationId='2']", Wintrail.Collector.Pipeline.PathStepInfo.Render(path!));
+        Assert.Null(PathBuilder.Build([
+            new AncestorFact(UiaIds.ButtonType, "2", "OK", "Button", OkButton),
+            new AncestorFact(UiaIds.WindowType, null, "入力エラー", "#32770", Dialog),
+        ], 0));                                                                          // what run 3 did: no top level, no path
+    }
+}

@@ -85,11 +85,29 @@ internal static class Processes
 {
     private static readonly ConcurrentDictionary<int, (string? exe, long at)> Cache = new();
 
+    private static long _misses, _missTotalUs, _missMaxUs;
+    /// <summary>Cache misses (OpenProcess + QueryFullProcessImageName) and their cost, for source health.</summary>
+    public static string Stats() =>
+        $"exeMisses={Interlocked.Read(ref _misses)} exeMissMaxUs={Interlocked.Read(ref _missMaxUs)} " +
+        $"exeMissAvgUs={(Interlocked.Read(ref _misses) is var n && n > 0 ? Interlocked.Read(ref _missTotalUs) / n : 0)}";
+
     public static string? Exe(int pid)
     {
         if (pid <= 0) return null;
         long now = Stopwatch.GetTimestamp();
         if (Cache.TryGetValue(pid, out var c) && Stopwatch.GetElapsedTime(c.at, now) < TimeSpan.FromMinutes(10)) return c.exe;
+        try { return Lookup(pid, now); }
+        finally
+        {
+            long us = (long)Stopwatch.GetElapsedTime(now).TotalMicroseconds;
+            Interlocked.Increment(ref _misses);
+            Interlocked.Add(ref _missTotalUs, us);
+            if (us > Interlocked.Read(ref _missMaxUs)) Interlocked.Exchange(ref _missMaxUs, us);
+        }
+    }
+
+    private static string? Lookup(int pid, long now)
+    {
         string? exe = null;
         using (var h = PInvoke.OpenProcess_SafeHandle(PROCESS_ACCESS_RIGHTS.PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid))
         {

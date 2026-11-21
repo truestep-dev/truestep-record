@@ -151,7 +151,8 @@ public sealed class UiaSource(DesktopContext context) : ISource
                $"cbErrors={Interlocked.Read(ref _cbErrors)} throttled={Interlocked.Read(ref _throttled)} filtered={Interlocked.Read(ref _filtered)} " +
                $"initialDropped={context.Properties.Dropped} paths={Interlocked.Read(ref _paths)} " +
                $"extract{{avgUs={(cb == 0 ? 0 : Interlocked.Read(ref _extractUs) / cb)} maxUs={Interlocked.Read(ref _extractMaxUs)}}} " +
-               $"lookup{{avgUs={(cb == 0 ? 0 : Interlocked.Read(ref _lookupUs) / cb)} maxUs={Interlocked.Read(ref _lookupMaxUs)}}}";
+               $"lookup{{avgUs={(cb == 0 ? 0 : Interlocked.Read(ref _lookupUs) / cb)} maxUs={Interlocked.Read(ref _lookupMaxUs)}}} " +
+               $"process{{{Processes.Stats()}}}";
     }
 
     private void Loop()

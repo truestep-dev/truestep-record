@@ -38,7 +38,14 @@ internal static class Resolve
                 if (f != null)
                 {
                     var info = Uia.Extract(f);
-                    if (info.Pid == r.Pid) return Finish(c, f, info, r with { TopLevel = 0 }, dc, exe) with { ViaFocused = true };
+                    if (info.Pid == r.Pid)
+                    {
+                        // the path is relative to the element's own top level, not the event's window (which can be a
+                        // closing dialog while the focus is already back in the main window)
+                        long own = info.NativeHwnd != 0 ? Win.Root((nint)info.NativeHwnd) : 0;
+                        long top = PathTopLevel(true, r.TopLevel, own, dc.Refs.KnownTopLevel(dc.Refs.Element(info)));
+                        return Finish(c, f, info, r with { TopLevel = (nint)top }, dc, exe) with { ViaFocused = true };
+                    }
                 }
             }
             catch (Exception ex) when (ex is COMException or ArgumentException) { /* fall through */ }
@@ -77,6 +84,14 @@ internal static class Resolve
         }
         return null;
     }
+
+    /// <summary>
+    /// The top-level window an element path is computed against: the element's own root window (Win32 controls such as
+    /// the buttons of a #32770 dialog have one), else — for an element found as "the focused element" — the window it
+    /// was last reliably seen in, else the event's window. 0 = no path.
+    /// </summary>
+    internal static long PathTopLevel(bool viaFocused, long eventRoot, long elementOwnRoot, long knownTopLevel) =>
+        elementOwnRoot != 0 ? elementOwnRoot : viaFocused ? knownTopLevel : eventRoot;
 
     /// <summary>
     /// The element a click is about (never reads values): the element under the pointer, retargeted to the nearest
