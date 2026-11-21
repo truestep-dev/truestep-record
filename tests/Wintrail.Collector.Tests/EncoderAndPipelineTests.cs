@@ -264,7 +264,7 @@ public class RecordingStoreTests : IDisposable
     }
 
     [Fact]
-    public void ConcurrentPauseWritesNeverReadAsResumed()
+    public async Task ConcurrentPauseWritesNeverReadAsResumed()
     {
         var writer = new RecordingStore(_root);
         writer.SetPaused(true);
@@ -280,7 +280,7 @@ public class RecordingStoreTests : IDisposable
         });
         var reader = new RecordingStore(_root);
         while (!stop.IsCancellationRequested) Assert.True(reader.IsPaused());
-        t.Wait();
+        await t;
     }
 
     [Fact]
