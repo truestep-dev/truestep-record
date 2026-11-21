@@ -49,7 +49,7 @@ export function reducePath(path: string): string {
     if (s !== '' && s !== ID_TOKEN && s !== EMAIL_TOKEN) {
       if (NAME_COLLECTIONS.has(prev)) s = NAME_TOKEN;
       else if (QUERY_COLLECTIONS.has(prev)) s = QUERY_TOKEN;
-      else if (isPluralCollection(prev) && /^[A-Za-z]+$/.test(s) && !ROUTE_WORDS.has(s.toLowerCase())) s = ID_TOKEN;
+      else if (isPluralCollection(prev) && /^[A-Za-z][A-Za-z._-]*$/.test(s) && !ROUTE_WORDS.has(s.toLowerCase())) s = ID_TOKEN;
     }
     out.push(s);
   }

@@ -41,7 +41,7 @@ public static partial class UrlReducer
     public static string? Reduce(string? url)
     {
         if (!TryParse(url, out var u)) return null;
-        var origin = $"{u.Scheme}://{u.IdnHost.ToLowerInvariant()}{(u.IsDefaultPort ? "" : ":" + u.Port)}";
+        var origin = $"{u.Scheme}://{HostOf(u)}{(u.IsDefaultPort ? "" : ":" + u.Port)}";
         var path = ReducePath(u.AbsolutePath);
         return origin + (path.Length == 0 ? "/" : path) + HashRoute(u.Fragment);
     }
@@ -77,7 +77,11 @@ public static partial class UrlReducer
     }
 
     /// <summary>The lower-case host of an absolute http(s) URL, or null.</summary>
-    public static string? Host(string? url) => TryParse(url, out var u) ? u.IdnHost.ToLowerInvariant() : null;
+    public static string? Host(string? url) => TryParse(url, out var u) ? HostOf(u) : null;
+
+    /// <summary>The host as the browser writes it: lower-case, IDN as punycode, an IPv6 address in brackets ([::1]).</summary>
+    private static string HostOf(Uri u) =>
+        u.HostNameType == UriHostNameType.IPv6 ? "[" + u.IdnHost.Trim('[', ']').ToLowerInvariant() + "]" : u.IdnHost.ToLowerInvariant();
 
     private static bool TryParse(string? url, out Uri u)
     {
@@ -121,7 +125,7 @@ public static partial class UrlReducer
     [GeneratedRegex(@"^[a-z]{3,}s$")]
     private static partial Regex PluralNoun();
 
-    [GeneratedRegex(@"^[A-Za-z]+$")]
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z._-]*$")]
     private static partial Regex Letters();
 
     [GeneratedRegex(@"[0-9]{3,}|^[0-9]+$")]
