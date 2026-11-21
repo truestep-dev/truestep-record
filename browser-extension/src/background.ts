@@ -7,6 +7,7 @@ import type { ContentPolicy, PageEvent } from './protocol.ts';
 import { prepareEvent, revokedPatterns, senderKind, tabTitleFor } from './relay.ts';
 import { redact } from './redact.ts';
 import { hostOf, reduceUrl } from './url.ts';
+import { adapterFor } from './ai/adapters.ts';
 
 const HOST = 'com.wintrail.browser';
 const CONTENT_ID = 'wintrail-content';
@@ -126,11 +127,15 @@ async function applyNow(): Promise<void> {
   await chrome.storage.session.set({ status: status() }).catch(() => {});
 }
 
-function contentPolicyFor(url: string | undefined): ContentPolicy {
-  const observe = observing(policy, localPause) && allowsHost(policy, url ? hostOf(url) : null);
+/** The policy for one frame. The AI-chat hash key goes only to the top frame of a page on an AI chat site with an
+ * adapter (docs/browser.md#ai-chats): no other page or frame ever receives it. */
+function contentPolicyFor(url: string | undefined, frameId: number | undefined): ContentPolicy {
+  const host = url ? hostOf(url) : null;
+  const observe = observing(policy, localPause) && allowsHost(policy, host);
+  const aiPage = observe && frameId === 0 && host !== null && adapterFor(host) !== null;
   return {
     type: 'content-policy', observe, values: observe && valuesActive(policy, Date.now()), valuesUntil: observe ? policy.valuesUntil : null,
-    dialogs: observe && policy.dialogs, hashKey: observe ? policy.hashKey : null,
+    dialogs: observe && policy.dialogs, hashKey: aiPage ? policy.hashKey : null,
   };
 }
 
@@ -151,7 +156,9 @@ function status() {
     connected: port !== null,
     recorder: hostStatus.recorder,
     host: hostStatus.host ?? null,
-    policy,
+    // the hash key itself is never part of the status (shown in the options page, kept in storage.session)
+    policy: { ...policy, hashKey: null },
+    hashKeySet: policy.hashKey !== null,
     granted,
     missing: matchPatterns(policy.domains).filter((p) => !granted.includes(p)),
     localPause,
@@ -168,7 +175,7 @@ chrome.runtime.onMessage.addListener((m: unknown, sender, sendResponse) => {
   // messages from pages' content scripts (decided by the frame's own URL)
   if (kind === 'content' && sender.tab) {
     if (o.type === 'content-hello') {
-      sendResponse(contentPolicyFor(sender.url));
+      sendResponse(contentPolicyFor(sender.url, sender.frameId));
       return false;
     }
     if (o.type === 'ai-health') {
