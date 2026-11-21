@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 # local recordings must never be committed
 recordings/
 *.wintrail.jsonl
+
+# Local agent worktrees (Claude Code)
+.claude/worktrees/
