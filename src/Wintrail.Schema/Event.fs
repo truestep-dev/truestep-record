@@ -206,8 +206,9 @@ type Payload =
     | Process of exitCode: int option
     /// mark: a user-placed bookmark in the recording
     | Mark of label: string
-    /// recording_state: start / pause / resume / stop of the recording itself
-    | Recording of state: RecordingState * reason: string option
+    /// recording_state: start / pause / resume / stop of the recording itself; values_on / values_off: the edges of the
+    /// user's time-boxed value recording (`since` on values_off: the window's start)
+    | Recording of state: RecordingState * reason: string option * since: DateTimeOffset option
     /// source_health: subscription state and drop counters of one source ("not seen" vs "nothing happened")
     | SourceHealth of
         source: Source *

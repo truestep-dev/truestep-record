@@ -305,7 +305,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         else if (context.Ping.IsSlow(f.Pid, context.Clock())) partial = "target_slow";
         else
         {
-            var req = new Resolve.Request(f.Hwnd, f.IdObject, f.IdChild, f.Pid, f.Verb == "focus", f.Verb == "value_change" && _opt.ReadValues, root);
+            var req = new Resolve.Request(f.Hwnd, f.IdObject, f.IdChild, f.Pid, f.Verb == "focus", f.Verb == "value_change" && context.Values.ReadsValues, root);
             if (!worker.TryRun(c => Resolve.FromEvent(c, req, context), out res, out var err)) partial = err;
             else if (res == null) partial = "no_element";
         }

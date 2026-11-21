@@ -180,7 +180,7 @@ let private payloadAttributes (p: Payload) : Attribute list =
     | Payload.Responsiveness(state, pingMs) -> [ s "state" (Common.caseName state); i "pingMs" (int64 pingMs) ]
     | Payload.Process exitCode -> [ opt i "exitCode" (exitCode |> Option.map int64) ]
     | Payload.Mark label -> [ s "label" label ]
-    | Payload.Recording(state, reason) -> [ s "state" (Common.caseName state); opt s "reason" reason ]
+    | Payload.Recording(state, reason, _) -> [ s "state" (Common.caseName state); opt s "reason" reason ]
     | Payload.SourceHealth(source, state, dropped, errors, detail) ->
         [ s "source" (Common.caseName source)
           s "state" (Common.caseName state)

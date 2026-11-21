@@ -50,6 +50,49 @@ let digest (store: Store) (recording: string) (since: int64) =
     withRecording store recording (fun id evs _ ->
         $"recording {id}\n" + Digest.render (evs |> List.filter (fun e -> e.seq > since)))
 
+/// The key for context-pack item ids, derived from the installation's hash key (`key.bin`; read, never created here).
+let private idKey (store: Store) =
+    let path = IO.Path.Combine(store.Root, "key.bin")
+    try
+        if IO.File.Exists path then Option.ofObj (Context.ContextPack.IdKey(IO.File.ReadAllBytes path)) else None
+    with _ -> None
+
+/// The context pack (docs/context.md) built from the recording only: never a live read of the screen, never values
+/// other than those the recording already holds (typed values recorded while the user's value permission was on).
+let context (store: Store) (recording: string) (goal: string) (template: string) (minutes: int) (exclude: string) (budget: int) (lang: string) =
+    match Context.tryTemplate (if String.IsNullOrWhiteSpace template then "howto" else template) with
+    | None -> $"UNKNOWN TEMPLATE {template}. Use one of: howto, error, improve."
+    | Some tpl ->
+        let parsed =
+            if String.IsNullOrWhiteSpace lang then Some(Context.Lang.ofCulture Globalization.CultureInfo.CurrentUICulture)
+            else Context.Lang.tryParse lang
+        match parsed with
+        | None -> $"UNKNOWN LANGUAGE {lang}. Use ja or en."
+        | Some l ->
+            withRecording store recording (fun id evs skipped ->
+                let elements =
+                    match store.Reader.ReadElementsJson id with
+                    | null -> None
+                    | json -> (try Some(Json.deserialize<ElementTable> json) with _ -> None)
+                let exclude =
+                    (if isNull exclude then "" else exclude).Split(',', StringSplitOptions.RemoveEmptyEntries ||| StringSplitOptions.TrimEntries)
+                    |> Set.ofArray
+                let pack =
+                    Context.build
+                        { Context.defaultInput evs with
+                            elements = elements
+                            goal = goal
+                            template = tpl
+                            lang = l
+                            minutes = max 1 (min minutes (7 * 24 * 60))
+                            exclude = exclude
+                            budget = (if budget > 0 then Some budget else None)
+                            now = Some DateTimeOffset.Now
+                            capture = None // never: the server cannot read the screen
+                            unreadable = skipped
+                            idKey = idKey store }
+                pack.markdown.TrimEnd())
+
 let recordings (store: Store) =
     match store.Recordings() with
     | [] -> noRecording store

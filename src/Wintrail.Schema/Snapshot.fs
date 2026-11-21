@@ -114,7 +114,7 @@ module Snapshot =
             match e.app with
             | Some a -> { s with processes = s.processes |> List.filter (fun p -> p.pid <> a.pid) }
             | None -> s
-        | "recording_state", Some(Payload.Recording(state, _)) -> { s with recording = Some state }
+        | "recording_state", Some(Payload.Recording(state, _, _)) -> { s with recording = Some state }
         | _ -> s
 
     let ofEvents session (events: Event seq) = Seq.fold apply (empty session) events

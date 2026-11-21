@@ -30,8 +30,13 @@ public sealed record RecorderConfig
     public IReadOnlyList<string> AllowedDomains { get; init; } = [];
     /// <summary>Observe JS dialogs in allowed pages through the extension's main-world wrapper (<c>--browser-dialogs</c>).</summary>
     public bool BrowserDialogs { get; init; }
-    /// <summary>The time-boxed value permission (the tray's "record input values for n minutes"). Null = never.</summary>
+    /// <summary>The time-boxed value permission (the tray's "record input values for n minutes"). Null = the data
+    /// directory's own (<see cref="RecordingStore.Values"/>, <c>values.json</c>, which <c>wintrail values</c> reaches):
+    /// the desktop, Excel and browser sources and the privacy filter all use it.</summary>
     public IValuePermission? ValuePermission { get; init; }
+    /// <summary>Open the value permission for this many minutes when recording starts (<c>--values-for</c>; 0 = off,
+    /// the default). A window left from before is always ended first.</summary>
+    public int ValuesForMinutes { get; init; }
     /// <summary>Clear the pause flag when the recording starts (the CLI does; the tray app keeps a pause across restarts).</summary>
     public bool ResumeOnStart { get; init; } = true;
 }
@@ -71,21 +76,24 @@ public sealed class Recorder : IDisposable
         if (@lock == null) return null;
         try
         {
+            IValuePermission permission = config.ValuePermission ?? store.Values;
+            var denyValues = new HashSet<string>(["OUTLOOK.EXE", .. config.ValueDenyApps], StringComparer.OrdinalIgnoreCase);
             var privacy = new PrivacyOptions
             {
+                ValueDenyApps = denyValues,
                 AllowedApps = new(config.AllowedApps, StringComparer.OrdinalIgnoreCase),
                 ValueApps = new(config.ValueApps, StringComparer.OrdinalIgnoreCase),
                 AllowedFolders = config.Folders.Select(Path.GetFullPath).ToList(),
                 HashKey = store.GetOrCreateHashKey(),
                 AllowedDomains = new DomainList(config.AllowedDomains),
-                ValuePermission = config.ValuePermission,
+                ValuePermission = permission,
             };
             var id = RecordingStore.NewRecordingId(DateTimeOffset.Now);
             var privacyFilter = new PrivacyFilter(privacy); // the keyed HMAC for clipboard text
-            var denyValues = new HashSet<string>(["OUTLOOK.EXE", .. config.ValueDenyApps], StringComparer.OrdinalIgnoreCase);
             var desktop = new DesktopContext(new DesktopOptions
             {
                 ReadValues = config.ReadValues,
+                TemporaryValues = () => permission.IsActive(DateTimeOffset.Now),
                 ValueDenyApps = denyValues,
                 IsAppAllowed = privacy.AllowsApp,
                 UiaStructureApps = new(config.UiaStructureApps, StringComparer.OrdinalIgnoreCase),
@@ -99,7 +107,7 @@ public sealed class Recorder : IDisposable
             });
             var sources = new List<ISource>
             {
-                new ExcelSource(ExcelSourceOptions.ForPrivacy(privacy.AllowsApp, config.ReadValues, denyValues, log, () => desktop.IsPaused)),
+                new ExcelSource(ExcelSourceOptions.ForPrivacy(privacy.AllowsApp, config.ReadValues, denyValues, log, () => desktop.IsPaused, () => permission.IsActive(DateTimeOffset.Now))),
             };
             sources.AddRange(DesktopSources.Create(desktop));
             // the host and the extension ids `wintrail browser install` registered: the manifest the browsers' registry
@@ -108,7 +116,8 @@ public sealed class Recorder : IDisposable
             sources.Add(new BrowserSource(new BrowserSourceOptions
             {
                 Domains = privacy.AllowedDomains,
-                Values = config.ValuePermission,
+                Values = permission,
+                ValueDenyApps = denyValues,
                 Dialogs = config.BrowserDialogs,
                 IsPaused = store.IsPaused,
                 Refs = desktop.Refs,
@@ -121,7 +130,15 @@ public sealed class Recorder : IDisposable
             }));
 
             store.Log ??= log;
+            // the lists captures for context packs follow (docs/context.md): the same as this recording's
+            try { new RecorderPolicy(config.AllowedApps, [.. denyValues]).Save(store.Root); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log($"recorder policy not saved: {ex.Message}"); }
             if (config.ResumeOnStart) store.SetPaused(false);
+            if (permission is ValuePermission owned)
+            {
+                owned.Stop(); // a value permission never survives a restart
+                if (config.ValuesForMinutes > 0) owned.Start(config.ValuesForMinutes, DateTimeOffset.Now);
+            }
             if (store.Keys is InsecureTestKeyProvider)
                 log($"WARNING: the data key is NOT protected ({store.Keys.Kind}, {store.Keys.KeyFile}); for tests only");
             PipelineOptions Options(StoreEventSink sink) => new()
@@ -130,6 +147,7 @@ public sealed class Recorder : IDisposable
                 Privacy = privacy,
                 IsPaused = store.IsPaused,
                 PausedSince = store.PausedSince,
+                Values = permission,
                 Elements = desktop.Refs,
                 SaveElements = sink.SaveElements,
                 Log = log,
@@ -145,7 +163,11 @@ public sealed class Recorder : IDisposable
     }
 
     /// <summary>Records until <paramref name="ct"/> is cancelled, then writes the final events.</summary>
-    public Task RunAsync(CancellationToken ct) => _pipeline.RunAsync(ct);
+    public async Task RunAsync(CancellationToken ct)
+    {
+        try { await _pipeline.RunAsync(ct).ConfigureAwait(false); }
+        finally { RecorderPolicy.Delete(Store.Root); } // stale once this recorder stops
+    }
 
     /// <inheritdoc cref="RecordingPipeline.Mark"/>
     public void Mark(string label) => _pipeline.Mark(label);

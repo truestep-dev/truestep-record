@@ -27,7 +27,7 @@ wintrail has two halves that never run in the same process:
 | Project | Language | Role |
 |---|---|---|
 | `Wintrail.Schema` | F# | The contract: event record, payload union, element table, snapshot; JSON encoding. No Windows dependency. |
-| `Wintrail.Render` | F# | Text views for language models: timeline, snapshot, digest. Fixed by golden tests. |
+| `Wintrail.Render` | F# | Text views for language models: timeline, snapshot, digest, context pack ([context.md](context.md)). Fixed by golden tests. |
 | `Wintrail.Export` | F# | Process-mining export: OCEL 2.0 JSON and IEEE 1849 XES ([export.md](export.md)). Fixed by golden tests. |
 | `Wintrail.Mcp` | F# | MCP server (official C# SDK) with observation tools and optional channel push. |
 | `Wintrail.Store` | C# | The local store (SQLite, encrypted rows, retention) and the one reader of recordings (CLI and MCP). Cross-platform. |
@@ -249,8 +249,10 @@ closes it. `Wintrail.Com` makes ownership explicit and checks it at build time:
   data.key                          data key of the store, protected with DPAPI (CurrentUser)
   key.bin                           per-installation hash key for value hashes (32 random bytes)
   control.json                      {"paused": true|false, "until": "<ISO time>"}  (until: a timed pause)
+  values.json                       {"id", "state": open|ended, "startedAt", "until", "endedAt"?}: time-boxed value recording
   recorder.lock                     held open (no sharing) by the running recorder: one recorder per directory
   recorder.lock.held                also held open (no sharing) by the running recorder; what `IsHeld` probes
+  recorder-policy.json              allowed / value-denied executables of the running recorder (for captures; deleted at stop)
   tray-settings.json                the tray app's settings and the consent answer
   tray.log, tray.log.1              the tray app's diagnostic log (recorder messages, no event data; 1 MB each)
   recordings\<recordingId>\         recordings of older versions (still read; `wintrail migrate` imports them)
@@ -263,8 +265,9 @@ Tables of `wintrail.db` (`PRAGMA user_version` = 1):
 |---|---|---|
 | `meta` | `key` PK, `value` | `key_provider` (`dpapi-currentuser` / `insecure-test`), `key_check` (verifies the data key) |
 | `recordings` | `id` PK, `started_at`, `stopped_at`, `origin` (`recorder` / `import`) | times in Unix ms UTC |
-| `events` | `recording_id`, `seq` (PK together), `t` (Unix ms UTC, indexed), `t_offset` (minutes), `verb`, `actor`, `app_exe`, `subject_ref`, `caused_by`, `body` | `body` = the event's JSON line, encrypted |
-| `elements` | `recording_id`, `ref` (PK together), `first_seq`, `last_seq`, `body` | `body` = the `ElementEntry` JSON, encrypted |
+| `events` | `recording_id`, `seq` (PK together), `t` (Unix ms UTC, indexed), `t_offset` (minutes), `verb`, `actor`, `app_exe`, `subject_ref`, `caused_by`, `body`, `has_values` | `body` = the event's JSON line, encrypted; `has_values` = holds data kept only because of the value window (0 / 1; added in place to older stores) |
+| `elements` | `recording_id`, `ref` (PK together), `first_seq`, `last_seq`, `body`, `has_values` | `body` = the `ElementEntry` JSON, encrypted; `has_values` = seen in a flagged event |
+| `feedback` | `id` PK, `at`, `body` | created on first use: context-pack feedback ([context.md](context.md#feedback)), `body` encrypted |
 
 * **Exact JSON.** `body` holds the JSON line exactly as the encoder produced it, so `wintrail export` writes the same
   bytes a JSONL writer would have (tested), and the event schema stays the contract — the columns are an index.
@@ -281,6 +284,16 @@ Tables of `wintrail.db` (`PRAGMA user_version` = 1):
   events until the pages in use are under 90 % of the cap; element entries and recordings whose events are all gone
   (except the one being recorded) go with them, and freed pages are returned (incremental vacuum). Legacy JSONL
   directories are deleted by file age. `wintrail prune` applies the same policy on demand.
+* **Value recording.** `IValuePermission` (`IsActive(at)`, `ExpiresAt`, `Changed`; `Pipeline/ValuePermission.cs`) is
+  the user's time-boxed permission to keep values as text; `RecorderConfig.ValuePermission`, by default the data
+  directory's `ValuePermission` (`RecordingStore.Values`), which is also kept in `values.json` so `wintrail values`
+  in another process reaches the recorder. The desktop, Excel and browser sources read values while it is active, and
+  the privacy filter keeps them as text by event time. The pipeline follows `values.json` once a second
+  (`ValuePermission.Sync`) and writes `values_on` / `values_off` with the window's own start and end times. The owner
+  (tray, CLI) and the pipeline end it (`End`) on pause, session lock / sign-out / sleep / disconnect, and at the start
+  and stop of a recording.
+  Value-bearing events inside such a period are pruned after `ValueRetainDays` (default 7), using the clear-text
+  `verb` / `seq` / `t` columns only.
 * **Failures.** While the database cannot be written (disk full, locked), events stay in memory (up to 100,000, then
   the oldest are dropped and counted) and the write is retried on the next tick.
 
@@ -329,6 +342,10 @@ Program (mutex, consent, lock check)
 * **Own windows only.** The app shows and activates only its own dialogs; the banned-API list applies to it as well,
   and it never focuses, activates or acts on another process.
 * **Sign-out.** `SystemEvents.SessionEnded` stops the recorder (final events, element table) within 5 s.
+* **Ask an AI / value recording.** *Ask an AI…* (`ContextForm`, logic in `ContextAssistant`) builds a context pack
+  ([context.md](context.md)); the window it may read is found when the menu opens (`ForegroundCapture.FindTarget`:
+  first titled window in z-order that is not the tray app's or the shell's). *Record typed values* writes
+  `values.json`; the icon (`RecordingValues`) and the menu show the time left.
 
 ## Prototype measurements
 
@@ -365,5 +382,6 @@ Lessons that shaped the design:
 | WinEvent / UIA / MSAA / input / clipboard / file / session / responsiveness sources | ported from the prototype (see *Desktop sources*); platform-independent logic unit-tested, Windows runtime to be verified on Windows 11 |
 | Element table writer | implemented (`elements` table; `elements.json` on export) |
 | SQLite store, retention, encryption at rest (DPAPI data key, AES-GCM rows) | implemented, tested on Linux with the test key provider; DPAPI to be verified on Windows |
+| Context pack (`Wintrail.Render.Context`), MCP `context`, `wintrail context`, time-boxed value recording | implemented, golden / unit tested; foreground capture and tray dialog to be verified on Windows |
 | Tray UI | implemented ([Tray app](#tray-app)) |
 | Browser extension (Chrome / Edge), native host, `BrowserSource` | implemented, tested on Linux (pipe, framing, mapping, filtering; extension logic with jsdom); to be verified in Edge / Chrome on Windows |

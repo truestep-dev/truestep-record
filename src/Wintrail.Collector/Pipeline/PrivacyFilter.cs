@@ -40,9 +40,14 @@ public sealed class PrivacyOptions
     /// this list, not by <see cref="AllowedApps"/> (the deny list still applies). Empty by default.</summary>
     public DomainList AllowedDomains { get; init; } = DomainList.None;
 
-    /// <summary>The time-boxed value permission: page text and field values from the browser probe are kept only for
-    /// events inside an active window. Null = never.</summary>
+    /// <summary>The user's time-boxed value permission: while it is active at an event's time, values in every allowed
+    /// application, and page text and field values from the browser probe, are kept as text by the value rule
+    /// (<see cref="ValueText"/>; never for password fields). Null = never.</summary>
     public IValuePermission? ValuePermission { get; init; }
+
+    /// <summary>Applications whose values are never kept, even in the value window (OUTLOOK.EXE by default; also
+    /// browsers: a browser here gets no page text from the probe).</summary>
+    public HashSet<string> ValueDenyApps { get; init; } = new(StringComparer.OrdinalIgnoreCase) { "OUTLOOK.EXE" };
 
     public bool AllowsApp(string exeFileName) =>
         !DeniedApps.Contains(exeFileName) && (AllowedApps.Contains("*") || AllowedApps.Contains(exeFileName));
@@ -57,6 +62,11 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
 {
     public PrivacyOptions Options { get; } = options;
     public long Dropped { get; private set; }
+
+    /// <summary>Whether the event last returned by <see cref="Apply"/> holds data kept only because of the value window
+    /// (a value as text, page text, or — for the browser probe — names that may come from page content). The store
+    /// flags such rows (<c>has_values</c>) for the shorter value retention.</summary>
+    public bool LastHadWindowData { get; private set; }
 
     /// <summary>Returns the filtered event, or null when it must not be recorded.</summary>
     public FusedEvent? Apply(FusedEvent f)
@@ -82,8 +92,10 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         }
         if (e.Subject.Kind == "File" && !IsFileAllowed(e)) { Dropped++; return null; }
 
-        bool values = app != null && Options.ValueApps.Contains(app.Exe);
-        bool pageText = browser && Options.ValuePermission?.IsActive(e.Time) == true;
+        bool valueApp = app != null && Options.ValueApps.Contains(app.Exe);
+        bool window = app != null && !valueApp && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
+        var values = valueApp ? ValueMode.Label : window ? ValueMode.Window : ValueMode.Masked;
+        bool pageText = browser && app != null && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
         var s = e.Subject;
         var filtered = e with
         {
@@ -99,6 +111,8 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             After = browser ? PageValue(e.After, pageText) : Value(e.After, values),
             Payload = Payload(e.Payload),
         };
+        LastHadWindowData = browser ? pageText
+            : values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain);
         return f with { Event = filtered };
     }
 
@@ -186,22 +200,122 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
 
     /// <summary>Text only for value-allowlisted apps (redacted, capped); otherwise masked with a keyed hash.
     /// Password fields are always masked and never hashed.</summary>
-    private RawValue? Value(RawValue? v, bool allowText) => v switch
+    private enum ValueMode { Masked, Label, Window }
+
+    /// <summary>A typed value kept as text during the user's value window (or in a capture that includes values):
+    /// the profile directory as "~", e-mail addresses, payment-card-like numbers (13–19 digits, Luhn-valid) and
+    /// My Number-like numbers (12 digits, valid check digit) masked, 200 characters. Other digit runs stay — order
+    /// and invoice numbers are the point of recording values.</summary>
+    internal string? ValueText(string? s) => s == null ? null : Cap(RedactValue(Tilde(s.Length > MaxScan ? s[..MaxScan] : s)));
+
+    /// <summary>A value is cut to this many characters before it is scanned (then capped like any text).</summary>
+    public const int MaxScan = 4096;
+
+    /// <summary>The pattern part of <see cref="ValueText"/> (no profile rewrite, no cap): e-mail → [email], card-like
+    /// → [card], My Number-like → [my-number]. Public for other value sources (browser page text in the value window).</summary>
+    public static string RedactValue(string s)
+    {
+        s = Email().Replace(s, "[email]");
+        return DigitRun().Replace(s, m => MaskNumbersIn(m.Value));
+    }
+
+    /// <summary>
+    /// Within one run of digits (separated by single spaces or hyphens), masks every whole-group part of 13–19 digits
+    /// that is Luhn-valid as <c>[card]</c> and every whole-group part of 12 digits with a valid My Number check digit
+    /// as <c>[my-number]</c> (cards first). A part must start at the run's start or after a separator and end at the
+    /// run's end or before one — so "4111 1111 1111 1111 123" masks the card and keeps the CVC, while digits glued to
+    /// other digits ("20261201004212345") are a single token, checked as a whole. The masked digits and the separators
+    /// between them become one token; the other digits stay.
+    /// </summary>
+    internal static string MaskNumbersIn(string run)
+    {
+        var pos = new List<int>();
+        for (int i = 0; i < run.Length; i++) if (char.IsAsciiDigit(run[i])) pos.Add(i);
+        var digits = string.Concat(pos.Select(i => run[i]));
+        var label = new byte[digits.Length]; // 0 = keep, 1 = card, 2 = my number
+        // group boundaries: a part may start at a digit that begins a group and end at one that ends a group
+        bool Starts(int d) => d == 0 || pos[d] - pos[d - 1] > 1;
+        bool Ends(int d) => d == digits.Length - 1 || pos[d + 1] - pos[d] > 1;
+        for (int len = 13; len <= 19 && len <= digits.Length; len++)
+            for (int a = 0; a + len <= digits.Length; a++)
+                if (Starts(a) && Ends(a + len - 1) && LuhnValid(digits.Substring(a, len)))
+                    for (int k = a; k < a + len; k++) label[k] = 1;
+        for (int a = 0; a + 12 <= digits.Length; a++)
+            if (Starts(a) && Ends(a + 11) && MyNumberValid(digits.Substring(a, 12)))
+                for (int k = a; k < a + 12; k++) if (label[k] == 0) label[k] = 2;
+        if (label.All(l => l == 0)) return run;
+        var sb = new StringBuilder();
+        int d = 0;
+        for (int i = 0; i < run.Length; i++)
+        {
+            if (!char.IsAsciiDigit(run[i]))
+            {
+                // a separator between two masked digits of the same kind is part of the token
+                bool inside = d > 0 && d < label.Length && label[d - 1] != 0 && label[d - 1] == label[d];
+                if (!inside) sb.Append(run[i]);
+                continue;
+            }
+            var l = label[d];
+            if (l == 0) sb.Append(run[i]);
+            else if (d == 0 || label[d - 1] != l) sb.Append(l == 1 ? "[card]" : "[my-number]");
+            d++;
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>Luhn checksum (payment cards).</summary>
+    internal static bool LuhnValid(string digits)
+    {
+        int sum = 0;
+        bool dbl = false;
+        for (int i = digits.Length - 1; i >= 0; i--)
+        {
+            int d = digits[i] - '0';
+            if (dbl) { d *= 2; if (d > 9) d -= 9; }
+            sum += d;
+            dbl = !dbl;
+        }
+        return sum % 10 == 0;
+    }
+
+    /// <summary>Check digit of the Japanese individual number (My Number): 11 digits + check digit.</summary>
+    internal static bool MyNumberValid(string digits)
+    {
+        if (digits.Length != 12) return false;
+        int sum = 0;
+        for (int n = 1; n <= 11; n++)
+        {
+            int p = digits[11 - n] - '0';
+            int q = n <= 6 ? n + 1 : n - 5;
+            sum += p * q;
+        }
+        int r = sum % 11;
+        int check = r <= 1 ? 0 : 11 - r;
+        return check == digits[11] - '0';
+    }
+
+    /// <summary>Digit runs, optionally separated by single spaces or hyphens (candidates for card / My Number).</summary>
+    [GeneratedRegex(@"(?<![\d])\d(?:[- ]?\d){11,}(?![\d])")]
+    private static partial Regex DigitRun();
+
+    private RawValue? Value(RawValue? v, ValueMode mode) => v switch
     {
         RawValue.Label l => l with { Text = Text(l.Text) ?? "" },
-        RawValue.Plain p when allowText && !p.IsPassword => p with { Text = Text(p.Text) ?? "" },
+        RawValue.Plain p when mode == ValueMode.Label && !p.IsPassword => p with { Text = Text(p.Text) ?? "" },
+        RawValue.Plain p when mode == ValueMode.Window && !p.IsPassword => p with { Text = ValueText(p.Text) ?? "" },
         RawValue.Plain p => new RawValue.Masked(p.ValueType, p.Text.Length, p.IsPassword ? null : Hash(p.Text)),
         _ => v,
     };
 
     /// <summary>A browser-probe value: page text (<see cref="RawValue.Plain"/>: alert text, validation messages, field
-    /// values, dialog messages) is kept as text only inside the value window and never for sensitive fields; outside
-    /// it only the fact remains (<c>NotRead</c>), not even a length. Fixed words (labels) are kept.</summary>
+    /// values, dialog messages) is kept as text only inside the value window, by the value rule (<see cref="ValueText"/>:
+    /// order numbers stay, e-mail addresses, cards and My Numbers are masked, 200 characters), and never for sensitive
+    /// fields; outside it only the fact remains (<c>NotRead</c>), not even a length. Fixed words (labels) are kept.</summary>
     private RawValue? PageValue(RawValue? v, bool pageText) => v switch
     {
-        RawValue.Plain p when pageText && !p.IsPassword => new RawValue.Plain(Text(p.Text) ?? ""),
+        RawValue.Plain p when pageText && !p.IsPassword => new RawValue.Plain(ValueText(p.Text) ?? ""),
         RawValue.Plain or RawValue.Masked => RawValue.NotReadValue,
-        _ => Value(v, false),
+        _ => Value(v, ValueMode.Masked),
     };
 
     /// <summary>A page URL: origin + path with identifier segments templated (<see cref="UrlReducer"/>), capped.</summary>
@@ -254,7 +368,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// moniker names) lose anything path-like, and every other string is treated as a label.</summary>
     internal string? PayloadString(string key, string s) => key switch
     {
-        "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" => s,
+        "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" or "since" => s,
         "exe" or "ownerExe" => Path.GetFileName(s.Replace('\\', '/')),
         "oldPath" => PathOf(s),
         "detail" or "error" => Diagnostic(ScrubPaths(s)),

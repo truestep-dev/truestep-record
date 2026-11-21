@@ -80,11 +80,12 @@ public sealed class StoreWriter : IDisposable
         }
     }
 
-    /// <summary>Buffers one event JSON line (as it would be written to JSONL).</summary>
-    public void Add(string json)
+    /// <summary>Buffers one event JSON line (as it would be written to JSONL). <paramref name="hasValues"/>: it holds
+    /// data kept only because of the value window (<see cref="EventRow.HasValues"/>).</summary>
+    public void Add(string json, bool hasValues = false)
     {
         EventRow row;
-        try { row = EventRow.Parse(json); }
+        try { row = EventRow.Parse(json) with { HasValues = hasValues }; }
         catch (FormatException ex) { Dropped++; _options.Log($"store: event not stored: {ex.Message}"); return; }
         _buffer.Add(row);
         if (_buffer.Count >= _options.MaxBatch) Commit();

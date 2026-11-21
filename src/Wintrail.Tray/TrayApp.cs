@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Win32;
 using Wintrail.Collector.Recording;
+using Wintrail.Collector.Sources.Desktop.Os;
 using Wintrail.Store;
 
 namespace Wintrail.Tray;
@@ -25,6 +26,10 @@ internal sealed class TrayApp : ApplicationContext
     private readonly NotifyIcon _icon;
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _status, _today, _problem, _pause, _resume, _pause15, _mark, _timeline, _export, _settingsItem, _startAtSignIn, _purge, _exit;
+    private readonly ToolStripMenuItem _values, _valuesStop, _askAi;
+    private readonly ContextAssistant _context;
+    /// <summary>The window in front when the menu opened (the one "Ask an AI" reads; by then its dialog is in front).</summary>
+    private CaptureTarget? _contextTarget;
     private readonly System.Windows.Forms.Timer _timer;
     private readonly TrayTempFiles _temp = TrayTempFiles.Default();
 
@@ -73,13 +78,21 @@ internal sealed class TrayApp : ApplicationContext
         _startAtSignIn = Item(_t.StartAtSignIn, (_, _) => ToggleStartup());
         _purge = Item(_t.PurgeAll, async (_, _) => await PurgeAll());
         _exit = Item(_t.Exit, async (_, _) => await ExitAsync());
+        _values = new ToolStripMenuItem(_t.ValuesMenu);
+        foreach (var minutes in Wintrail.Collector.Pipeline.ValuePermission.MinuteChoices)
+            _values.DropDownItems.Add(Item(_t.ValuesFor(minutes), (_, _) => StartValues(minutes)));
+        _valuesStop = Item(_t.ValuesStop, (_, _) => StopValues());
+        _values.DropDownItems.Add(new ToolStripSeparator());
+        _values.DropDownItems.Add(_valuesStop);
+        _context = new ContextAssistant(_store, () => _settingsStore.Load());
+        _askAi = Item(_t.AskAi, (_, _) => AskAi());
 
         _menu = new ContextMenuStrip();
         foreach (var group in new ToolStripItem[][]
         {
             [_status, _today, _problem],
-            [_pause, _pause15, _resume, _mark],
-            [_timeline, _export],
+            [_pause, _pause15, _resume, _mark, _values],
+            [_timeline, _export, _askAi],
             [_settingsItem, _startAtSignIn, _purge],
             [_exit],
         })
@@ -87,7 +100,7 @@ internal sealed class TrayApp : ApplicationContext
             if (_menu.Items.Count > 0) _menu.Items.Add(new ToolStripSeparator());
             foreach (var item in group) _menu.Items.Add(item);
         }
-        _menu.Opening += (_, _) => { RefreshStats(force: true); UpdateUi(); };
+        _menu.Opening += (_, _) => { RememberContextTarget(); RefreshStats(force: true); UpdateUi(); };
 
         _icon = new NotifyIcon { ContextMenuStrip = _menu, Visible = true };
         _ui = SynchronizationContext.Current; // WinForms' context, installed by the first control
@@ -98,6 +111,8 @@ internal sealed class TrayApp : ApplicationContext
         _timer.Start();
 
         SystemEvents.SessionEnded += OnSessionEnded;
+        SystemEvents.SessionSwitch += OnSessionSwitch;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
         DeleteTempFiles(); // left over from a crash or a killed process
         _recorder.Start();
         RefreshStats(force: true);
@@ -147,6 +162,8 @@ internal sealed class TrayApp : ApplicationContext
             Bytes = _stats.Bytes,
             Problems = _recorder.Problems(),
             Error = _recorder.Error,
+            ValuesUntil = _store.Values.Current(DateTimeOffset.Now)?.Until, // the state the recorder acts on
+            Now = DateTimeOffset.Now,
         }, _t);
 
         if (_shownIcon != state.Icon)
@@ -166,6 +183,9 @@ internal sealed class TrayApp : ApplicationContext
         _pause15.Enabled = state.CanPause && !_busy;
         _resume.Enabled = state.CanResume && !_busy;
         _mark.Enabled = state.CanMark && !_busy;
+        _values.Text = state.ValuesLine ?? _t.ValuesMenu;
+        _values.Enabled = (state.CanStartValues || state.CanStopValues) && !_busy;
+        _valuesStop.Enabled = state.CanStopValues;
         _settingsItem.Enabled = _purge.Enabled = _exit.Enabled = !_busy;
         try { _startAtSignIn.Checked = _startup.IsEnabled; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { _startAtSignIn.Enabled = false; }
@@ -198,6 +218,55 @@ internal sealed class TrayApp : ApplicationContext
         _store.SetPaused(paused, until);
         _log.Write(paused ? until is { } u ? $"paused until {u:HH:mm}" : "paused" : "resumed");
         UpdateUi();
+    }
+
+    private void StartValues(int minutes)
+    {
+        if (_store.IsPaused() || _recorder.Phase != RecorderPhase.Running) return;
+        Wintrail.Collector.Pipeline.ValueWindow w;
+        try { w = _store.Values.Start(minutes, DateTimeOffset.Now); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Write($"value recording not started: {ex.Message}");
+            MessageBox.Show(_t.Failed(ex.Message), _t.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        _log.Write($"value recording on until {w.Until:HH:mm}");
+        _icon.ShowBalloonTip(5000, _t.AppTitle, _t.ValuesStarted, ToolTipIcon.Info);
+        UpdateUi();
+    }
+
+    /// <summary>The owner ends the value window on lock, disconnect and sleep (the recorder does too, from its session
+    /// events; ending twice is harmless).</summary>
+    private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionLogoff
+            or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect)
+            _store.Values.Stop();
+    }
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Suspend) _store.Values.Stop();
+    }
+
+    private void StopValues()
+    {
+        _store.Values.Stop();
+        _log.Write("value recording stopped");
+        UpdateUi();
+    }
+
+    private void RememberContextTarget()
+    {
+        try { _contextTarget = ForegroundCapture.FindTarget(Environment.ProcessId); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { _contextTarget = null; }
+    }
+
+    private void AskAi()
+    {
+        using var dlg = new ContextForm(_t, _context, _contextTarget, _log.Write);
+        dlg.ShowDialog();
     }
 
     private void Mark()
@@ -344,6 +413,8 @@ internal sealed class TrayApp : ApplicationContext
         if (disposing)
         {
             SystemEvents.SessionEnded -= OnSessionEnded;
+            SystemEvents.SessionSwitch -= OnSessionSwitch;
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             _timer.Dispose();
             _icon.Visible = false;
             _icon.Dispose();

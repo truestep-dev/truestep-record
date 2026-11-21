@@ -6,6 +6,8 @@ public enum TrayIconKind
     Recording,
     /// <summary>Grey with pause bars: paused (events are discarded).</summary>
     Paused,
+    /// <summary>Red dot with a white ring: recording, and typed values are recorded (time-boxed permission).</summary>
+    RecordingValues,
     /// <summary>Amber warning: a source cannot see, or the recorder failed.</summary>
     Error,
     /// <summary>Grey ring: not recording (no consent, stopped, another recorder runs).</summary>
@@ -24,6 +26,9 @@ public sealed record TrayInputs
     /// <summary>Sources that are unavailable or stopped.</summary>
     public IReadOnlyList<string> Problems { get; init; } = [];
     public string? Error { get; init; }
+    /// <summary>End of the time-boxed value permission while it is on.</summary>
+    public DateTimeOffset? ValuesUntil { get; init; }
+    public DateTimeOffset Now { get; init; } = DateTimeOffset.Now;
 }
 
 /// <summary>The icon, tooltip and menu item states derived from <see cref="TrayInputs"/> (pure; the WinForms layer only
@@ -44,6 +49,10 @@ public sealed record TrayMenuState
     public bool CanMark { get; init; }
     /// <summary>Clicking the status line restarts the recorder (after a failure, or when another recorder went away).</summary>
     public bool CanRetry { get; init; }
+    /// <summary>"Recording typed values (n min left)" while the value permission is on, else null.</summary>
+    public string? ValuesLine { get; init; }
+    public bool CanStartValues { get; init; }
+    public bool CanStopValues { get; init; }
 
     public static TrayMenuState From(TrayInputs i, TrayText t)
     {
@@ -61,16 +70,20 @@ public sealed record TrayMenuState
         string? problem = i.Phase == RecorderPhase.Failed ? i.Error
             : running && i.Problems.Count > 0 ? t.SourcesUnavailable(string.Join(", ", i.Problems))
             : null;
+        string? valuesLine = running && !paused && i.ValuesUntil is { } vu && vu > i.Now
+            ? t.ValuesActive((int)Math.Ceiling((vu - i.Now).TotalMinutes)) : null;
         var icon = i.Phase switch
         {
             RecorderPhase.Failed => TrayIconKind.Error,
             RecorderPhase.Running when paused => TrayIconKind.Paused,
             RecorderPhase.Running when i.Problems.Count > 0 => TrayIconKind.Error,
+            RecorderPhase.Running when valuesLine != null => TrayIconKind.RecordingValues,
             RecorderPhase.Running => TrayIconKind.Recording,
             _ => TrayIconKind.Idle,
         };
         var today = t.TodayLine(i.EventsToday, TrayText.Size(i.Bytes));
         var tooltip = $"{t.AppTitle}: {status}\n{today}";
+        if (valuesLine != null) tooltip = $"{t.AppTitle}: {status}\n{valuesLine}\n{today}";
         if (problem != null) tooltip += "\n" + problem;
         return new TrayMenuState
         {
@@ -83,6 +96,9 @@ public sealed record TrayMenuState
             CanResume = running && paused,
             CanMark = running && !paused,
             CanRetry = i.MayRecord && i.Phase is RecorderPhase.Failed or RecorderPhase.Busy,
+            ValuesLine = valuesLine,
+            CanStartValues = running && !paused,
+            CanStopValues = valuesLine != null,
         };
     }
 }

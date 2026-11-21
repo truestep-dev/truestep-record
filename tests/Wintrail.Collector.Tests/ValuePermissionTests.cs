@@ -1,0 +1,384 @@
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
+using Wintrail.Collector.Pipeline;
+using Wintrail.Collector.Recording;
+using Wintrail.Collector.Sources.Desktop;
+using Xunit;
+
+namespace Wintrail.Collector.Tests;
+
+/// <summary>The user's time-boxed value permission (values.json): file state, pipeline edges, privacy filter, policy.</summary>
+public sealed class ValuePermissionTests : IDisposable
+{
+    private static readonly DateTimeOffset T0 = new(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(9));
+    private static readonly RawApp App = new(1, "app.exe");
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "wintrail-values-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, true); } catch (DirectoryNotFoundException) { }
+    }
+
+    [Fact]
+    public void StartReadStopAndFailClosed()
+    {
+        var p = new ValuePermission(_root);
+        Assert.Null(p.Read(T0));
+        var w = p.Start(15, T0);
+        Assert.Equal(T0.AddMinutes(15), w.Until);
+        Assert.Equal(8, w.Id.Length);
+        Assert.Equal(w, p.Read(T0.AddMinutes(1)));
+        Assert.Null(p.Read(T0.AddMinutes(15)));                       // expired
+        Assert.Throws<ArgumentOutOfRangeException>(() => p.Start(0, T0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => p.Start(ValuePermission.MaxMinutes + 1, T0));
+        File.WriteAllText(p.FilePath!, "{not json");
+        Assert.Null(p.Read(T0));                                      // damaged = off
+        File.WriteAllText(p.FilePath!, $"{{\"id\":\"x\",\"startedAt\":\"{T0:o}\",\"until\":\"{T0.AddDays(1):o}\"}}");
+        Assert.Equal(T0.AddMinutes(60), p.Read(T0)!.Until);          // trusted for 60 min from its start at most
+        Assert.Null(p.Read(T0.AddMinutes(61)));
+        File.WriteAllText(p.FilePath!, $"{{\"id\":\"y\",\"startedAt\":\"{T0.AddMinutes(-90):o}\",\"until\":\"{T0.AddMinutes(30):o}\"}}");
+        Assert.Null(p.Read(T0));                                      // started more than 60 min ago
+        p.Start(5, T0);
+        p.End(T0.AddMinutes(1));
+        Assert.Null(p.Read(T0.AddMinutes(2)));
+        Assert.True(File.Exists(p.FilePath));                        // never deleted: a tombstone
+        var tomb = p.ReadState()!;
+        Assert.True(tomb.Ended);
+        Assert.Equal(T0.AddMinutes(1), tomb.EndedAt);
+        p.Stop();                                                     // twice is fine
+    }
+
+    /// <summary>The IValuePermission contract shared with the browser source (same cases as its tests).</summary>
+    [Fact]
+    public void InMemoryWindowFollowsTheInterface()
+    {
+        var w = new ValuePermission();
+        int changed = 0;
+        w.Changed += (_, _) => changed++;
+        Assert.False(w.IsActive(T0));
+        Assert.Null(w.ExpiresAt);
+        Assert.Null(w.FilePath);
+        w.Grant(TimeSpan.FromMinutes(15), T0);
+        Assert.True(w.IsActive(T0.AddMinutes(14)));
+        Assert.False(w.IsActive(T0.AddMinutes(15)));
+        Assert.False(w.IsActive(T0.AddSeconds(-1)));
+        Assert.Equal(T0.AddMinutes(15), w.ExpiresAt);
+        w.End(T0.AddMinutes(1));
+        Assert.False(w.IsActive(T0.AddMinutes(2)));
+        Assert.True(w.IsActive(T0.AddSeconds(30)));    // event time decides
+        Assert.Equal(2, changed);
+        Assert.Null(w.Read(T0));
+    }
+
+    [Fact]
+    public void AnotherProcessesWindowIsFollowedBySync()
+    {
+        var recorder = new ValuePermission(_root);
+        var cli = new ValuePermission(_root);           // `wintrail values --for 5` in another process
+        cli.Start(5, T0);
+        Assert.False(recorder.IsActive(T0.AddSeconds(1)));
+        recorder.Sync(T0.AddSeconds(1));
+        Assert.True(recorder.IsActive(T0.AddSeconds(1)));
+        Assert.Equal(T0.AddMinutes(5), recorder.ExpiresAt);
+        cli.End(T0.AddSeconds(2));                     // `wintrail values --stop`: its stop time is the end
+        recorder.Sync(T0.AddSeconds(4));
+        Assert.False(recorder.IsActive(T0.AddSeconds(3)));
+        Assert.True(recorder.IsActive(T0.AddSeconds(1.5)));
+    }
+
+    /// <summary>Review major 1: an ended window never comes back — not from a stale file, a failed tombstone write or a
+    /// window granted before a lock that the poll had not seen yet.</summary>
+    [Fact]
+    public void AnEndedWindowIsNeverAdoptedAgain()
+    {
+        var recorder = new ValuePermission(_root);
+        var cli = new ValuePermission(_root);
+        var w = cli.Start(5, T0);
+        recorder.Sync(T0.AddSeconds(1));
+        Assert.True(recorder.IsActive(T0.AddSeconds(1)));
+        recorder.End(T0.AddSeconds(2));                                // lock
+        // the same window written back (a stale writer, or the tombstone could not be written)
+        File.WriteAllText(recorder.FilePath!, $"{{\"id\":\"{w.Id}\",\"state\":\"open\",\"startedAt\":\"{T0:o}\",\"until\":\"{T0.AddMinutes(5):o}\"}}");
+        recorder.Sync(T0.AddSeconds(3));
+        Assert.False(recorder.IsActive(T0.AddSeconds(3)));
+
+        // granted before a lock, seen by the poll only after it: dead
+        var late = new ValuePermission(_root);
+        var other = new ValuePermission(_root);
+        other.Start(5, T0.AddSeconds(10));
+        late.End(T0.AddSeconds(11));                                    // the lock reaches the recorder first
+        late.Sync(T0.AddSeconds(12));
+        Assert.False(late.IsActive(T0.AddSeconds(12)));
+        // a new grant after the lock is adopted
+        other.Start(5, T0.AddSeconds(20));
+        late.Sync(T0.AddSeconds(21));
+        Assert.True(late.IsActive(T0.AddSeconds(21)));
+    }
+
+    [Fact]
+    public void ACrashLeftoverIsNotHonouredByCapturesWithoutARunningRecorder()
+    {
+        var store = new RecordingStore(_root);
+        new ValuePermission(_root).Start(5, DateTimeOffset.Now);       // written by a recorder that died
+        Assert.NotNull(store.Values.Read(DateTimeOffset.Now));
+        Assert.False(store.ValuesOnForCapture(DateTimeOffset.Now));     // no recorder holds the lock
+        store.Values.Start(5, DateTimeOffset.Now);                     // granted in this process
+        Assert.True(store.ValuesOnForCapture(DateTimeOffset.Now));
+    }
+
+    /// <summary>Round-2 minor c: a tombstone that cannot be written is reported, the window stays ended here, captures
+    /// do not honour it, and the recorder's poll writes the tombstone once it can.</summary>
+    [Fact]
+    public void AFailedTombstoneIsReportedAndRetried()
+    {
+        var p = new ValuePermission(_root);
+        var w = p.Start(5, DateTimeOffset.Now);
+        if (OperatingSystem.IsWindows()) return; // a read-only directory is how the write is made to fail (Unix)
+        var dir = Path.GetDirectoryName(p.FilePath!)!;
+        var mode = File.GetUnixFileMode(dir);
+        bool written;
+        File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserExecute); // the tombstone cannot be written
+        try { written = p.End(DateTimeOffset.Now); }
+        finally { File.SetUnixFileMode(dir, mode); }
+        Assert.False(written);
+        Assert.True(p.EndedHere(w.Id));
+        Assert.NotNull(p.Read(DateTimeOffset.Now));                    // the file still says open...
+        var store = new RecordingStore(_root);
+        Assert.False(store.ValuesOnForCapture(DateTimeOffset.Now));     // ...but nobody honours it
+        p.Sync(DateTimeOffset.Now);                                     // the retry writes the tombstone
+        Assert.True(p.ReadState()!.Ended);
+    }
+
+    [Fact]
+    public async Task AnEndAfterAGrantWins()
+    {
+        var p = new ValuePermission(_root);
+        var grant = Task.Run(() => { for (int i = 0; i < 50; i++) p.Start(5, DateTimeOffset.Now); });
+        await grant;
+        p.End(DateTimeOffset.Now);
+        Assert.False(p.IsActive(DateTimeOffset.Now.AddSeconds(1)));
+        Assert.True(p.ReadState()!.Ended);
+    }
+
+    [Fact]
+    public void AFailedWriteOpensNothing()
+    {
+        var blocked = Path.Combine(_root, "file-not-dir");
+        Directory.CreateDirectory(_root);
+        File.WriteAllText(blocked, "x");
+        var p = new ValuePermission(blocked);                          // its directory is a file: values.json cannot be written
+        Assert.ThrowsAny<IOException>(() => p.Start(5, T0));
+        Assert.False(p.IsActive(T0.AddSeconds(1)));
+    }
+
+    /// <summary>Inside the value window order / invoice numbers stay; cards, My Numbers and e-mail addresses do not.</summary>
+    [Theory]
+    [InlineData("注文番号 20261201-0042 / 請求書 1234567890", "注文番号 20261201-0042 / 請求書 1234567890")]
+    [InlineData("card 4111 1111 1111 1111 ok", "card [card] ok")]
+    [InlineData("4111-1111-1111-1111", "[card]")]
+    [InlineData("ID 00 123456789018", "ID 00 [my-number]")]
+    [InlineData("4111 1111 1111 1111 12/28", "[card] 12/28")]    // expiry kept: the card is a whole group run
+    [InlineData("4111-1111-1111-1111 123", "[card] 123")]        // CVC kept
+    [InlineData("Order 20261201004212345", "Order 20261201004212345")] // one token, not Luhn-valid: kept
+    [InlineData("4111111111111111 0000", "[card] 0000")]
+    [InlineData("MyNumber 123456789018", "MyNumber [my-number]")]
+    [InlineData("1234 5678 9018", "[my-number]")]
+    [InlineData("123456789012", "123456789012")]                  // wrong check digit
+    [InlineData("tel 03-1234-5678 mail a.b@example.co.jp", "tel 03-1234-5678 mail [email]")]
+    public void ValueTextMasksOnlyCardsMyNumbersAndEmails(string input, string expected) =>
+        Assert.Equal(expected, PrivacyFilter.RedactValue(input));
+
+    /// <summary>A card number with other digits around it (expiry, CVC, a number before it) is still masked: every
+    /// Luhn-valid 13-19 digit part of a digit run is. Neighbouring digits may be masked with it (privacy first).</summary>
+    [Theory]
+    [InlineData("4111 1111 1111 1111 12/28")]
+    [InlineData("4111-1111-1111-1111 123")]
+    [InlineData("No. 7 4111111111111111")]
+    [InlineData("Karte 4111111111111111 0000 gültig")]
+    [InlineData("5500 0000 0000 0004 / 0425 / 737")]
+    [InlineData("98765 378282246310005")]
+    public void CardNumbersNextToOtherDigitsAreMasked(string input)
+    {
+        var shown = PrivacyFilter.RedactValue(input);
+        Assert.Contains("[card]", shown);
+        var digits = string.Concat(shown.Where(char.IsAsciiDigit));
+        foreach (var card in new[] { "4111111111111111", "5500000000000004", "378282246310005" })
+            Assert.DoesNotContain(card, digits);
+        Assert.DoesNotContain("1111 1111", shown);
+    }
+
+    [Fact]
+    public void WindowValuesUseTheValueRuleAndEverythingElseTheLabelRule()
+    {
+        var w = new ValuePermission();
+        w.Grant(TimeSpan.FromMinutes(5), T0);
+        var f = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["*"], StringComparer.OrdinalIgnoreCase), ValuePermission = w, MaxTextLength = 200 });
+        FusedEvent Ev(DateTimeOffset t, string text, string name = "Order 1234567890") => new(
+            new RawEvent(SourceNames.Uia, t, "value_change", new RawSubject("Element") { Ref = "e1", Name = name }) { App = App, After = new RawValue.Plain(text) },
+            [SourceNames.Uia], 1);
+        var inside = f.Apply(Ev(T0.AddMinutes(1), "1234567890 / 4111 1111 1111 1111"))!.Event;
+        Assert.Equal(new RawValue.Plain("1234567890 / [card]"), inside.After);
+        Assert.Equal("Order [number]", inside.Subject.Name);          // labels keep the label rule
+        Assert.IsType<RawValue.Masked>(f.Apply(Ev(T0.AddMinutes(6), "1234567890"))!.Event.After); // outside: masked
+        var valueApp = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["*"], StringComparer.OrdinalIgnoreCase), ValueApps = new(["app.exe"], StringComparer.OrdinalIgnoreCase) });
+        Assert.Equal(new RawValue.Plain("[number]"), valueApp.Apply(Ev(T0, "1234567890"))!.Event.After); // --allow-values: as before
+        Assert.Equal(new string('x', 200) + "…", ((RawValue.Plain)f.Apply(Ev(T0.AddMinutes(1), new string('x', 300)))!.Event.After!).Text);
+    }
+
+    /// <summary>Round-3: window-only data is flagged for the store; a browser on the value deny list gets no page text
+    /// and no content names even in the window.</summary>
+    [Fact]
+    public void WindowDataIsFlaggedAndValueDeniedBrowsersGetNoPageText()
+    {
+        var w = new ValuePermission();
+        w.Grant(TimeSpan.FromMinutes(5), T0);
+        PrivacyFilter Filter(params string[] deny) => new(new PrivacyOptions
+        {
+            AllowedApps = new(["*"], StringComparer.OrdinalIgnoreCase),
+            AllowedDomains = new Wintrail.Browser.DomainList(["orders.example.com"]),
+            ValuePermission = w,
+            ValueDenyApps = new(["OUTLOOK.EXE", .. deny], StringComparer.OrdinalIgnoreCase),
+        });
+        FusedEvent Page(string exe) => new(
+            new RawEvent(SourceNames.Browser, T0.AddMinutes(1), "alert_show", new RawSubject("Element") { Ref = "e9", Url = "https://orders.example.com/orders" })
+            { App = new RawApp(1, exe), After = new RawValue.Plain("上限を超えています") }, [SourceNames.Browser], 1);
+        var f = Filter();
+        Assert.Equal(new RawValue.Plain("上限を超えています"), f.Apply(Page("msedge.exe"))!.Event.After);
+        Assert.True(f.LastHadWindowData);
+        var denied = Filter("msedge.exe");
+        Assert.Equal(RawValue.NotReadValue, denied.Apply(Page("msedge.exe"))!.Event.After);
+        Assert.False(denied.LastHadWindowData);
+        Assert.Equal(new RawValue.Plain("上限を超えています"), denied.Apply(Page("chrome.exe"))!.Event.After); // only the denied browser
+
+        // desktop: a typed value in the window is flagged; a label is not
+        FusedEvent Typed(RawValue v) => new(new RawEvent(SourceNames.Uia, T0.AddMinutes(1), "value_change", new RawSubject("Element") { Ref = "e1" }) { App = App, After = v }, [SourceNames.Uia], 1);
+        f.Apply(Typed(new RawValue.Plain("1200")));
+        Assert.True(f.LastHadWindowData);
+        f.Apply(Typed(new RawValue.Label("on")));
+        Assert.False(f.LastHadWindowData);
+        Assert.IsType<RawValue.Masked>(Filter("app.exe").Apply(Typed(new RawValue.Plain("1200")))!.Event.After); // value-denied app
+    }
+
+    [Fact]
+    public void PauseAndPurgeEndThePermission()
+    {
+        var store = new RecordingStore(_root);
+        store.Values.Start(5, DateTimeOffset.Now);
+        store.SetPaused(false);
+        Assert.NotNull(store.Values.Read(DateTimeOffset.Now));
+        store.SetPaused(true);
+        Assert.Null(store.Values.Read(DateTimeOffset.Now));
+    }
+
+    [Fact]
+    public void PolicyReadsValuesOnlyWhilePermittedAndNeverAgainstTheRules()
+    {
+        bool on = false;
+        var policy = new ValuePolicy(readValues: false, null, () => on);
+        Assert.Equal("off", policy.DenyReason(false, "app.exe", UiaIds.EditType, null));
+        on = true;
+        Assert.Null(policy.DenyReason(false, "app.exe", UiaIds.EditType, null));
+        Assert.Equal("password", policy.DenyReason(true, "app.exe", UiaIds.EditType, null));
+        Assert.Equal("deny-app", policy.DenyReason(false, @"C:\x\OUTLOOK.EXE", UiaIds.EditType, null));
+        Assert.Equal("combobox", policy.DenyReason(false, "app.exe", UiaIds.ComboBoxType, null));
+        Assert.Equal("dropdown-open", policy.DenyReason(false, "app.exe", UiaIds.EditType, 1));
+        var excel = Sources.Excel.ExcelSourceOptions.ForPrivacy(_ => true, false, ["EXCEL.EXE"], _ => { }, null, () => true);
+        Assert.False(excel.TemporaryValues());                        // Excel on the deny list: never
+    }
+
+    private sealed class Script(params RawEvent[] events) : ISource
+    {
+        public string Name => SourceNames.Uia;
+        public SourceHealth Health { get; } = new();
+        public async Task RunAsync(ChannelWriter<RawEvent> output, CancellationToken ct)
+        {
+            foreach (var e in events) await output.WriteAsync(e, ct);
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+    }
+
+    private static RawEvent Typed(double s, string text) =>
+        new(SourceNames.Uia, T0.AddSeconds(s), "value_change", new RawSubject("Element") { Ref = "e1", ControlType = "Edit" }) { App = App, After = new RawValue.Plain(text) };
+
+    private async Task<List<JsonNode>> Run(ValuePermission permission, params RawEvent[] events)
+    {
+        var now = T0;
+        var sw = new StringWriter();
+        using (var writer = new JsonlWriter(sw))
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4)))
+            await new RecordingPipeline([new Script(events)], new PipelineOptions
+            {
+                RecordingId = "rec-x",
+                Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, ValuePermission = permission },
+                Clock = () => now = now.AddMilliseconds(200),
+                Values = permission,
+            }, writer).RunAsync(cts.Token);
+        return sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).ToList();
+    }
+
+    private static string? AfterText(JsonNode e) => (string?)e["after"]?["kind"] == "Text" ? (string?)e["after"]!["text"] : null;
+
+    [Fact]
+    public async Task ValuesAreTextOnlyInsideTheWindowAndALockEndsIt()
+    {
+        var permission = new ValuePermission(_root);
+        permission.Start(5, T0.AddSeconds(0.5));
+        var lockEvent = new RawEvent(SourceNames.Session, T0.AddSeconds(1.5), "session_lock", new RawSubject("Session"))
+        { Payload = new JsonObject { ["kind"] = "Session" } };
+        var events = await Run(permission, Typed(0.2, "before"), Typed(1.0, "inside"), lockEvent, Typed(2.5, "after"));
+        var verbs = events.Select(e => (string)e["verb"]!).ToList();
+        int on = verbs.IndexOf("values_on"), off = verbs.IndexOf("values_off");
+        Assert.True(on >= 0 && off > on, string.Join(",", verbs));
+        var typed = events.Where(e => (string)e["verb"]! == "value_change").ToList();
+        Assert.Equal([null, "inside", null], typed.Select(AfterText));
+        Assert.Equal("Masked", (string)typed[2]["after"]!["kind"]!);
+        Assert.Equal("session", (string)events[off]["payload"]!["reason"]!);
+        Assert.Equal(T0.AddSeconds(0.5), DateTimeOffset.Parse((string)events[off]["payload"]!["since"]!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Null(permission.Read(T0.AddSeconds(3)));               // the lock deleted the file
+        Assert.False(permission.IsActive(T0.AddSeconds(1.6)));        // ended at the lock
+        Assert.True(permission.IsActive(T0.AddSeconds(1.4)));
+        // the markers carry the window's own times
+        Assert.Equal(T0.AddSeconds(0.5), DateTimeOffset.Parse((string)events[on]["t"]!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(T0.AddSeconds(1.5), DateTimeOffset.Parse((string)events[off]["t"]!, System.Globalization.CultureInfo.InvariantCulture));
+        // every event is valid against the schema (new verbs, Recording payload)
+        foreach (var e in events) Assert.Empty(Repo.SchemaErrors(e));
+    }
+
+    /// <summary>Review major 2: a renewal gets its own values_on, and the old window's values_off is placed where the
+    /// new one starts; both carry the window id as subject.ref.</summary>
+    [Fact]
+    public async Task ARenewalIsVisibleAndItsMarkersArePairedById()
+    {
+        var permission = new ValuePermission(_root);
+        var first = permission.Start(5, T0.AddSeconds(0.5));
+        var renew = Task.Run(async () =>
+        {
+            await Task.Delay(1500);
+            new ValuePermission(_root).Grant(TimeSpan.FromMinutes(10), T0.AddSeconds(1)); // `wintrail values --for 10`
+        });
+        var events = await Run(permission, Typed(0.2, "x"));
+        await renew;
+        var markers = events.Where(e => ((string)e["verb"]!).StartsWith("values_", StringComparison.Ordinal)).ToList();
+        Assert.Equal(["values_on", "values_off", "values_on", "values_off"], markers.Select(e => (string)e["verb"]!));
+        Assert.Equal("v-" + first.Id, (string)markers[0]["subject"]!["ref"]!);
+        Assert.Equal((string)markers[0]["subject"]!["ref"]!, (string)markers[1]["subject"]!["ref"]!);
+        Assert.NotEqual((string)markers[0]["subject"]!["ref"]!, (string)markers[2]["subject"]!["ref"]!);
+        Assert.Equal("restarted", (string)markers[1]["payload"]!["reason"]!);
+        var t = (JsonNode e) => DateTimeOffset.Parse((string)e["t"]!, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(t(markers[1]) <= t(markers[2]));                    // the old window ends where the new one starts
+    }
+
+    [Fact]
+    public async Task APermissionLeftWhenTheRecordingStopsIsEnded()
+    {
+        var permission = new ValuePermission(_root);
+        permission.Start(5, T0);
+        int changes = 0;
+        permission.Changed += (_, _) => changes++;
+        var events = await Run(permission, Typed(0.2, "x"));
+        Assert.Contains(events, e => (string)e["verb"]! == "values_off" && (string)e["payload"]!["reason"]! == "recording stopped");
+        Assert.True(permission.ReadState()!.Ended);                     // a tombstone, never a deleted file
+        Assert.True(changes >= 1);
+        Assert.Null(permission.Current(T0.AddMinutes(1)));
+    }
+}

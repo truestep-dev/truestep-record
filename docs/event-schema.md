@@ -103,6 +103,7 @@ verbs written or reserved today, by family:
 | **Browser page** (browser probe, [browser.md](browser.md)) | `navigate` `tab_activate` (subject: the tab, `Window` `t…`), `submit` `alert_show` (subject: a DOM element); also `click` `invoke` `focus` `value_change` `toggle_change` `itemstatus_change` `title_change` `dialog_open` `dialog_close` | none (`navigate`, `tab_activate`); `Element` with `frameworkId` `DOM` (`property`: `value`, `checked`, `aria-invalid`, or the live role for `alert_show`); `Input`; `Dialog` |
 | **Recorder** | `mark` | `Mark`: `label` |
 | | `recording_state` | `Recording`: `state` (`Started` `Paused` `Resumed` `Stopped`), `reason?` |
+| | `values_on` `values_off` | `Recording`: `state` (`Started` for on, `Stopped` for off), `reason?` (on: `"15 min, until 10:20:00"`; off: `expired` `stopped` `restarted` `paused` `session` `recording stopped`), `since?` (off: the window's start). Edges of the user's time-boxed value recording ([context.md](context.md#value-recording)). `subject.ref` = `"v-<id>"` pairs the on and off of one window (a renewal writes the old window's off after the new window's on); `t` = the window's own start and end. Values of events between them (by time) may be `Text`. `actor`: `system` |
 | | `source_health` | `SourceHealth`: `source`, `state` (`Healthy` `Degraded` `Stopped` `Unavailable` `Disabled`), `dropped`, `errors`, `detail?` |
 
 Notes:
@@ -402,6 +403,9 @@ last responsiveness. The fold is pure and deterministic: the same events always 
 * Snapshot: open dialogs carry `text`, `owner` (was `ownerExe`) and `modal`; new `values`.
 * Unchanged: `ValueRepr` and every other shape.
 
+* Additive within the 0.2 draft: verbs `values_on` / `values_off` (with the `Recording` payload; verbs are an open
+  set) mark the user's time-boxed value recording; the `Recording` payload has a new optional field `since` (the
+  window's start, on `values_off`).
 * Additive within the 0.2 draft (no shape change): the browser probe's verbs `navigate`, `tab_activate`, `submit`,
   `alert_show` and the `t…` ref prefix for browser tabs; the `Browser` source was already in the enumeration.
 

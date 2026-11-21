@@ -11,7 +11,7 @@ public sealed class DesktopContext
     public DesktopContext(DesktopOptions options)
     {
         Options = options;
-        Values = new ValuePolicy(options.ReadValues, options.ValueDenyApps);
+        Values = new ValuePolicy(options.ReadValues, options.ValueDenyApps, options.TemporaryValues);
         Ping = new ResponsivenessTracker(options.SlowThreshold, options.SlowBackoff);
     }
 

@@ -84,6 +84,11 @@ public class BrowserEventMapTests
         window.Grant(TimeSpan.FromMinutes(5), Now.AddMinutes(-1));
         var inside = new BrowserEventMap(new RefRegistry(), Domains, () => Now, window).Map(LinkClick(), Edge)!;
         Assert.Equal("Yamada Taro", inside.Subject.Name);
+        // a browser on the value deny list: no content names even in the window
+        var denied = new BrowserEventMap(new RefRegistry(), Domains, () => Now, window, new HashSet<string>(["MSEDGE.EXE"], StringComparer.OrdinalIgnoreCase))
+            .Map(LinkClick(), Edge)!;
+        Assert.Null(denied.Subject.Name);
+        Assert.DoesNotContain("ACME", denied.Subject.Path);
     }
 
     [Theory]
@@ -247,7 +252,9 @@ public class BrowserPrivacyTests
 
         var window = new ValuePermission();
         window.Grant(TimeSpan.FromMinutes(5), T.AddMinutes(-1));
-        Assert.Equal(new RawValue.Plain("請求書を発行できません [number]"), Filter(window).Apply(F(Ev(after: text)))!.Event.After);
+        // the value rule: order and phone numbers stay; e-mail addresses, cards and My Numbers are masked
+        Assert.Equal(new RawValue.Plain("請求書を発行できません 0312345678"), Filter(window).Apply(F(Ev(after: text)))!.Event.After);
+        Assert.Equal(new RawValue.Plain("card [card] mail [email]"), Filter(window).Apply(F(Ev(after: new RawValue.Plain("card 4111 1111 1111 1111 mail a@b.example"))))!.Event.After);
         // text that arrives for an event outside the window is dropped (event time decides)
         Assert.Equal(RawValue.NotReadValue, Filter(window).Apply(F(Ev(after: text) with { Time = T.AddMinutes(10) }))!.Event.After);
         window.End(T.AddSeconds(-1));

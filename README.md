@@ -67,6 +67,8 @@ wintrail purge [<recording>] --yes
 wintrail prune [--retain-days 30] [--max-size-mb 1024]   # record applies these at start and daily
 wintrail migrate                      # import recordings of older versions (events.jsonl) into the store
 wintrail mcp [--channels]             # MCP server on stdio
+wintrail context --goal "fix this error" --template error [--minutes 15] [--copy] [--capture-foreground]
+wintrail values --for 15 | --stop     # record typed values as text for a limited time (the running recorder)
 wintrail browser install|uninstall|status   # native host for the browser extension (Chrome / Edge)
 ```
 
@@ -91,7 +93,8 @@ start `wintrail-tray.exe` (`src/Wintrail.Tray`). It records in the background an
   Automation unavailable) or the recorder failed, grey ring = not recording. The tooltip shows the state and today's
   event count and data size.
 * **Menu:** status (click it to retry after an error), *Pause*, *Pause for 15 min*, *Resume*, *Mark…* (a labelled
-  `mark` event, e.g. "invoice 1 done"), *Open today's timeline* (the `wintrail view` text in a text editor), *Export*
+  `mark` event, e.g. "invoice 1 done"), *Record typed values* (5 / 15 / 30 min, or stop; the icon gets a white ring
+  meanwhile), *Ask an AI…* (a [context pack](docs/context.md)), *Open today's timeline* (the `wintrail view` text in a text editor), *Export*
   (a recording as JSONL, OCEL 2.0 or XES), *Settings…* (applications, value reading and its allow list, retention,
   folders; applied when recording restarts), *Start at sign-in* (`HKCU\...\Run`, no administrator rights), *Delete all
   data…* (with confirmation), *Exit*.
@@ -101,6 +104,22 @@ start `wintrail-tray.exe` (`src/Wintrail.Tray`). It records in the background an
   it. `wintrail-tray --home <dir>` uses another data directory.
 * By default the tray app records these applications (shown in the consent dialog, editable in Settings): Excel, Word,
   PowerPoint, Outlook, Edge, Chrome, Explorer, Notepad. Value reading is off.
+
+## Ask an AI (context pack)
+
+Type only your goal; wintrail writes the rest of the prompt — what is in front, what you did in the last minutes,
+which applications and data were involved, what it could not see — as Markdown to paste into ChatGPT or any chat.
+Every line says whether it is a recorded fact (`[observed]`) or wintrail's guess (`[inferred: reason]`) and cites the
+events (`[#123]`).
+
+* Tray: *Ask an AI…* — goal, kind (how-to, error, efficiency), minutes; uncheck sections or items to leave out; edit;
+  *Copy*. Optionally include the window in front (read on demand, never stored).
+* CLI: `wintrail context --goal "…" --template howto|error|improve [--lang ja|en] [--exclude ids] [--copy]`.
+* MCP: the `context` tool (it can never read the screen or turn on value recording).
+
+Typed values are not included unless you turn on **value recording for a limited time** (tray: *Record typed values* →
+5 / 15 / 30 minutes; `wintrail values --for 15`): it ends by itself and on pause or screen lock, shows in the tray
+icon, and never covers password fields or Outlook. See [docs/context.md](docs/context.md).
 
 ## Browser extension (Chrome / Edge)
 
@@ -187,6 +206,7 @@ tests/                       xUnit tests (schema round-trip + JSON Schema valida
 - [Event schema and stability](docs/event-schema.md)
 - [Text format](docs/text-format.md)
 - [Privacy](docs/privacy.md)
+- [Context pack ("ask an AI") and value recording](docs/context.md)
 - [Browser extension](docs/browser.md)
 
 ## License

@@ -16,13 +16,19 @@ public static class Program
         Usage:
           wintrail record [--allow <exe,...>] [--allow-values <exe,...>] [--folder <dir>]... [--read-values] [--duration <s>]
                           [--value-deny <exe,...>] [--uia-structure <exe,...>] [--clipboard-text] [--no-paths] [--keep-chrome-changes]
-                          [--retain-days <n>] [--max-size-mb <n>] [--allow-domain <host,...>] [--browser-dialogs]
+                          [--retain-days <n>] [--max-size-mb <n>] [--value-retain-days <n>] [--values-for <min>]
+                          [--allow-domain <host,...>] [--browser-dialogs]
                                       start a recording (Windows). Nothing is recorded from an application unless allowed.
+                                      --values-for: record typed values as text for <min> minutes (see `wintrail values`).
                                       --allow-domain: web sites the browser extension records (docs/browser.md).
                                       Retention runs at start and daily: events older than --retain-days (default 30) and,
                                       beyond --max-size-mb (default 1024), the oldest events are deleted (0 = no limit).
           wintrail status             recordings, size, paused or not
           wintrail pause | resume     pause/resume the running recording (events are discarded while paused)
+          wintrail values [--for <min> | --stop]
+                                      time-boxed permission for the running recorder to record typed values as text in the
+                                      allowed applications (1-60 min; ends early on --stop, pause, lock, sign-out or stop).
+                                      Without options: show whether it is on. Never for password fields or --value-deny apps.
           wintrail view [<id>] [--since <seq>] [--budget <tokens>] [--ascii]
                                       print the timeline as text (what Claude sees through MCP)
           wintrail export [<id>] --out <file> [--format jsonl|ocel|xes] [--elements <file>] [--case window|day] [--include-recorder]
@@ -37,6 +43,8 @@ public static class Program
           wintrail mcp [args]         run the MCP server (wintrail-mcp) on stdio
           wintrail browser install|uninstall|status [--host <exe>] [--dev] [--extension-id <id>]...
                                       register the browser extension's native host for Chrome and Edge (current user)
+        """ + "\n" + ContextCommand.Usage + "\n" + """
+          wintrail feedback           what you left out or edited in context packs (kept locally, encrypted; docs/context.md)
 
         Options:
           --home <dir>                data directory (default: $WINTRAIL_HOME or %LOCALAPPDATA%\wintrail)
@@ -55,12 +63,15 @@ public static class Program
                 "status" => Status(store),
                 "pause" => SetPaused(store, true),
                 "resume" => SetPaused(store, false),
+                "values" => Values(store, a),
                 "view" => View(store, a),
                 "export" => Export(store, a),
                 "purge" => Purge(store, a),
                 "prune" => Prune(store, a),
                 "migrate" => Migrate(store, a),
                 "mcp" => Mcp(a.Rest),
+                "context" => ContextCommand.Run(store, a),
+                "feedback" => Feedback(store),
                 "browser" => BrowserCommand.Run(store, a),
                 null or "help" or "-h" or "--help" => Help(),
                 _ => throw new ArgumentException($"unknown command: {a.Command}"),
@@ -96,6 +107,15 @@ public static class Program
 
     private static int Help() { Console.WriteLine(Usage); return 0; }
 
+    private static int Feedback(RecordingStore store)
+    {
+        var r = FeedbackLog.Read(store.Root, store.Keys);
+        if (r.Lines.Count == 0) Console.WriteLine("no context-pack feedback stored");
+        foreach (var l in r.Lines) Console.WriteLine(l);
+        if (r.Unreadable > 0) Console.Error.WriteLine($"warning: {r.Unreadable} entries could not be read");
+        return 0;
+    }
+
     private static int Record(RecordingStore store, Args a)
     {
         long? duration = a.Option("--duration") != null ? Whole(a, "--duration", 0, min: 1, max: 40 * 24 * 3600) : null; // CancelAfter: < 49.7 days
@@ -119,6 +139,7 @@ public static class Program
             ElementPaths = !a.Flag("--no-paths"),
             KeepChromeChanges = a.Flag("--keep-chrome-changes") || a.Flag("--office-command-bars"), // old name kept as an alias
             Retention = Retention(a),
+            ValuesForMinutes = (int)Whole(a, "--values-for", 0, max: Wintrail.Collector.Pipeline.ValuePermission.MaxMinutes),
             AllowedDomains = a.List("--allow-domain"),
             BrowserDialogs = a.Flag("--browser-dialogs"),
         };
@@ -140,7 +161,8 @@ public static class Program
     /// <summary><c>--retain-days</c> / <c>--max-size-mb</c> (defaults: <see cref="RetentionPolicy.Default"/>; 0 = no limit).</summary>
     internal static RetentionPolicy Retention(Args a) => new(
         RetainDays: (int)Whole(a, "--retain-days", RetentionPolicy.Default.RetainDays),
-        MaxBytes: Whole(a, "--max-size-mb", RetentionPolicy.Default.MaxBytes / (1024 * 1024)) * 1024 * 1024);
+        MaxBytes: Whole(a, "--max-size-mb", RetentionPolicy.Default.MaxBytes / (1024 * 1024)) * 1024 * 1024,
+        ValueRetainDays: (int)Whole(a, "--value-retain-days", RetentionPolicy.Default.ValueRetainDays));
 
     /// <summary>A whole-number option from <paramref name="min"/> to <paramref name="max"/>, or <paramref name="fallback"/>
     /// when absent. Anything else is a usage error (exit 2).</summary>
@@ -167,6 +189,41 @@ public static class Program
             var legacy = r.Origin == "jsonl" ? "  (events.jsonl; `wintrail migrate` imports it)" : "";
             Console.WriteLine($"  {r.Id}  {r.Events} events  {r.Bytes / 1024.0:0.0} KB{span}{legacy}");
         }
+        return 0;
+    }
+
+    private static int Values(RecordingStore store, Args a)
+    {
+        var now = DateTimeOffset.Now;
+        if (a.Flag("--stop"))
+        {
+            if (!store.Values.Stop())
+            {
+                Console.Error.WriteLine($"wintrail: could not write {store.Values.FilePath}; value recording may still be on until it expires");
+                return 1;
+            }
+            Console.WriteLine("value recording: off");
+            return 0;
+        }
+        if (a.Option("--for") != null)
+        {
+            int minutes = (int)Whole(a, "--for", 0, min: 1, max: Wintrail.Collector.Pipeline.ValuePermission.MaxMinutes);
+            if (!RecorderLock.IsHeld(store.Root))
+            {
+                Console.Error.WriteLine("no recorder is running (it would end the permission when it starts). Start one with `wintrail record --values-for <min>`.");
+                return 1;
+            }
+            if (store.IsPaused())
+            {
+                Console.Error.WriteLine("the recording is paused; resume it first.");
+                return 1;
+            }
+            var w = store.Values.Start(minutes, now);
+            Console.WriteLine($"value recording: on until {w.Until:HH:mm} ({minutes} min). Typed values in the allowed applications are recorded as text; `wintrail values --stop` ends it.");
+            return 0;
+        }
+        var cur = RecorderLock.IsHeld(store.Root) ? store.Values.Read(now) : null; // a crash leftover is not on
+        Console.WriteLine(cur is { } c ? $"value recording: on until {c.Until:HH:mm} ({Math.Ceiling(c.Remaining(now).TotalMinutes)} min left)" : "value recording: off");
         return 0;
     }
 
@@ -309,7 +366,7 @@ public static class Program
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii", "--browser-dialogs", "--dev"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii", "--stop", "--copy", "--capture-foreground", "--items", "--browser-dialogs", "--dev"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }

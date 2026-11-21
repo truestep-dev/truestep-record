@@ -65,6 +65,9 @@ public sealed class BrowserSourceOptions
     /// a recorder is there) but nothing is observed.</summary>
     public required DomainList Domains { get; init; }
     public IValuePermission? Values { get; init; }
+    /// <summary>Browsers (exe names) on the value deny list: no content names even in the value window (the privacy
+    /// filter also drops their page text).</summary>
+    public IReadOnlySet<string>? ValueDenyApps { get; init; }
     /// <summary>Observe JS dialogs through the main-world wrapper (<c>--browser-dialogs</c>).</summary>
     public bool Dialogs { get; init; }
     public Func<bool> IsPaused { get; init; } = static () => false;
@@ -89,7 +92,7 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
     public string Name => SourceNames.Browser;
     public SourceHealth Health { get; } = new();
 
-    private readonly BrowserEventMap _map = new(options.Refs, options.Domains, options.Clock, options.Values);
+    private readonly BrowserEventMap _map = new(options.Refs, options.Domains, options.Clock, options.Values, options.ValueDenyApps);
     private readonly ConcurrentDictionary<Connection, byte> _connections = new();
     private volatile BrowserPolicy _policy = BrowserPolicy.Off;
     private long _events, _browserDropped, _hostDropped, _channelFull, _refusedHosts;

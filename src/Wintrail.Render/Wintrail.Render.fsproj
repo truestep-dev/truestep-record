@@ -13,6 +13,7 @@
     <Compile Include="Text.fs" />
     <Compile Include="TextFormat.fs" />
     <Compile Include="Digest.fs" />
+    <Compile Include="Context.fs" />
   </ItemGroup>
 
   <ItemGroup>

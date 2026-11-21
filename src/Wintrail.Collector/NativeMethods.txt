@@ -62,4 +62,7 @@ GetAsyncKeyState
 GlobalSize
 UnregisterClass
 ToUnicodeEx
+DwmGetWindowAttribute
+DWMWINDOWATTRIBUTE
+GetWindowRect
 GetNamedPipeClientProcessId

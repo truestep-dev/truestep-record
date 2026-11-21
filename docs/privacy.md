@@ -24,11 +24,12 @@ possible, and that you stay in control of it.
 | Reading field / cell values | **off** (`NotRead`) | `--read-values` |
 | Values never read, even with `--read-values` | password fields, combo boxes, fields whose dropdown (auto-complete list) is open, and applications on the deny list (default `OUTLOOK.EXE`) | `--value-deny <exe,...>` adds applications |
 | Clipboard text length and keyed hash | **off** (formats only) | `--clipboard-text` |
-| Values as text | **never** (masked) | `--allow-values <exe,...>` |
+| Values as text | **never** (masked) | `--allow-values <exe,...>`; or for a limited time, see [Value recording for a limited time](#value-recording-for-a-limited-time) |
 | Password fields | always masked, never hashed | — |
 | How long events are kept | **30 days**, and at most **1 GB** (oldest events first) | `--retain-days <n>`, `--max-size-mb <n>` (0 = no limit) |
+| How long values recorded during a value-recording period are kept | **7 days** | `--value-retain-days <n>` (0 = like other events); tray: `valueRetainDays` |
 | Web sites recorded by the browser extension | **none**; no content script runs on any site until it is allowed **and** you granted the extension access to it | `--allow-domain orders.example.com,*.intra.example`; tray: *Settings…* |
-| Page text and field values in the browser | **never**, except during the time-boxed value window, and then never for password / card / OTP-like fields | the tray's "record input values for n minutes" |
+| Page text and field values in the browser | **never**, except during the time-boxed value window (then by the value rule), and never for password / card / OTP-like fields | tray: *Record typed values*; `wintrail values --for <min>` |
 | Encryption at rest | **on** (event and element JSON; see [Encryption at rest](#encryption-at-rest)) | — |
 
 ## Keyboard
@@ -85,6 +86,80 @@ digits (phone, account and card numbers) become `[number]`, and every string is 
 payload strings left as they are are identifiers wintrail produces itself (window handles, refs, keyed hashes,
 keyboard layout ids, cell addresses). The recorder's own diagnostics (`source_health` details, error messages) also
 lose anything that looks like a path (`C:\…`, `\\server\…`, `~\…`, `file:`), which becomes `[path]`.
+
+## Value recording for a limited time
+
+You can let wintrail keep typed values **as text** for a period you choose (tray: *Record typed values* → 5 / 15 /
+30 minutes; `wintrail values --for <min>`; `wintrail record --values-for <min>`; at most 60 minutes). It exists for
+asking an AI about what you are doing ([context.md](context.md#value-recording)).
+
+* **Off unless you turn it on, every time.** It ends by itself at the chosen time, and early on *Stop*, pause, screen
+  lock, sign-out, sleep, a remote or console disconnect, and when the recording stops or restarts. It is never
+  resumed by itself. The state lives in `values.json` in the data directory: each grant has its own id, and ending it
+  overwrites the file with a tombstone (never a delete), so an ended window cannot come back — a window this process
+  ended, or one that started before the last pause or lock it saw, is never adopted again. A missing, damaged, ended
+  or expired file means off; a window is trusted for at most 60 minutes from its start, and one left by a recorder
+  that crashed is not honoured by captures (only while a recorder runs, or in the process that granted it). Every
+  grant, including a renewal, gets its own `values_on`. Granting and ending are serialized (an end after a grant
+  wins). If the tombstone cannot be written, the window is still ended in that process, captures do not honour the
+  file, `wintrail values --stop` exits non-zero, and the recorder rewrites the tombstone on every poll until it
+  succeeds. `values_off` carries the window's start, so its span is known even after its `values_on` was pruned.
+* **Visible.** The tray icon turns into a red dot with a white ring; menu and tooltip show *Recording typed values (n
+  min left)*. The recording carries `values_on` / `values_off` events at the edges, so every reader knows which span
+  holds values.
+* **Same limits as `--read-values`.** Only applications allowed for recording; never password fields (masked, never
+  hashed), applications on the value deny list (Outlook by default), combo boxes or fields with an open dropdown;
+  never-recorded applications stay unrecorded. The clipboard is not affected: it is never recorded as text (and
+  never read from Office).
+* **Values keep their numbers.** Order, invoice and customer numbers are why you record values, so the 7-digit rule
+  for labels does not apply to them. A value recorded in the window (and a value in a capture of the window in front)
+  is redacted by the **value rule** instead: the profile directory becomes `~`, e-mail addresses `[email]`,
+  payment-card-like numbers `[card]` and My Number-like numbers `[my-number]`, and the text is capped at 200
+  characters (a value is cut to 4,096 characters before it is scanned). Within a run of digit groups (groups
+  separated by single spaces or hyphens), each part made of whole groups that has 13–19 digits and a valid Luhn
+  checksum is a card, and each part of whole groups with 12 digits and a valid My Number check digit is a My Number —
+  so "4111 1111 1111 1111 12/28" or "… 1111 123" masks the card and keeps the expiry or CVC. Digits glued together
+  ("20261201004212345") are one group and checked as a whole: a long order number is masked only if, as a whole, it
+  has a valid check digit (about one in ten 13–19-digit numbers does). Numbers of up to 11 digits are never masked. Everything else — titles, labels, dialog texts, paths, and values of `--allow-values` applications —
+  keeps the label rule (`[number]` for 7+ digit runs), in and out of the window.
+* **Stored like everything else** — encrypted in `wintrail.db` — but kept for **7 days** only
+  (`--value-retain-days`). Every event that holds something kept only because of the window — a value as text, page
+  text from the browser (alerts, validation and dialog messages), names the browser probe takes from page content —
+  is flagged in a clear-text column (`has_values`, a yes / no, no content), and so is every element-table entry seen
+  in such an event. After the value retention, flagged value changes (`value_change`, `text_change`, `name_change`,
+  `sheet_change`) are deleted, and every other flagged event is re-encrypted without its window-only data (values
+  become *not read*, dialog texts are dropped, browser subject names and paths are dropped), so the fact stays; flagged
+  element entries lose their names once none of their events is still flagged. Value changes inside a window recorded
+  before the flag existed are found by the `values_on` / `values_off` markers and deleted too.
+* **The value deny list applies to browsers too.** A browser on it (`--value-deny msedge.exe`) gets no page text and no
+  content names, even in the window.
+
+## Context packs
+
+A context pack ([context.md](context.md)) is a Markdown text built from the recording for you to paste into an AI
+chat. It contains what the recording contains (titles, labels, dialog texts, file names — quoted) and nothing else,
+except:
+
+* **The window in front, read on demand** when you ask for it (tray checkbox, `wintrail context --capture-foreground`):
+  its UI structure, read once with the recorder's read-only rules, only for allowed applications. Outside value
+  recording only labels are shown (buttons, menus, tabs, titles, column headers, the labels of inputs); list rows,
+  cells, text and anything inside a document are left out. Those names and typed values are included **only while
+  value recording is on**, under the same never-read rules and the recorder's value deny list (a value-denied
+  application is read as structure only). Nothing of it is stored; it exists only in the pack.
+* **The MCP server can never read the screen.** Its `context` tool builds the pack from the recording only and cannot
+  start value recording or a capture; values appear only if they were recorded during a value-recording period.
+
+What you do with the pack — paste it into a cloud service — is your decision; review it first (the tray shows it in an
+editable box, with a checkbox per section and item to leave things out). *Copy* (tray) and `--copy` (CLI) mark the
+clipboard content as not to be kept in Windows clipboard history and not to be synced to the cloud clipboard
+(`CanIncludeInClipboardHistory` / `CanUploadToCloudClipboard` = 0); clipboard tools you run yourself still see it,
+and wintrail's own recorder records that copy as formats only.
+
+**Feedback.** When you edit a pack before copying, or leave items out, wintrail stores a note locally: template,
+language, minutes, the ids of the items left out (ids never contain screen text), character counts and the ids of the
+sections you edited, whether a capture was included, and your goal. Never the pack's text or your edits. It is kept in
+the store's `feedback` table, encrypted like events (the goal is your own text), pruned with the events' retention and
+deleted by `wintrail purge`; `wintrail feedback` shows it.
 
 ## Encryption at rest
 
@@ -196,7 +271,9 @@ the same installation. Treat it like the recording.
 | See it from the tray | *Open today's timeline* (a plain-text copy in `%TEMP%\wintrail`, deleted when the tray app exits or purges), *Export* |
 | Delete one recording | `wintrail purge <recording> --yes` |
 | Delete everything | `wintrail purge --yes` (all recordings, the data key, the hash key, the pause flag and the tray app's diagnostic log `tray.log` / `tray.log.1`; stop the recorder first). A pause in effect is **kept** (with its end, for a timed pause): deleting data never resumes recording. Tray: *Delete all data…* (stops, purges, starts a fresh recording — still paused if it was) |
-| Delete old events now | `wintrail prune [--retain-days <n>] [--max-size-mb <n>]` (the recorder also does this at start and daily) |
+| Delete old events now | `wintrail prune [--retain-days <n>] [--max-size-mb <n>] [--value-retain-days <n>]` (the recorder also does this at start and daily) |
+| Stop value recording | `wintrail values --stop`; tray: *Record typed values* → *Stop recording values* (pausing or locking the screen also ends it) |
+| See context-pack feedback | `wintrail feedback` |
 
 ## Local only
 

@@ -63,6 +63,33 @@ public sealed record TrayText
     public required string SettingsListHint { get; init; }
     public required string SettingsRestartNow { get; init; }
 
+    // time-boxed value recording
+    public required string ValuesMenu { get; init; }
+    public required Func<int, string> ValuesFor { get; init; }          // minutes
+    public required string ValuesStop { get; init; }
+    public required Func<int, string> ValuesActive { get; init; }       // minutes left
+    public required string ValuesStarted { get; init; }
+
+    // context pack ("ask an AI")
+    public required string AskAi { get; init; }
+    public required string ContextTitle { get; init; }
+    public required string ContextGoal { get; init; }
+    public required string ContextTemplate { get; init; }
+    public required string ContextMinutes { get; init; }
+    public required string ContextCapture { get; init; }
+    public required Func<string, string?, string> ContextTarget { get; init; }   // exe, title
+    public required string ContextNoTarget { get; init; }
+    public required string ContextValuesOn { get; init; }
+    public required string ContextValuesOff { get; init; }
+    public required string ContextItems { get; init; }
+    public required string ContextGenerate { get; init; }
+    public required string ContextRegenerate { get; init; }
+    public required string ContextCopy { get; init; }
+    public required string ContextCopied { get; init; }
+    public required string ContextClose { get; init; }
+    public required string ContextNoRecording { get; init; }
+    public required Func<string, string> ContextCaptureFailed { get; init; }   // reason id
+
     public static TrayText For(CultureInfo culture) => culture.TwoLetterISOLanguageName == "ja" ? Japanese : English;
 
     public static TrayText Current => For(CultureInfo.CurrentUICulture);
@@ -146,6 +173,29 @@ public sealed record TrayText
         SettingsBrowserDialogs = "Observe JS dialogs (alert / confirm) in those sites",
         SettingsListHint = "Separate with commas or new lines. Changes apply when recording restarts.",
         SettingsRestartNow = "Settings saved. Restart recording now to apply them?",
+        ValuesMenu = "Record typed values",
+        ValuesFor = m => $"for {m} minutes",
+        ValuesStop = "Stop recording values",
+        ValuesActive = m => $"Recording typed values ({m} min left)",
+        ValuesStarted = "Typed values in the allowed applications are recorded as text until the time is up (never passwords). Pausing, locking the screen or stopping ends it.",
+        AskAi = "Ask an AI…",
+        ContextTitle = "wintrail — ask an AI",
+        ContextGoal = "What do you want to do? (e.g. \"fix this error\")",
+        ContextTemplate = "Kind of request:",
+        ContextMinutes = "Minutes of recent work:",
+        ContextCapture = "Include the contents of the window in front",
+        ContextTarget = (exe, title) => $"Window: {exe}{(title is null ? "" : $" \"{title}\"")}",
+        ContextNoTarget = "Window: (none found)",
+        ContextValuesOn = "Typed values are included (value recording is on).",
+        ContextValuesOff = "Structure only: buttons, menus, tabs, titles and field labels — no list rows, text on the page or typed values (value recording is off).",
+        ContextItems = "Included items (uncheck to leave out):",
+        ContextGenerate = "Create",
+        ContextRegenerate = "Create again",
+        ContextCopy = "Copy",
+        ContextCopied = "Copied. Paste it into your AI chat.",
+        ContextClose = "Close",
+        ContextNoRecording = "Nothing has been recorded yet.",
+        ContextCaptureFailed = why => $"The window was not read ({why}).",
     };
 
     public static TrayText Japanese { get; } = new()
@@ -217,5 +267,28 @@ public sealed record TrayText
         SettingsBrowserDialogs = "そのサイトの JS ダイアログ（alert / confirm）も記録する",
         SettingsListHint = "カンマか改行で区切ります。変更は記録の再開時に反映されます。",
         SettingsRestartNow = "設定を保存しました。今すぐ記録を再開して反映しますか？",
+        ValuesMenu = "入力値を記録する",
+        ValuesFor = m => $"{m} 分間",
+        ValuesStop = "入力値の記録を止める",
+        ValuesActive = m => $"入力値を記録中（残り {m} 分）",
+        ValuesStarted = "時間が来るまで、記録するアプリで入力した値を文字のまま記録します（パスワードは記録しません）。一時停止・画面ロック・記録の停止でも終わります。",
+        AskAi = "AIに相談…",
+        ContextTitle = "wintrail — AIに相談",
+        ContextGoal = "何をしたいですか？（例:「このエラーを解決したい」）",
+        ContextTemplate = "相談の種類:",
+        ContextMinutes = "含める直近の時間（分）:",
+        ContextCapture = "前面ウィンドウの内容を含める",
+        ContextTarget = (exe, title) => $"対象のウィンドウ: {exe}{(title is null ? "" : $"「{title}」")}",
+        ContextNoTarget = "対象のウィンドウ: （見つかりません）",
+        ContextValuesOn = "入力値の記録中のため、入力値も含まれます。",
+        ContextValuesOff = "構造のみ（ボタン・メニュー・タブ・見出し・入力欄の名前）。一覧の行、画面の文章、入力値は含まれません（入力値の記録はオフ）。",
+        ContextItems = "含める項目（チェックを外すと除外）:",
+        ContextGenerate = "作成",
+        ContextRegenerate = "作り直す",
+        ContextCopy = "コピー",
+        ContextCopied = "コピーしました。AI のチャットに貼り付けてください。",
+        ContextClose = "閉じる",
+        ContextNoRecording = "まだ何も記録されていません。",
+        ContextCaptureFailed = why => $"ウィンドウの内容は読み取りませんでした（{why}）。",
     };
 }

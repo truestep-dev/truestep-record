@@ -61,7 +61,8 @@ let everyPayload: Payload list =
       Payload.Responsiveness(Responsiveness.NotResponding, 5000)
       Payload.Process(Some -1)
       Payload.Mark "m"
-      Payload.Recording(RecordingState.Stopped, None)
+      Payload.Recording(RecordingState.Stopped, None, None)
+      Payload.Recording(RecordingState.Stopped, Some "expired", Some(DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours 9.)))
       Payload.SourceHealth(Source.Com, HealthState.Degraded, 3L, 1L, Some "RPC_E_CALL_REJECTED") ]
 
 [<Fact>]

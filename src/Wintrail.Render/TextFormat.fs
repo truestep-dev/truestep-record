@@ -160,7 +160,7 @@ let private details (e: Event) =
     | Some(Payload.Responsiveness(state, ms)) -> [ sprintf "%A" state; $"{ms}ms" ]
     | Some(Payload.Process(Some code)) -> [ $"exit={code}" ]
     | Some(Payload.Mark label) -> [ Text.quote label ]
-    | Some(Payload.Recording(state, reason)) -> [ yield sprintf "%A" state; yield! Option.toList (Text.quoteOpt reason) ]
+    | Some(Payload.Recording(state, reason, _)) -> [ yield sprintf "%A" state; yield! Option.toList (Text.quoteOpt reason) ]
     | Some(Payload.SourceHealth(src, state, dropped, errors, detail)) ->
         [ yield sprintf "%A %A" src state
           if dropped > 0L then yield $"dropped={dropped}"

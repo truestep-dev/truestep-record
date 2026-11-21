@@ -30,6 +30,8 @@ public sealed record TraySettings
     public IReadOnlyList<string> ValueApps { get; init; } = [];
     public int RetainDays { get; init; } = RetentionPolicy.Default.RetainDays;
     public int MaxSizeMb { get; init; } = (int)(RetentionPolicy.Default.MaxBytes / (1024 * 1024));
+    /// <summary>Days to keep values recorded during a time-boxed value permission (0 = as long as other events).</summary>
+    public int ValueRetainDays { get; init; } = RetentionPolicy.Default.ValueRetainDays;
     public IReadOnlyList<string> Folders { get; init; } = [];
     /// <summary>Web sites the browser extension records (docs/browser.md). None by default.</summary>
     public IReadOnlyList<string> AllowedDomains { get; init; } = [];
@@ -47,6 +49,7 @@ public sealed record TraySettings
         AllowedDomains = AllowedDomains.Select(Wintrail.Browser.DomainList.Normalize).OfType<string>().Distinct(StringComparer.Ordinal).ToList(),
         RetainDays = Math.Clamp(RetainDays, 0, 3650),
         MaxSizeMb = Math.Clamp(MaxSizeMb, 0, 1024 * 1024),
+        ValueRetainDays = Math.Clamp(ValueRetainDays, 0, 3650),
     };
 
     private static List<string> Apps(IEnumerable<string> apps) => apps
@@ -67,7 +70,7 @@ public sealed record TraySettings
         ValueApps = ReadValues ? ValueApps : [],
         Folders = Folders.Select(Environment.ExpandEnvironmentVariables).ToList(),
         ReadValues = ReadValues,
-        Retention = new RetentionPolicy(RetainDays, (long)MaxSizeMb * 1024 * 1024),
+        Retention = new RetentionPolicy(RetainDays, (long)MaxSizeMb * 1024 * 1024, ValueRetainDays),
         AllowedDomains = AllowedDomains,
         BrowserDialogs = BrowserDialogs,
         ResumeOnStart = false, // a pause survives a restart of the tray app (sign-out, reboot)
@@ -156,6 +159,7 @@ public sealed class TraySettingsStore(string root)
             ValueApps = List("valueApps", d.ValueApps),
             RetainDays = Int("retainDays", d.RetainDays),
             MaxSizeMb = Int("maxSizeMb", d.MaxSizeMb),
+            ValueRetainDays = Int("valueRetainDays", d.ValueRetainDays),
             Folders = List("folders", d.Folders),
             AllowedDomains = List("allowedDomains", d.AllowedDomains),
             BrowserDialogs = o["browserDialogs"] is JsonValue bd && bd.TryGetValue<bool>(out var dialogs) && dialogs,
@@ -172,6 +176,7 @@ public sealed class TraySettingsStore(string root)
         ["valueApps"] = new JsonArray(s.ValueApps.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
         ["retainDays"] = s.RetainDays,
         ["maxSizeMb"] = s.MaxSizeMb,
+        ["valueRetainDays"] = s.ValueRetainDays,
         ["folders"] = new JsonArray(s.Folders.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
         ["allowedDomains"] = new JsonArray(s.AllowedDomains.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
         ["browserDialogs"] = s.BrowserDialogs,

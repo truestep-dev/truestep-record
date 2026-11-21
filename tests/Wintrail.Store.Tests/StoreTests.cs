@@ -143,6 +143,148 @@ public class RetentionTests
         Assert.Equal(53, s.ReadEvents("rec-new").Lines.Count);
     }
 
+    /// <summary>Value-bearing events inside a value permission window (values_on .. values_off) are kept for
+    /// ValueRetainDays only; the markers and everything outside the window stay.</summary>
+    [Fact]
+    public void ValuesRecordedDuringAPermissionHaveAShorterRetention()
+    {
+        using var root = new TempRoot();
+        using var s = root.Open();
+        var rows = Rows().Select(r => r.Seq switch
+        {
+            11 => r with { Verb = "values_on", SubjectRef = "v-a" },
+            21 => r with { Verb = "values_off", SubjectRef = "v-a" },
+            _ => r,
+        }).ToList();
+        s.Append("rec-v", rows);
+        Assert.Equal(0, s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(6)).EventsDeleted);
+        var r = s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
+        Assert.Equal(3, r.EventsDeleted); // seq 13, 14 (value_change) and 20 (name_change); not 5-7, 38-40 (outside)
+        var left = s.ReadEvents("rec-v").Lines.Select(EventRow.Parse).Select(x => x.Seq).ToHashSet();
+        Assert.DoesNotContain(13L, left);
+        Assert.DoesNotContain(20L, left);
+        Assert.Contains(11L, left);
+        Assert.Contains(5L, left);
+        Assert.Contains(38L, left);
+        Assert.Equal(0, s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 0), Sample.AddDays(9)).EventsDeleted);
+    }
+
+    /// <summary>Review major 2: a renewal writes the old window's values_off after the new values_on; windows are paired
+    /// by id, so the values of the new window still get the short retention.</summary>
+    [Fact]
+    public void ARenewedWindowIsPairedByIdAndACrashLeftoverCountsForAnHour()
+    {
+        using var root = new TempRoot();
+        using var s = root.Open();
+        s.Append("rec-r", Rows().Select(r => r.Seq switch
+        {
+            11 => r with { Verb = "values_on", SubjectRef = "v-a" },
+            12 => r with { Verb = "values_on", SubjectRef = "v-b" },   // renewal granted
+            17 => r with { Verb = "values_off", SubjectRef = "v-a" },  // the old window's end, written later
+            25 => r with { Verb = "values_off", SubjectRef = "v-b" },
+            _ => r,
+        }).ToList());
+        s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
+        var left = s.ReadEvents("rec-r").Lines.Select(EventRow.Parse).Select(x => x.Seq).ToHashSet();
+        Assert.DoesNotContain(20L, left);                              // inside v-b, after v-a's late off
+        Assert.DoesNotContain(13L, left);
+        Assert.Contains(38L, left);                                    // outside both
+        Assert.Contains(17L, left);                                    // markers stay
+
+        s.Append("rec-c", Rows().Select(r => r.Seq == 11 ? r with { Verb = "values_on", SubjectRef = "v-c" } : r).ToList());
+        s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
+        var crashed = s.ReadEvents("rec-c").Lines.Select(EventRow.Parse).Select(x => x.Seq).ToHashSet();
+        Assert.DoesNotContain(38L, crashed);                           // no values_off: up to 60 min after the on
+        Assert.Contains(11L, crashed);
+        Assert.Contains(5L, crashed);
+    }
+
+    /// <summary>Round-2 minor e: when a window's values_on is gone, its values_off still bounds it with the start it
+    /// carries (payload.since).</summary>
+    [Fact]
+    public void AnOffWhoseOnWasPrunedStillBoundsItsWindow()
+    {
+        using var root = new TempRoot();
+        using var s = root.Open();
+        var rows = Rows();
+        var start = rows.First(r => r.Seq == 12).T;
+        var since = start.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+        s.Append("rec-o", rows.Select(r => r.Seq == 21
+            ? r with { Verb = "values_off", SubjectRef = "v-z", Json = "{\"payload\":{\"kind\":\"Recording\",\"state\":\"Stopped\",\"reason\":\"expired\",\"since\":\"" + since + "\"}}" }
+            : r).ToList());
+        s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
+        var left = s.ReadEvents("rec-o").Lines.Select(l => EventRow.TrySeq(l) ?? 21).ToHashSet();
+        Assert.DoesNotContain(13L, left);
+        Assert.DoesNotContain(20L, left);
+        Assert.Contains(5L, left);
+        Assert.Contains(38L, left);
+    }
+
+    /// <summary>Round-3 major: everything kept only because of the value window — browser alerts, validation and dialog
+    /// texts, content names, element names — goes after the value retention: value-only verbs are deleted, other events
+    /// and element entries are redacted in place.</summary>
+    [Fact]
+    public void WindowDataIsRedactedOrDeletedAfterTheValueRetention()
+    {
+        using var root = new TempRoot();
+        using var s = root.Open();
+        string Ev(long seq, string verb, string rest) =>
+            "{\"schemaVersion\":\"0.2\",\"seq\":" + seq + ",\"t\":\"2026-12-01T09:00:0" + seq + "+09:00\",\"session\":\"rec-w\",\"source\":[\"Browser\"],"
+            + "\"app\":{\"pid\":1,\"exe\":\"msedge.exe\"}," + rest + ",\"verb\":\"" + verb + "\"}";
+        var rows = new[]
+        {
+            EventRow.Parse(Ev(1, "value_change", "\"subject\":{\"kind\":\"Element\",\"ref\":\"e1\",\"name\":\"金額\"},\"after\":{\"kind\":\"Text\",\"text\":\"128000\"}")) with { HasValues = true },
+            EventRow.Parse(Ev(2, "alert_show", "\"subject\":{\"kind\":\"Element\",\"ref\":\"e2\"},\"after\":{\"kind\":\"Text\",\"text\":\"上限を超えています\"}")) with { HasValues = true },
+            EventRow.Parse(Ev(3, "click", "\"subject\":{\"kind\":\"Element\",\"ref\":\"e3\",\"name\":\"山田様の注文\",\"path\":\"/Group/Hyperlink[@Name='山田様の注文']\"}")) with { HasValues = true },
+            EventRow.Parse(Ev(4, "dialog_open", "\"subject\":{\"kind\":\"Dialog\",\"ref\":\"d1\",\"name\":\"confirm\"},\"payload\":{\"kind\":\"Dialog\",\"title\":\"confirm\",\"buttons\":[\"OK\"],\"text\":[\"注文 42 を削除しますか\"]}")) with { HasValues = true },
+            EventRow.Parse(Ev(5, "click", "\"subject\":{\"kind\":\"Element\",\"ref\":\"e4\",\"name\":\"保存\"}")),
+        };
+        s.Append("rec-w", rows);
+        s.SaveElements("rec-w", [new ElementRow("e3", 3, 3, "{\"ref\":\"e3\",\"descriptor\":{\"name\":\"山田様の注文\",\"path\":[{\"controlType\":\"Hyperlink\",\"name\":\"山田様の注文\"}],\"topLevel\":{\"exe\":\"msedge.exe\"}}}") { HasValues = true },
+                                new ElementRow("e4", 5, 5, "{\"ref\":\"e4\",\"descriptor\":{\"name\":\"保存\",\"topLevel\":{\"exe\":\"msedge.exe\"}}}")], Sample);
+        Assert.Equal(0, s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(6)).EventsDeleted);
+        var r = s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8));
+        Assert.Equal(1, r.EventsDeleted);                               // the value change
+        var text = string.Join("\n", s.ReadEvents("rec-w").Lines);
+        foreach (var gone in new[] { "128000", "上限を超えています", "山田様の注文", "注文 42" }) Assert.DoesNotContain(gone, text);
+        Assert.Contains("\"alert_show\"", text);                        // the facts stay
+        Assert.Contains("保存", text);                                   // unflagged rows are untouched
+        var names = s.ReadElements("rec-w").Lines.Select(l => System.Text.Json.Nodes.JsonNode.Parse(l)!)
+            .ToDictionary(n => (string)n["ref"]!, n => (string?)n["descriptor"]!["name"]);
+        Assert.Null(names["e3"]);
+        Assert.Equal("保存", names["e4"]);
+        using var raw = root.Raw();
+        using var cmd = raw.CreateCommand();
+        cmd.CommandText = "SELECT count(*) FROM events WHERE has_values = 1";
+        Assert.Equal(0L, (long)cmd.ExecuteScalar()!);
+    }
+
+    [Fact]
+    public void FeedbackIsEncryptedReadBackAndPrunedWithTheEvents()
+    {
+        using var root = new TempRoot();
+        Assert.Empty(FeedbackLog.Read(root.Path, root.Keys).Lines);
+        var entry = new ContextFeedback
+        {
+            At = Sample, Template = "error", Lang = "ja", Minutes = 15, Excluded = ["apps", "recent.12"], Edited = true,
+            GeneratedChars = 1000, FinalChars = 900, SectionsEdited = ["recent"], Goal = "秘密のゴール",
+        };
+        FeedbackLog.Add(root.Path, root.Keys, entry);
+        var lines = FeedbackLog.Read(root.Path, root.Keys).Lines;
+        var json = System.Text.Json.Nodes.JsonNode.Parse(Assert.Single(lines))!;
+        Assert.Equal("秘密のゴール", (string)json["goal"]!);
+        Assert.Equal(2, json["excluded"]!.AsArray().Count);
+        using (var raw = root.Raw())
+        using (var cmd = raw.CreateCommand())
+        {
+            cmd.CommandText = "SELECT body FROM feedback";
+            var body = (byte[])cmd.ExecuteScalar()!;
+            Assert.DoesNotContain("recent.12", System.Text.Encoding.UTF8.GetString(body)); // encrypted at rest
+        }
+        using (var s = root.Open()) s.Prune(new RetentionPolicy(30, 0), Sample.AddDays(31));
+        Assert.Empty(FeedbackLog.Read(root.Path, root.Keys).Lines);
+    }
+
     [Fact]
     public void StatsCountEventsSinceAPointInTimeWithoutTheKey()
     {
