@@ -93,6 +93,20 @@ let context (store: Store) (recording: string) (goal: string) (template: string)
                             idKey = idKey store }
                 pack.markdown.TrimEnd())
 
+/// The observation quality report (docs/quality.md) of a recording: read-only, from its events and element table.
+let quality (store: Store) (recording: string) (lang: string) =
+    let parsed =
+        if String.IsNullOrWhiteSpace lang then Some(Context.Lang.ofCulture Globalization.CultureInfo.CurrentUICulture)
+        else Context.Lang.tryParse lang
+    match parsed with
+    | None -> $"UNKNOWN LANGUAGE {lang}. Use ja or en."
+    | Some l ->
+        withRecording store recording (fun id events _ ->
+            let elements = Quality.parseElements (store.Reader.ReadElementsJson id)
+            // unreadable lines: withRecording adds its own note, so the report does not count them again
+            let report = Quality.build Quality.defaults l id elements 0 events
+            Quality.render { Quality.defaults with maxRowsPerKind = Some 30 } report)
+
 let recordings (store: Store) =
     match store.Recordings() with
     | [] -> noRecording store

@@ -43,7 +43,7 @@ public static class Program
           wintrail mcp [args]         run the MCP server (wintrail-mcp) on stdio
           wintrail browser install|uninstall|status [--host <exe>] [--dev] [--extension-id <id>]...
                                       register the browser extension's native host for Chrome and Edge (current user)
-        """ + "\n" + ContextCommand.Usage + "\n" + """
+        """ + "\n" + ContextCommand.Usage + "\n" + ReportCommand.Usage + "\n" + """
           wintrail feedback           what you left out or edited in context packs (kept locally, encrypted; docs/context.md)
 
         Options:
@@ -71,6 +71,7 @@ public static class Program
                 "migrate" => Migrate(store, a),
                 "mcp" => Mcp(a.Rest),
                 "context" => ContextCommand.Run(store, a),
+                "report" => ReportCommand.Run(store, a),
                 "feedback" => Feedback(store),
                 "browser" => BrowserCommand.Run(store, a),
                 null or "help" or "-h" or "--help" => Help(),
@@ -367,7 +368,7 @@ public static class Program
 /// Everything after `mcp` is passed to the MCP server unchanged; a --home given before `mcp` is forwarded too.</summary>
 internal sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii", "--stop", "--copy", "--capture-foreground", "--items", "--browser-dialogs", "--dev"];
+    private static readonly HashSet<string> Flags = ["--read-values", "--yes", "--keep", "--no-clipboard-text", "--clipboard-text", "--no-paths", "--keep-chrome-changes", "--office-command-bars", "--include-recorder", "--ascii", "--stop", "--copy", "--capture-foreground", "--items", "--browser-dialogs", "--dev", "--json"];
     private readonly List<(string key, string? value)> _opts = [];
 
     public string? Command { get; private set; }
