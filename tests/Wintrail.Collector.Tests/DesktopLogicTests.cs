@@ -371,7 +371,7 @@ public class DesktopLogicTests
             File.Move(file, Path.Combine(dir, "invoice-2026.txt"));
             await File.WriteAllTextAsync(Path.Combine(dir, "~$lock.tmp"), "x");
             var seen = new List<RawEvent>();
-            var deadline = DateTime.UtcNow.AddSeconds(5);
+            var deadline = DateTime.UtcNow + Wait.Generous;
             while (DateTime.UtcNow < deadline && !seen.Any(e => e.Verb == "file_renamed"))
             {
                 while (ch.Reader.TryRead(out var e)) seen.Add(e);

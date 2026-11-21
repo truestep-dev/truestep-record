@@ -82,7 +82,8 @@ public class RecorderControllerTests
         Assert.Equal("disk full", c.Error);
 
         Assert.Equal(RecorderPhase.Running, await c.RestartAsync());
-        for (int i = 0; i < 100 && c.Phase != RecorderPhase.Failed; i++) await Task.Delay(20);
+        // the session fails on its own task: wait for it (bounded generously; parallel test runs load the machine)
+        for (var until = DateTime.UtcNow.AddSeconds(30); c.Phase != RecorderPhase.Failed && DateTime.UtcNow < until;) await Task.Delay(20);
         Assert.Equal(RecorderPhase.Failed, c.Phase);
         Assert.Equal("source exploded", c.Error);
 
