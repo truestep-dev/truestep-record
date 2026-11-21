@@ -128,7 +128,8 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
     }
 
     /// <summary>Deletes recordings (all, or one id). Purging everything also deletes the database, the data key, the
-    /// hash key (old hashes can no longer be linked to new recordings) and the pause flag. Throws
+    /// hash key (old hashes can no longer be linked to new recordings) and the pause flag — except a pause in effect,
+    /// which is kept (deleting data never resumes recording). Throws
     /// <see cref="IOException"/> / <see cref="UnauthorizedAccessException"/>, having deleted nothing, while a recorder
     /// holds the database open (Windows). Returns the number of recordings deleted.</summary>
     public int Purge(string? recordingId = null)
@@ -136,7 +137,8 @@ public sealed class RecordingStore(string root, IDataKeyProvider keys)
         if (recordingId != null) return StoreAdmin.Delete(Root, Keys, recordingId) ? 1 : 0;
         int n = StoreAdmin.DeleteAll(Root, Keys);
         if (File.Exists(KeyFile)) File.Delete(KeyFile);
-        if (File.Exists(ControlFile)) File.Delete(ControlFile);
+        if (IsPaused()) SetPaused(true, PausedUntil()); // rewritten: a damaged flag that reads as paused becomes a valid one
+        else if (File.Exists(ControlFile)) File.Delete(ControlFile);
         return n;
     }
 }

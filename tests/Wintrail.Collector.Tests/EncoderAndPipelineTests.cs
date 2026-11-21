@@ -195,7 +195,26 @@ public class RecordingStoreTests : IDisposable
         Assert.Equal(1, store.Purge());
         Assert.Empty(store.List());
         Assert.False(File.Exists(store.KeyFile));   // purge also forgets the hash key: old hashes become unlinkable
+        Assert.True(store.IsPaused());              // ... but deleting data never resumes recording
+        Assert.True(new RecordingStore(_root).IsPaused());
+        store.SetPaused(false);
+        store.Purge();
+        Assert.False(File.Exists(store.ControlFile)); // not paused: the flag goes with everything else
         Assert.False(store.IsPaused());
+    }
+
+    [Fact]
+    public void PurgeKeepsATimedPauseAndItsEnd()
+    {
+        var store = new RecordingStore(_root);
+        var until = DateTimeOffset.Now.AddMinutes(15);
+        store.SetPaused(true, until);
+        store.Purge();
+        Assert.Equal(until, new RecordingStore(_root).PausedUntil());
+        File.WriteAllText(store.ControlFile, "{damaged");
+        store.Purge();                                // unreadable → kept as paused, rewritten as a valid flag
+        Assert.True(new RecordingStore(_root).IsPaused());
+        Assert.Equal(until, new RecordingStore(_root).PausedUntil());
     }
 
     [Fact]
