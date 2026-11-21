@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Data.Sqlite;
 using Wintrail.Collector.Recording;
 using Wintrail.Store;
 
@@ -71,12 +73,28 @@ public static class Program
             Console.Error.WriteLine($"wintrail: {ex.Message}");
             return 1;
         }
+        catch (SqliteException ex)
+        {
+            Console.Error.WriteLine($"wintrail: the store could not be used ({ex.Message}). Is it damaged, or is the disk full?");
+            return 1;
+        }
+        catch (CryptographicException ex)
+        {
+            Console.Error.WriteLine($"wintrail: the data key could not be used ({ex.Message}).");
+            return 1;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"wintrail: {ex.Message}");
+            return 1;
+        }
     }
 
     private static int Help() { Console.WriteLine(Usage); return 0; }
 
     private static int Record(RecordingStore store, Args a)
     {
+        long? duration = a.Option("--duration") != null ? Whole(a, "--duration", 0, min: 1, max: 40 * 24 * 3600) : null; // CancelAfter: < 49.7 days
         if (!OperatingSystem.IsWindows())
         {
             Console.Error.WriteLine("wintrail record runs on Windows only (the other commands work anywhere).");
@@ -107,7 +125,7 @@ public static class Program
         }
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-        if (a.Option("--duration") is { } d) cts.CancelAfter(TimeSpan.FromSeconds(int.Parse(d, CultureInfo.InvariantCulture)));
+        if (duration is { } d) cts.CancelAfter(TimeSpan.FromSeconds(d));
         Log($"recording {recorder.Id} -> {store.DatabaseFile}  (Ctrl+C to stop; `wintrail pause` to pause)");
         recorder.RunAsync(cts.Token).GetAwaiter().GetResult();
         return 0;
@@ -115,13 +133,15 @@ public static class Program
 
     /// <summary><c>--retain-days</c> / <c>--max-size-mb</c> (defaults: <see cref="RetentionPolicy.Default"/>; 0 = no limit).</summary>
     internal static RetentionPolicy Retention(Args a) => new(
-        RetainDays: (int)NonNegative(a, "--retain-days", RetentionPolicy.Default.RetainDays),
-        MaxBytes: NonNegative(a, "--max-size-mb", RetentionPolicy.Default.MaxBytes / (1024 * 1024)) * 1024 * 1024);
+        RetainDays: (int)Whole(a, "--retain-days", RetentionPolicy.Default.RetainDays),
+        MaxBytes: Whole(a, "--max-size-mb", RetentionPolicy.Default.MaxBytes / (1024 * 1024)) * 1024 * 1024);
 
-    private static long NonNegative(Args a, string name, long fallback) =>
+    /// <summary>A whole-number option from <paramref name="min"/> to <paramref name="max"/>, or <paramref name="fallback"/>
+    /// when absent. Anything else is a usage error (exit 2).</summary>
+    internal static long Whole(Args a, string name, long fallback, long min = 0, long max = int.MaxValue) =>
         a.Option(name) is not { } v ? fallback
-        : int.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n
-        : throw new ArgumentException($"{name} needs a whole number >= 0");
+        : long.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= min && n <= max ? n
+        : throw new ArgumentException($"{name} needs a whole number >= {min}{(max < long.MaxValue ? $" and <= {max}" : "")} (got '{v}')");
 
     private static int Status(RecordingStore store)
     {
@@ -159,9 +179,9 @@ public static class Program
 
     private static int View(RecordingStore store, Args a)
     {
+        long since = Whole(a, "--since", 0, max: long.MaxValue);
+        int budget = (int)Whole(a, "--budget", 0);
         var id = ResolveId(store, a);
-        long since = long.Parse(a.Option("--since") ?? "0", CultureInfo.InvariantCulture);
-        int budget = int.Parse(a.Option("--budget") ?? "0", CultureInfo.InvariantCulture);
         var events = store.Reader.ReadEvents(id, since);
         var text = Wintrail.Render.TextFormat.TextFormatter.RenderJsonl(events.Lines, budget);
         Console.WriteLine(a.Flag("--ascii") ? AsciiSymbols(text) : text);

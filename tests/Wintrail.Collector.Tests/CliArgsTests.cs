@@ -31,6 +31,54 @@ public class CliArgsTests
         Assert.Throws<ArgumentException>(() => Args.Parse(["view", "--since"]));
     }
 
+    [Theory]
+    [InlineData("view", "--since", "abc")]
+    [InlineData("view", "--since", "-1")]
+    [InlineData("view", "--budget", "1e3")]
+    [InlineData("view", "--budget", "99999999999")]
+    [InlineData("record", "--duration", "ten")]
+    [InlineData("record", "--duration", "0")]
+    [InlineData("record", "--duration", "99999999")]
+    [InlineData("prune", "--retain-days", "x")]
+    public void BadNumbersAreUsageErrors(string command, string option, string value)
+    {
+        var home = Directory.CreateTempSubdirectory("wintrail-cli-");
+        var err = Console.Error;
+        var captured = new StringWriter();
+        try
+        {
+            Console.SetError(captured);
+            Assert.Equal(2, Program.Main(["--home", home.FullName, command, option, value]));
+        }
+        finally
+        {
+            Console.SetError(err);
+            home.Delete(true);
+        }
+        Assert.Contains($"{option} needs a whole number", captured.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("   at ", captured.ToString(), StringComparison.Ordinal); // no stack trace
+    }
+
+    [Fact]
+    public void ADamagedStoreIsACleanError()
+    {
+        var home = Directory.CreateTempSubdirectory("wintrail-cli-");
+        var err = Console.Error;
+        var captured = new StringWriter();
+        try
+        {
+            File.WriteAllBytes(Path.Combine(home.FullName, "wintrail.db"), System.Text.Encoding.ASCII.GetBytes(new string('x', 4096)));
+            Console.SetError(captured);
+            Assert.Equal(1, Program.Main(["--home", home.FullName, "status"]));
+        }
+        finally
+        {
+            Console.SetError(err);
+            home.Delete(true);
+        }
+        Assert.Contains("wintrail: the store could not be used", captured.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ExportWritesJsonlByDefaultAndOcelOrXesOnRequest()
     {
