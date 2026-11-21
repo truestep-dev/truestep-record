@@ -58,8 +58,15 @@ export function implicitRole(el: Element): string {
       return 'row';
     case 'td':
       return 'cell';
-    case 'th':
-      return (el.getAttribute('scope') ?? '').toLowerCase() === 'row' || (el.getAttribute('scope') ?? '').toLowerCase() === 'rowgroup' ? 'rowheader' : 'columnheader';
+    case 'th': {
+      const scope = (el.getAttribute('scope') ?? '').toLowerCase();
+      if (scope === 'row' || scope === 'rowgroup') return 'rowheader';
+      if (scope === 'col' || scope === 'colgroup') return 'columnheader';
+      // no scope: the first cell of a body row that also has data cells heads that row (its record)
+      const row = el.parentElement;
+      return row?.localName === 'tr' && row.firstElementChild === el && el.closest('thead') === null && row.querySelector(':scope > td') !== null
+        ? 'rowheader' : 'columnheader';
+    }
     case 'ul':
     case 'ol':
     case 'menu':
@@ -130,6 +137,23 @@ function labelsOf(el: Element): string | undefined {
  * is page data. Inside the value window (`content` true) the browser's fuller rules apply (any labelledby, alt, title,
  * the own text of those roles). */
 export function accessibleName(el: Element, role = roleOf(el), content = false): string | undefined {
+  return named(el, role, content)?.name;
+}
+
+/** Where a name came from: `label` = UI text, allowed always; `content` = a rule used only inside the value window
+ * (page data). The recorder drops `content` names of events outside the window (by event time). */
+export type NameSource = 'label' | 'content';
+
+/** The name and its source: the conservative (label-only) name when there is one, else — inside the value window —
+ * the fuller one. */
+export function named(el: Element, role = roleOf(el), content = false): { name: string; source: NameSource } | undefined {
+  const label = nameBy(el, role, false);
+  if (label) return { name: label, source: 'label' };
+  const full = content ? nameBy(el, role, true) : undefined;
+  return full ? { name: full, source: 'content' } : undefined;
+}
+
+function nameBy(el: Element, role: string, content: boolean): string | undefined {
   const tag = el.localName;
   const inputType = tag === 'input' ? (el.getAttribute('type') ?? 'text').toLowerCase() : '';
   const control = CONTROLS.has(role) || ['input', 'select', 'textarea', 'button'].includes(tag);
@@ -203,10 +227,13 @@ export function pathOf(el: Element, content = false): PathStep[] {
   for (let p = parentOf(el), depth = 0; p && depth < 200; p = parentOf(p), depth++) {
     const role = roleOf(p);
     if (!STRUCTURAL.has(role)) continue;
-    const name = accessibleName(p, role, content);
-    if (NEEDS_NAME.has(role) && !name) continue;
+    const n = named(p, role, content);
+    if (NEEDS_NAME.has(role) && !n) continue;
     const step: PathStep = { role };
-    if (name) step.name = name;
+    if (n) {
+      step.name = n.name;
+      step.nameSource = n.source;
+    }
     const id = stableId(p.getAttribute('id'));
     if (id) step.id = id;
     steps.push(step);
@@ -219,8 +246,11 @@ export function pathOf(el: Element, content = false): PathStep[] {
 export function describe(el: Element, keyOf: (el: Element) => number, content = false): ElementDesc {
   const role = roleOf(el);
   const d: ElementDesc = { key: keyOf(el), role, tag: el.localName.slice(0, 20), path: pathOf(el, content) };
-  const name = accessibleName(el, role, content);
-  if (name) d.name = name;
+  const n = named(el, role, content);
+  if (n) {
+    d.name = n.name;
+    d.nameSource = n.source;
+  }
   if (el.localName === 'input') d.type = (el.getAttribute('type') ?? 'text').toLowerCase().slice(0, 20);
   const id = stableId(el.getAttribute('id'));
   if (id) d.id = id;

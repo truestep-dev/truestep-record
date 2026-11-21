@@ -20,6 +20,8 @@ export type Verb =
 export interface PathStep {
   role: string;
   name?: string;
+  /** `label`: UI text; `content`: page data, taken only inside the value window (see describe.ts `named`). */
+  nameSource?: 'label' | 'content';
   id?: string;
 }
 
@@ -29,6 +31,8 @@ export interface ElementDesc {
   key: number;
   role: string;
   name?: string;
+  /** `label`: UI text; `content`: page data, taken only inside the value window (see describe.ts `named`). */
+  nameSource?: 'label' | 'content';
   tag: string;
   type?: string;
   /** The DOM id, only when it looks stable. */

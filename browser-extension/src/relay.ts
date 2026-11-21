@@ -31,7 +31,10 @@ function step(v: unknown): PathStep | null {
   if (!role) return null;
   const s: PathStep = { role };
   const name = str(o.name, 80);
-  if (name) s.name = redact(name);
+  if (name) {
+    s.name = redact(name);
+    s.nameSource = o.nameSource === 'label' ? 'label' : 'content'; // unknown: treated as page data
+  }
   const id = str(o.id, 64);
   if (id) s.id = redact(id);
   return s;
@@ -48,7 +51,10 @@ function element(v: unknown): ElementDesc | undefined {
     path: Array.isArray(o.path) ? o.path.slice(0, 6).map(step).filter((s): s is PathStep => s !== null) : [],
   };
   const name = str(o.name, 80);
-  if (name) d.name = redact(name);
+  if (name) {
+    d.name = redact(name);
+    d.nameSource = o.nameSource === 'label' ? 'label' : 'content'; // unknown: treated as page data
+  }
   const type = str(o.type, 20);
   if (type) d.type = type;
   const id = str(o.id, 64);

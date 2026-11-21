@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { accessibleName, actionable, describe, elementKeys, errorMessage, isSensitive, pathOf, roleOf, stableId } from '../src/describe.ts';
+import { accessibleName, actionable, describe, elementKeys, errorMessage, isSensitive, named, pathOf, roleOf, stableId } from '../src/describe.ts';
 
 const page = `<!doctype html><html><head><title>受注管理</title></head><body>
 <header><nav aria-label="Main"><a href="/orders" id="nav-orders">Orders</a></nav></header>
@@ -22,6 +22,7 @@ const page = `<!doctype html><html><head><title>受注管理</title></head><body
     <table aria-label="Lines"><tr><td>Customer secret 0312345678</td></tr></table>
   </section>
   <div role="alert" id="err"></div>
+  <table id="t2"><thead><tr><th id="colh">Name</th><th>Qty</th></tr></thead><tbody><tr><th id="rh0">Kato</th><td>1</td></tr></tbody></table>
   <table id="grid"><tr><th id="h-name">Customer</th></tr><tr>
     <td><input type="checkbox" id="sel1" aria-labelledby="c1"></td><td id="c1">ACME Yamada</td>
     <td><label><input type="checkbox" id="sel2"> Contoso Sato</label></td>
@@ -61,10 +62,10 @@ test('a click on the text inside a button is reported on the button', () => {
 test('the path is landmarks and named structure, outermost first', () => {
   assert.deepEqual(pathOf($('#issue')), [
     { role: 'main' },
-    { role: 'region', name: 'Order' },
-    { role: 'form', name: 'Invoice', id: 'invoiceForm' },
+    { role: 'region', name: 'Order', nameSource: 'label' },
+    { role: 'form', name: 'Invoice', nameSource: 'label', id: 'invoiceForm' },
   ]);
-  assert.deepEqual(pathOf($('#nav-orders')), [{ role: 'banner' }, { role: 'navigation', name: 'Main' }]);
+  assert.deepEqual(pathOf($('#nav-orders')), [{ role: 'banner' }, { role: 'navigation', name: 'Main', nameSource: 'label' }]);
 });
 
 test('only stable ids are kept', () => {
@@ -88,8 +89,8 @@ test('a description never carries a value', () => {
   const keys = elementKeys();
   const a = describe($('#amount'), keys);
   assert.deepEqual(a, {
-    key: 1, role: 'textbox', tag: 'input', type: 'text', id: 'amount', name: 'Amount',
-    path: [{ role: 'main' }, { role: 'region', name: 'Order' }, { role: 'form', name: 'Invoice', id: 'invoiceForm' }],
+    key: 1, role: 'textbox', tag: 'input', type: 'text', id: 'amount', name: 'Amount', nameSource: 'label',
+    path: [{ role: 'main' }, { role: 'region', name: 'Order', nameSource: 'label' }, { role: 'form', name: 'Invoice', nameSource: 'label', id: 'invoiceForm' }],
   });
   assert.ok(!JSON.stringify(describe($('#pw'), keys)).includes('hunter2'));
   assert.equal(describe($('#pw'), keys).sensitive, true);
@@ -119,4 +120,19 @@ test('inside the value window the fuller names are used', () => {
   assert.equal(accessibleName($('#sel2'), undefined, true), 'Contoso Sato');
   assert.equal(accessibleName($('#cust'), undefined, true), 'Yamada Taro');
   assert.equal(describe($('#del'), elementKeys(), true).path.at(-1)?.name, 'Delete order 48213 of ACME?');
+});
+
+test('a th without scope heading a body row is a row header; in thead a column header', () => {
+  assert.equal(roleOf($('#rh0')), 'rowheader');
+  assert.equal(roleOf($('#colh')), 'columnheader');
+  assert.equal(roleOf($('#h-name')), 'columnheader'); // a header row without data cells
+});
+
+test('names carry their source: label always, content only inside the value window', () => {
+  assert.deepEqual(named($('#amount')), { name: 'Amount', source: 'label' });
+  assert.deepEqual(named($('#issue')), { name: '請求書発行', source: 'label' }); // a button's caption is UI text
+  assert.equal(named($('#cust')), undefined);
+  assert.deepEqual(named($('#cust'), undefined, true), { name: 'Yamada Taro', source: 'content' });
+  assert.equal(describe($('#cust'), elementKeys(), true).nameSource, 'content');
+  assert.equal(describe($('#del'), elementKeys(), true).path.at(-1)?.nameSource, 'content');
 });

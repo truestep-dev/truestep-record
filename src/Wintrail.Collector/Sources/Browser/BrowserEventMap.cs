@@ -128,21 +128,23 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         "link", "option", "treeitem", "heading", "listitem", "cell", "gridcell", "row", "rowheader", "columnheader",
     };
 
-    private static string? NameFor(string? role, string? name, bool contentNames) =>
-        contentNames || role == null || !ContentNamedRoles.Contains(role) ? name : null;
+    /// <summary>A name as recorded: outside the value window (by event time) only a <c>label</c>-sourced name (UI text,
+    /// per the extension's <c>nameSource</c>; absent = page data) of a role that is not content-named survives.</summary>
+    private static string? NameFor(string? role, string? name, string? nameSource, bool contentNames) =>
+        contentNames || (nameSource == "label" && (role == null || !ContentNamedRoles.Contains(role))) ? name : null;
 
     private RawSubject? Element(JsonObject el, BrowserClient client, long tab, long frame, string doc, string? title, string tabRef, string url, bool contentNames)
     {
         if (Num(el["key"]) is not { } key) return null;
         var role = Str(el["role"], 40) ?? "generic";
-        var name = NameFor(role, Str(el["name"], MaxLabel), contentNames);
+        var name = NameFor(role, Str(el["name"], MaxLabel), Str(el["nameSource"], 10), contentNames);
         var id = Str(el["id"], MaxLabel);
         var steps = new List<PathStepInfo>();
         if (el["path"] is JsonArray path)
             foreach (var p in path.OfType<JsonObject>().Take(MaxPathSteps - 1))
             {
                 var stepRole = Str(p["role"], 40);
-                steps.Add(new PathStepInfo(ControlTypeOf(stepRole), Str(p["id"], MaxLabel), NameFor(stepRole, Str(p["name"], MaxLabel), contentNames)));
+                steps.Add(new PathStepInfo(ControlTypeOf(stepRole), Str(p["id"], MaxLabel), NameFor(stepRole, Str(p["name"], MaxLabel), Str(p["nameSource"], 10), contentNames)));
             }
         var controlType = ControlTypeOf(role);
         steps.Add(new PathStepInfo(controlType, id, name));

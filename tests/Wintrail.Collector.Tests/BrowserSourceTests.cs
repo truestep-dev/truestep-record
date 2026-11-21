@@ -22,8 +22,8 @@ public class BrowserEventMapTests
         ["title"] = "受注 48213 - 受注管理",
         ["el"] = new JsonObject
         {
-            ["key"] = key, ["role"] = "button", ["tag"] = "button", ["name"] = "請求書発行", ["id"] = "issue",
-            ["path"] = new JsonArray(new JsonObject { ["role"] = "main" }, new JsonObject { ["role"] = "form", ["name"] = "Invoice" }),
+            ["key"] = key, ["role"] = "button", ["tag"] = "button", ["name"] = "請求書発行", ["nameSource"] = "label", ["id"] = "issue",
+            ["path"] = new JsonArray(new JsonObject { ["role"] = "main" }, new JsonObject { ["role"] = "form", ["name"] = "Invoice", ["nameSource"] = "label" }),
         },
     };
 
@@ -84,6 +84,23 @@ public class BrowserEventMapTests
         window.Grant(TimeSpan.FromMinutes(5), Now.AddMinutes(-1));
         var inside = new BrowserEventMap(new RefRegistry(), Domains, () => Now, window).Map(LinkClick(), Edge)!;
         Assert.Equal("Yamada Taro", inside.Subject.Name);
+    }
+
+    [Theory]
+    [InlineData("label", false, "Order")]    // UI text: kept
+    [InlineData("content", false, null)]     // page data outside the window: dropped, whatever the role
+    [InlineData(null, false, null)]          // no source: treated as page data
+    [InlineData("content", true, "Order")]   // inside the window: kept
+    public void ContentSourcedNamesAreDroppedOutsideTheValueWindow(string? source, bool inWindow, string? expected)
+    {
+        var c = Click();
+        c["el"]!["name"] = "Order";
+        if (source == null) c["el"]!.AsObject().Remove("nameSource");
+        else c["el"]!["nameSource"] = source;
+        var window = new ValuePermission();
+        if (inWindow) window.Grant(TimeSpan.FromMinutes(5), Now.AddMinutes(-1));
+        var e = new BrowserEventMap(new RefRegistry(), Domains, () => Now, window).Map(c, Edge)!;
+        Assert.Equal(expected, e.Subject.Name);
     }
 
     [Fact]

@@ -102,6 +102,7 @@ test('relay: tab, frame, URL and title come from the browser and are reduced', (
   assert.equal(e.tab, 7);
   assert.equal(e.title, 'Order [number] - [email]');
   assert.equal(e.el?.name, '請求書発行');
+  assert.equal(e.el?.nameSource, 'content'); // no source given: treated as page data
 });
 
 test('relay: other origins, unknown verbs and no-recorder are dropped', () => {
