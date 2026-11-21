@@ -93,7 +93,10 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         if (e.Subject.Kind == "File" && !IsFileAllowed(e)) { Dropped++; return null; }
 
         bool valueApp = app != null && Options.ValueApps.Contains(app.Exe);
-        bool window = app != null && !valueApp && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
+        // a browser's values come from the browser probe only: a desktop source's value in a browser window (the
+        // address bar, web content seen through UI Automation) is never kept as text, not even in the window
+        bool window = app != null && !valueApp && !Options.ValueDenyApps.Contains(app.Exe) && !(!browser && Sources.Desktop.ValuePolicy.IsBrowser(app.Exe))
+            && Options.ValuePermission?.IsActive(e.Time) == true;
         var values = valueApp ? ValueMode.Label : window ? ValueMode.Window : ValueMode.Masked;
         bool pageText = browser && app != null && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
         var s = e.Subject;

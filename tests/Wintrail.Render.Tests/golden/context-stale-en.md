@@ -28,6 +28,21 @@
 
 ## Recent actions
 
+- [observed] 09:00:11 (SampleOrderApp.exe) brought to front "Order entry - SampleOrderApp" [#10]
+- [observed] 09:00:12 (SampleOrderApp.exe) pasted into Edit #txtCustomer [#12]
+- [observed] 09:00:12 (SampleOrderApp.exe) value changed Edit #txtCustomer (empty) → (value masked: string, 12 chars) [#13]
+  - [inferred: the input just before, on the same element] triggered by the paste #12 [#12]
+- [observed] 09:00:13 (SampleOrderApp.exe) value changed Edit #txtAmount (value not read) → (value not read) [#14]
+- [observed] 09:00:15 (SampleOrderApp.exe) clicked Button "Save" #btnSave [#15]
+- [observed] 09:00:15 (SampleOrderApp.exe) dialog opened "Confirm" text "Save this order?" buttons ["Yes", "No"] [#16]
+  - [inferred: an input in the same application within 2 s] triggered by the click #15 [#15]
+- [observed] 09:00:16 (SampleOrderApp.exe) clicked Button "Yes" #6 [#17]
+- [observed] 09:00:16 (SampleOrderApp.exe) dialog closed "Confirm" [#18]
+  - [inferred: an input in the same application within 2 s] triggered by the click #17 [#17]
+- [observed] 09:00:17 (SampleOrderApp.exe) file saved/changed "~\\AppData\\Local\\SampleOrderApp\\orders.db" (1.2MB) [#19]
+  - [inferred: an input in the same application within 2 s] triggered by the click #17 [#17]
+- [observed] 09:00:17 (SampleOrderApp.exe) name changed Text "Status" #lblStatus "Status: not saved" → "Status: saved" [#20]
+  - [inferred: an input in the same application within 2 s] triggered by the click #17 [#17]
 - [observed] 09:00:19 (msedge.exe) brought to front "Customer portal - Microsoft Edge" [#21]
 - [observed] 09:00:19 (msedge.exe) slow to respond (860ms) [#22]
 - [observed] 09:00:24 mark "invoice 1 done" [#25]
@@ -67,7 +82,7 @@
 - [observed] 09:30:00 suspended [#51]
 - [observed] 10:05:00 resumed from sleep [#52]
 - [observed] 10:05:01 recording stopped [#53]
-- [observed] (16 earlier actions left out: list limit)
+- [observed] (6 more actions left out: list limit)
 
 ## Related data and state
 

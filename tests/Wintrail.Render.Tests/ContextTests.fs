@@ -251,6 +251,39 @@ let ``browser recording with a value window`` () =
     Assert.DoesNotContain("Page in front", later)
     Assert.Contains("Foreground application: EXCEL.EXE", later)
 
+/// A burst of noise after a validation error pushed the clicks that caused it out of *Recent actions*. The
+/// error and the actions leading to it are kept whatever the list limit.
+[<Fact>]
+let ``the actions before an error survive a burst of later noise`` () =
+    let evs = upTo 43L                                              // ends with the validation message (#43)
+    let last = List.last evs
+    let noise =
+        [ for i in 1..60 ->
+              { Event.create last.session (43L + int64 i) (last.t.AddSeconds(float i)) [ Source.Uia ]
+                    { Subject.empty SubjectKind.Element with ref = Some $"e{100 + i}"; controlType = Some "Button"; name = Some $"Tab {i}" } "click" with
+                  app = last.app } ]
+    let pack = build (input (evs @ noise) error Lang.En "Why is the amount rejected?" 30)
+    golden "context-error-noise-en.md" pack.markdown
+    let recent = pack.sections |> List.find (fun s -> s.id = "recent")
+    let has seq = recent.items |> List.exists (fun it -> it.refs |> List.contains seq)
+    for seq in [ 38L; 39L; 41L; 42L; 43L ] do                       // values, Submit click, invoke, the message
+        Assert.True(has seq, $"#{seq} missing from recent actions")
+    Assert.True(has 103L)                                           // the latest actions are there too
+    Assert.False(has 50L)                                           // noise in between is cut
+    Assert.Contains("more actions left out", pack.markdown)
+    // under a small budget the error's lead-up is kept before newer noise
+    let small = build { input (evs @ noise) error Lang.En "" 30 with budget = Some 1500 }
+    let recentSmall = small.sections |> List.find (fun s -> s.id = "recent")
+    Assert.True(recentSmall.items |> List.exists (fun it -> it.refs |> List.contains 41L))
+
+[<Fact>]
+let ``a capture of a browser says that web page content is not read there`` () =
+    let cap = ForegroundCapture.Create("msedge.exe", "受注 - Microsoft Edge", [ CapturedElement.Create(0, "Window", "受注 - Microsoft Edge", null, null, null) ], false, false)
+    let md = (build { input (upTo 24L) error Lang.En "" 15 with capture = Some cap }).markdown
+    Assert.Contains("Web page content and values are not read here", md)
+    let other = ForegroundCapture.Create("notepad.exe", "a.txt - Notepad", [ CapturedElement.Create(0, "Window", "a.txt - Notepad", null, null, null) ], false, false)
+    Assert.DoesNotContain("Web page content", (build { input (upTo 24L) error Lang.En "" 15 with capture = Some other }).markdown)
+
 [<Fact>]
 let ``browser events are treated like any application`` () =
     let pack = build (input (upTo 24L) howto Lang.En "" 15)

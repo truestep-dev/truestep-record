@@ -287,6 +287,34 @@ public sealed class ValuePermissionTests : IDisposable
         Assert.True(f.LastHadWindowData);                                  // flagged: the element entry may hold the names
     }
 
+    /// <summary>Browsers: the desktop sources never read values there — not the address bar (full URLs with query
+    /// strings), not web content (a card number field) — even in the value window; password first, as everywhere.</summary>
+    [Fact]
+    public void DesktopSourcesNeverReadValuesInBrowsers()
+    {
+        var policy = new ValuePolicy(readValues: false, null, () => true);  // the value window is on
+        var omnibox = new ElementInfo { ControlTypeId = UiaIds.EditType, AutomationId = "view_1017", FrameworkId = "Views", HasValue = true };
+        var cardField = new ElementInfo { ControlTypeId = UiaIds.EditType, AutomationId = "cc-number", FrameworkId = "Chrome", HasValue = true };
+        var pin = new ElementInfo { ControlTypeId = UiaIds.EditType, FrameworkId = "Chrome", HasValue = true, IsPassword = true };
+        foreach (var exe in new[] { @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "chrome.exe", "FIREFOX.EXE" })
+        {
+            Assert.Equal("browser", policy.DenyReason(omnibox, exe));
+            Assert.Equal("browser", policy.DenyReason(cardField, exe));
+            Assert.Equal("password", policy.DenyReason(pin, exe));
+        }
+        Assert.Null(policy.DenyReason(cardField, "SampleOrderApp.exe"));    // an ordinary application in the window
+
+        // and a value a desktop source reported for a browser anyway is not kept as text by the filter
+        var w = new ValuePermission();
+        w.Grant(TimeSpan.FromMinutes(5), T0);
+        var f = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["*"], StringComparer.OrdinalIgnoreCase), ValuePermission = w });
+        var url = new FusedEvent(new RawEvent(SourceNames.Uia, T0.AddMinutes(1), "value_change", new RawSubject("Element") { Ref = "e1", ControlType = "Edit", AutomationId = "view_1017" })
+            { App = new RawApp(1, "msedge.exe"), After = new RawValue.Plain("localhost:8765/orders/48213#/orders/123?x=1") }, [SourceNames.Uia], 1);
+        var after = f.Apply(url)!.Event.After;
+        Assert.IsType<RawValue.Masked>(after);
+        Assert.False(f.LastHadWindowData);
+    }
+
     [Fact]
     public void PauseAndPurgeEndThePermission()
     {
