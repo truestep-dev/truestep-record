@@ -29,7 +29,7 @@ public sealed class EventEncoder(string recordingId, TimeSpan? causalWindow = nu
         string? confidence = null;
         if (e.IsCause)
             _lastCause = (seq, e.Time, e.App?.Pid, e.Subject.Key, e.Subject.AncestorRefs);
-        else if (_lastCause is { } c && e.Time - c.t <= CausalWindow && e.Time >= c.t && (c.pid == null || e.App == null || c.pid == e.App.Pid))
+        else if (!Wintrail.Schema.Verbs.recorderFacts.Contains(e.Verb) && _lastCause is { } c && e.Time - c.t <= CausalWindow && e.Time >= c.t && (c.pid == null || e.App == null || c.pid == e.App.Pid))
         {
             causedBy = c.seq;
             confidence = c.pid == null || e.App == null ? "timeWindowOnly"

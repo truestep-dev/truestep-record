@@ -167,26 +167,34 @@ let private valueAttributes (prefix: string) (v: ValueRepr) : Attribute list =
     | ValueRepr.NotRead -> [ a "Kind" (Value.String "NotRead") ]
 
 /// Payload fields that are about the event (fields that describe an object go to the object instead).
-let private payloadAttributes (p: Payload) : Attribute list =
+let private payloadAttributes (e: Event) (p: Payload) : Attribute list =
     let s n v = Some { name = n; value = Value.String v }
     let i n (v: int64) = Some { name = n; value = Value.Integer v }
     let b n v = Some { name = n; value = Value.Boolean v }
     let opt f n v = v |> Option.bind (f n)
     match p with
-    | Payload.Input(keys, aiTurn, clipSeq, via, range) ->
+    | Payload.Input(keys, aiTurn, clipSeq, via, range, uniqueness, target) ->
         [ opt s "keys" keys
           opt i "clipSeq" clipSeq
           opt s "via" via
           opt s "aiTurn" aiTurn
           opt s "book" (range |> Option.bind (fun r -> r.book))
           opt s "sheet" (range |> Option.bind (fun r -> r.sheet))
-          opt s "address" (range |> Option.bind (fun r -> r.address)) ]
+          opt s "address" (range |> Option.bind (fun r -> r.address))
+          opt i "uniqueAutomationId" (uniqueness |> Option.bind (fun u -> u.automationId) |> Option.map int64)
+          opt i "uniqueName" (uniqueness |> Option.bind (fun u -> u.name) |> Option.map int64)
+          opt i "uniquePath" (uniqueness |> Option.bind (fun u -> u.path) |> Option.map int64)
+          opt b "targetEnabled" (target |> Option.map (fun t -> t.enabled))
+          opt b "targetOffscreen" (target |> Option.map (fun t -> t.offscreen))
+          opt b "targetReadOnly" (target |> Option.bind (fun t -> t.readOnly))
+          opt s "targetPatterns" (target |> Option.map (fun t -> String.Join(",", t.patterns)))
+          opt i "enabledMsBefore" (target |> Option.bind (fun t -> t.enabledAt) |> Option.map (fun at -> int64 (e.t - at).TotalMilliseconds)) ]
     | Payload.AiPrompt(site, kind, hash, _, attachments) ->
         [ s "site" site; s "promptKind" kind; opt s "promptHash" hash; i "attachments" (int64 attachments.Length) ]
     | Payload.AiAnswer turn -> [ i "turnIndex" (int64 turn) ]
     | Payload.Element(property, _) -> [ opt s "property" property ]
     | Payload.Window(_, _, modal) -> [ opt b "modal" modal ]
-    | Payload.Dialog _ -> []
+    | Payload.Dialog(icon = icon; defaultButton = defaultButton) -> [ opt s "icon" icon; opt s "defaultButton" defaultButton ]
     | Payload.Clipboard(clipSeq = clipSeq; history = history) -> [ opt i "clipSeq" clipSeq; opt b "history" history ]
     | Payload.ScreenCapture(tool, mode, rect, _, clipSeq, w, h) ->
         [ s "tool" tool
@@ -212,7 +220,21 @@ let private payloadAttributes (p: Payload) : Attribute list =
     | Payload.Responsiveness(state, pingMs) -> [ s "state" (Common.caseName state); i "pingMs" (int64 pingMs) ]
     | Payload.Process exitCode -> [ opt i "exitCode" (exitCode |> Option.map int64) ]
     | Payload.Mark label -> [ s "label" label ]
-    | Payload.Recording(state, reason, _) -> [ s "state" (Common.caseName state); opt s "reason" reason ]
+    | Payload.Recording(state = state; reason = reason; env = env) ->
+        [ s "state" (Common.caseName state)
+          opt s "reason" reason
+          opt s "os" (env |> Option.map (fun x -> x.os))
+          opt i "dpi" (env |> Option.bind (fun x -> x.dpi) |> Option.map int64)
+          opt i "screens" (env |> Option.map (fun x -> int64 x.screens.Length))
+          opt s "screenSizes" (env |> Option.filter (fun x -> not x.screens.IsEmpty) |> Option.map (fun x -> String.Join(",", x.screens |> List.map (fun z -> $"{z.width}x{z.height}"))))
+          opt s "uiLanguage" (env |> Option.bind (fun x -> x.uiLanguage)) ]
+    | Payload.AppSeen(exe, fileVersion, productVersion, bitness, tech) ->
+        [ s "exe" exe
+          opt s "fileVersion" fileVersion
+          opt s "productVersion" productVersion
+          opt i "bitness" (bitness |> Option.map int64)
+          opt s "tech" (tech |> Option.map Common.caseName) ]
+    | Payload.Busy(cursor, durationMs) -> [ s "cursor" cursor; opt i "durationMs" (durationMs |> Option.map int64) ]
     | Payload.SourceHealth(source, state, dropped, errors, detail) ->
         [ s "source" (Common.caseName source)
           s "state" (Common.caseName state)
@@ -452,7 +474,7 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                   | SubjectKind.Dialog, Some ref ->
                       let o = get ObjectType.Dialog (localId ref)
                       match e.payload with
-                      | Some(Payload.Dialog(title, className, buttons, text, owner, modal)) ->
+                      | Some(Payload.Dialog(title, className, buttons, text, owner, modal, _, _)) ->
                           setStatic o "title" title
                           setStatic o "className" className
                           setStatic o "buttons" (if buttons.IsEmpty then None else Some(String.Join("\n", buttons)))
@@ -514,7 +536,7 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                   | Some { book = Some b } -> Some(workbook b None)
                   | _ -> None
               match e.verb, e.payload with
-              | ("copy" | "cut"), Some(Payload.Input(_, ai, _, _, range)) ->
+              | ("copy" | "cut"), Some(Payload.Input(aiTurn = ai; range = range)) ->
                   match producedBy e with
                   | Some u ->
                       let item = clipboard u
@@ -526,7 +548,7 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                           | None, None -> subjectObject
                       source |> Option.iter (fun s -> addRel item.relationships s.id "copied_from")
                   | None -> ()
-              | "paste", Some(Payload.Input(_, _, Some n, _, range)) ->
+              | "paste", Some(Payload.Input(clipSeq = Some n; range = range)) ->
                   match updateByClipSeq.TryGetValue n with
                   | true, u when u.seq < e.seq ->
                       let item = clipboard u
@@ -613,7 +635,7 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                     | None -> ()
                     yield! e.before |> Option.map (valueAttributes "before") |> Option.defaultValue []
                     yield! e.after |> Option.map (valueAttributes "after") |> Option.defaultValue []
-                    yield! e.payload |> Option.map payloadAttributes |> Option.defaultValue [] ]
+                    yield! e.payload |> Option.map (payloadAttributes e) |> Option.defaultValue [] ]
               declare e.verb attributes
               { id = Common.eventId e
                 ``type`` = e.verb

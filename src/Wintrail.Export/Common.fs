@@ -33,7 +33,7 @@ module Options =
 /// Helpers used by both formats.
 module Common =
     /// Verbs of the recorder itself, left out unless `includeRecorder`.
-    let recorderVerbs = set [ "recording_state"; "source_health" ]
+    let recorderVerbs = set [ "recording_state"; "source_health"; "app_seen" ]
 
     /// The events an export contains, in recording order.
     let select (options: Options) (events: Event list) =

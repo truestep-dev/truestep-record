@@ -48,10 +48,10 @@ let private t0 = DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours 9.0)
 /// One event per payload case (and per ValueRepr case), built in F#: catches schema drift in either direction.
 let everyPayload: Payload list =
     [ Payload.Window(Some "0x1A2B", Some "w1", Some true)
-      Payload.Dialog(Some "Done", Some "#32770", [ "OK" ], [ "Done" ], Some { pid = 1; exe = "app.exe"; title = Some "App" }, Some true)
+      Payload.Dialog(Some "Done", Some "#32770", [ "OK" ], [ "Done" ], Some { pid = 1; exe = "app.exe"; title = Some "App" }, Some true, Some "Question", Some "Yes")
       Payload.Element(Some "Value", Some "Win32")
-      Payload.Input(Some "Ctrl+S", None, None, None, None)
-      Payload.Input(None, Some "a3", Some 4711L, Some "command", Some { book = Some "b.xlsx"; sheet = Some "S"; address = Some "$B$3" })
+      Payload.Input(Some "Ctrl+S", None, None, None, None, None, None)
+      Payload.Input(None, Some "a3", Some 4711L, Some "command", Some { book = Some "b.xlsx"; sheet = Some "S"; address = Some "$B$3" }, None, None)
       Payload.AiPrompt("https://chatgpt.com", "ocr", Some "0123456789abcdef0123456789abcdef", ValueRepr.NotRead,
                        [ { kind = "image"; nameHash = Some "0123456789abcdef0123456789abcdef"; size = Some 1024L
                            mtime = Some(DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours 9.)); clipSeq = None }
@@ -73,9 +73,18 @@ let everyPayload: Payload list =
       Payload.Responsiveness(Responsiveness.NotResponding, 5000)
       Payload.Process(Some -1)
       Payload.Mark "m"
-      Payload.Recording(RecordingState.Stopped, None, None)
-      Payload.Recording(RecordingState.Stopped, Some "expired", Some(DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours 9.)))
-      Payload.SourceHealth(Source.Com, HealthState.Degraded, 3L, 1L, Some "RPC_E_CALL_REJECTED") ]
+      Payload.Recording(RecordingState.Stopped, None, None, None)
+      Payload.Recording(RecordingState.Stopped, Some "expired", Some(DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours 9.)), None)
+      Payload.SourceHealth(Source.Com, HealthState.Degraded, 3L, 1L, Some "RPC_E_CALL_REJECTED")
+      // replay facts (docs/event-schema.md#replay-facts)
+      Payload.Input(None, None, None, None, None,
+                    Some { automationId = Some 1; name = Some 2; path = None },
+                    Some { enabled = true; offscreen = false; readOnly = Some false; patterns = [ "Invoke"; "ScrollItem" ]
+                           enabledAt = Some(DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours 9.)) })
+      Payload.Recording(RecordingState.Started, None, None,
+                        Some { os = "Microsoft Windows 10.0.26100"; dpi = Some 144; screens = [ { width = 1920; height = 1080 } ]; uiLanguage = Some "ja-JP" })
+      Payload.AppSeen("EXCEL.EXE", Some "16.0.17928.20114", Some "16.0.17928.20114", Some 64, Some AppTech.Office)
+      Payload.Busy("wait", Some 1250) ]
 
 [<Fact>]
 let ``every payload case round-trips and validates`` () =
@@ -102,7 +111,7 @@ let ``every payload case round-trips and validates`` () =
 let ``JSON conventions: internal kind tag, unwrapped fieldless cases, None omitted`` () =
     let e =
         { Event.create "rec-x" 1L t0 [ Source.WinEvent; Source.Uia ] (Subject.empty SubjectKind.Dialog) "dialog_open" with
-            payload = Some(Payload.Dialog(None, None, [ "OK" ], [], None, None)) }
+            payload = Some(Payload.Dialog(None, None, [ "OK" ], [], None, None, None, None)) }
     let json = Json.serialize e
     Assert.Contains("\"source\":[\"WinEvent\",\"Uia\"]", json)
     Assert.Contains("\"subject\":{\"kind\":\"Dialog\"}", json)
@@ -186,7 +195,7 @@ let ``sample covers the value representations, element paths, the WPF validation
     Assert.Equal(Some CauseConfidence.SameElement, invoke.causeConfidence)
     let dialog = evs |> List.findBack (fun e -> e.verb = "dialog_open")
     match dialog.payload with
-    | Some(Payload.Dialog(_, _, _, _, Some owner, _)) -> Assert.Equal("StockLookup.exe", owner.exe)
+    | Some(Payload.Dialog(owner = Some owner)) -> Assert.Equal("StockLookup.exe", owner.exe)
     | p -> failwithf "unexpected payload %A" p
     Assert.Equal("click", (bySeq dialog.causedBy.Value).verb)
     Assert.Contains(evs, fun e -> e.verb = "dialog_close" && e.subject.ref = dialog.subject.ref)
@@ -257,3 +266,50 @@ let ``lineage sample round-trips, validates, and its causes, actors and clipSeqs
         | None -> ()
     Assert.Contains(evs, fun e -> e.subject.kind = SubjectKind.AiTurn && e.subject.ref = Some "a1")
     Assert.Contains(evs, fun e -> match e.payload with Some(Payload.ScreenCapture(clipSeq = Some 120L)) -> true | _ -> false)
+
+/// samples/replay-sample.jsonl: the replay facts (docs/event-schema.md#replay-facts) — env, app_seen, uniqueness and
+/// target on clicks, a dialog's icon and default button, busy_start / busy_end, and a web element seen by UI Automation
+/// and the page under one (canonical) ref.
+[<Fact>]
+let ``replay sample round-trips, validates, and its causes and actors are consistent`` () =
+    let lines = File.ReadAllLines(Paths.file "samples/replay-sample.jsonl") |> Array.filter (fun l -> not (String.IsNullOrWhiteSpace l))
+    for line in lines do
+        Assert.Equal(line, Json.serialize (Json.deserialize<Event> line))
+        match SchemaValidation.validate "event" line with
+        | [] -> ()
+        | errs -> failwithf "invalid replay sample event:\n%s\n%s" line (String.Join("\n", errs))
+    let evs = lines |> Json.parseJsonl
+    Assert.Equal<int64 list>([ 1L .. int64 evs.Length ], evs |> List.map (fun e -> e.seq))
+    let bySeq s = evs |> List.find (fun e -> e.seq = s)
+    for e in evs do
+        Assert.True((Actor.ofEvent e = e.actor), $"#{e.seq} {e.verb}: written {e.actor}, derived {Actor.ofEvent e}")
+        match e.causedBy with
+        | Some c -> Assert.True(c < e.seq && Verbs.isInput (bySeq c).verb, $"#{e.seq} causedBy #{c}")
+        | None -> ()
+        if e.verb = "app_seen" then Assert.True(e.causedBy.IsNone)
+    // the click on the web button and UI Automation's invoke of it share the canonical (DOM) ref
+    let click = evs |> List.find (fun e -> e.verb = "click" && e.source |> List.contains Source.Browser)
+    let invoke = evs |> List.find (fun e -> e.verb = "invoke")
+    Assert.Equal(click.subject.ref, invoke.subject.ref)
+    Assert.Equal(Some "t1", invoke.subject.topLevelRef)
+    match (bySeq 5L).payload with
+    | Some(Payload.Input(uniqueness = Some u; target = Some t)) ->
+        Assert.Equal(Some 2, u.name)
+        Assert.Equal(Some (bySeq 4L).t, t.enabledAt)
+    | p -> failwithf "unexpected payload %A" p
+
+[<Fact>]
+let ``element entries may list aliases; the canonical entry is found by either ref`` () =
+    let json =
+        """{"schemaVersion":"0.2","recordingId":"rec-x","elements":[{"ref":"e5","durableRef":"rec-x:e5","descriptor":{"automationId":"issue","controlType":"Button","frameworkId":"DOM","topLevel":{"exe":"msedge.exe"}},"firstSeq":13,"lastSeq":14,"aliases":["e4"]}]}"""
+    let table = Json.deserialize<ElementTable> json
+    Assert.Equal(json, Json.serialize table)
+    Assert.Empty(SchemaValidation.validate "elementTable" json)
+    Assert.Equal(Some "e5", ElementTable.tryFindCanonical "e4" table |> Option.map (fun e -> e.ref))
+    Assert.Equal(None, ElementTable.tryFind "e4" table)
+
+[<Fact>]
+let ``busy facts are the application's, app_seen is the recorder's`` () =
+    Assert.Equal(Some Actor.App, Actor.derive "busy_start" SubjectKind.Window true (Some CauseConfidence.SameProcess))
+    Assert.Equal(Some Actor.App, Actor.derive "busy_end" SubjectKind.Window true None)
+    Assert.Equal(Some Actor.System, Actor.derive "app_seen" SubjectKind.Process true None)

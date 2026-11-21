@@ -17,10 +17,19 @@ public sealed record PathStepInfo(string ControlType, string? AutomationId = nul
     public static string Render(IEnumerable<PathStepInfo> steps) => ElementPath.render(ListModule.OfSeq(steps.Select(s => s.ToSchema())));
 }
 
-/// <summary>What a source knows about an element ref (schema <c>ElementDescriptor</c>, before the privacy filter).</summary>
+/// <summary>What a source knows about an element ref (schema <c>ElementDescriptor</c>, before the privacy filter).
+/// <see cref="WebContent"/>: a UI Automation element of web content in a browser, whose <see cref="Path"/> is relative to
+/// the page (the Document element), like the browser probe's paths.</summary>
 public sealed record ElementDescription(
     string? AutomationId, string? Name, string? ControlType, string? ClassName, string? FrameworkId,
-    IReadOnlyList<PathStepInfo>? Path, string TopLevelExe, string? TopLevelClassName = null, string? TopLevelTitle = null);
+    IReadOnlyList<PathStepInfo>? Path, string TopLevelExe, string? TopLevelClassName = null, string? TopLevelTitle = null,
+    bool WebContent = false);
+
+/// <summary>Other refs of the same element (<see cref="ElementAliases"/>).</summary>
+public interface IElementAliases
+{
+    IReadOnlyList<string> AliasesOf(string canonicalRef);
+}
 
 /// <summary>Maps recording-local element refs (<c>e12</c>) to descriptors. Implemented by the sources' ref registry.</summary>
 public interface IElementCatalog
@@ -36,7 +45,7 @@ public interface IElementCatalog
 /// and the work of a save are proportional to what changed, not to the length of the recording. The store merges a
 /// saved entry with the one already there (earliest first <c>seq</c>, latest last <c>seq</c>).</para>
 /// </summary>
-public sealed class ElementTableWriter(string recordingId, IElementCatalog catalog, PrivacyFilter privacy)
+public sealed class ElementTableWriter(string recordingId, IElementCatalog catalog, PrivacyFilter privacy, IElementAliases? aliases = null)
 {
     private readonly Dictionary<string, (long first, long last)> _dirty = [];
     private readonly List<string> _order = [];
@@ -91,7 +100,10 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
             d.Path == null ? FSharpOption<FSharpList<PathStep>>.None
                 : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select(p => privacy.RedactAiStep(p, exe).ToSchema()))),
             new TopLevel(exe, Opt(d.TopLevelClassName), Opt(privacy.Text(title))));
-        return new ElementEntry(r, DurableRefModule.create(recordingId, r), descriptor, first, last);
+        var others = aliases?.AliasesOf(r) is { Count: > 0 } a
+            ? FSharpOption<FSharpList<string>>.Some(ListModule.OfSeq(a))
+            : FSharpOption<FSharpList<string>>.None;
+        return new ElementEntry(r, DurableRefModule.create(recordingId, r), descriptor, first, last, others);
     }
 
     private static FSharpOption<string> Opt(string? s) => string.IsNullOrEmpty(s) ? FSharpOption<string>.None : FSharpOption<string>.Some(s);

@@ -316,3 +316,31 @@ let ``C# entry point exports and rejects unknown formats`` () =
     Assert.Equal(xes { Options.defaults with caseNotion = CaseNotion.Day }, Exporter.Export(lines, null, "xes", "day", false))
     Assert.Throws<ArgumentException>(fun () -> Exporter.Export(lines, null, "csv", null, false) |> ignore) |> ignore
     Assert.Throws<ArgumentException>(fun () -> Exporter.Export(lines, null, "xes", "week", false) |> ignore) |> ignore
+
+// ---- replay facts (docs/event-schema.md#replay-facts) ----
+
+let private replaySample () = File.ReadAllLines(Paths.file "samples/replay-sample.jsonl") |> Json.parseJsonl
+
+[<Fact>]
+let ``replay facts become event attributes in OCEL and XES`` () =
+    let log = Ocel.ofEvents { Options.defaults with includeRecorder = true } None (replaySample ())
+    assertValid (OcelValidator.validate (Ocel.toJson log))
+    let ev n = log.events |> List.find (fun e -> e.id = $"rec-20261201-110000-c4d2#{n}")
+    Assert.Equal(Some(Ocel.Value.Integer 2L), attr (ev 5) "uniqueName")
+    Assert.Equal(Some(Ocel.Value.Integer 1L), attr (ev 5) "uniqueAutomationId")
+    Assert.Equal(Some(Ocel.Value.Boolean true), attr (ev 5) "targetEnabled")
+    Assert.Equal(Some(Ocel.Value.String "Invoke"), attr (ev 5) "targetPatterns")
+    Assert.Equal(Some(Ocel.Value.Integer 2200L), attr (ev 5) "enabledMsBefore")
+    Assert.Equal(Some(Ocel.Value.String "Question"), attr (ev 8) "icon")
+    Assert.Equal(Some(Ocel.Value.String "Yes"), attr (ev 8) "defaultButton")
+    Assert.Equal(Some(Ocel.Value.Integer 1300L), attr (ev 7) "durationMs")
+    Assert.Equal(Some(Ocel.Value.Integer 144L), attr (ev 1) "dpi")
+    Assert.Equal(Some(Ocel.Value.String "2.4.1"), attr (ev 2) "productVersion")
+    // app_seen is recorder bookkeeping: left out by default
+    let plain = Ocel.ofEvents Options.defaults None (replaySample ())
+    Assert.DoesNotContain(plain.events, fun e -> e.id.EndsWith "#2")
+    let x = Export.xes Options.defaults (replaySample ())
+    assertValid (XesValidator.validate x)
+    Assert.Contains("key=\"uniqueName\" value=\"2\"", x)
+    Assert.Contains("key=\"icon\" value=\"Question\"", x)
+    Assert.Contains("key=\"cursor\" value=\"wait\"", x)

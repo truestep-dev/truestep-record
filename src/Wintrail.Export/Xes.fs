@@ -100,6 +100,34 @@ let private eventAttributes (e: Event) : (string * XValue) list =
       match e.payload with
       | Some(Payload.Input(keys = Some keys)) -> yield "keys", XValue.String keys
       | _ -> ()
+      // replay facts (docs/event-schema.md#replay-facts)
+      match e.payload with
+      | Some(Payload.Input(uniqueness = u; target = target)) ->
+          match u with
+          | Some u ->
+              yield! u.automationId |> Option.map (fun n -> "uniqueAutomationId", XValue.Int(int64 n)) |> Option.toList
+              yield! u.name |> Option.map (fun n -> "uniqueName", XValue.Int(int64 n)) |> Option.toList
+              yield! u.path |> Option.map (fun n -> "uniquePath", XValue.Int(int64 n)) |> Option.toList
+          | None -> ()
+          match target with
+          | Some s ->
+              yield "targetEnabled", XValue.Boolean s.enabled
+              yield "targetOffscreen", XValue.Boolean s.offscreen
+              yield! s.readOnly |> Option.map (fun r -> "targetReadOnly", XValue.Boolean r) |> Option.toList
+              yield "targetPatterns", XValue.String(String.Join(",", s.patterns))
+              yield! s.enabledAt |> Option.map (fun at -> "targetEnabledAt", XValue.Date at) |> Option.toList
+          | None -> ()
+      | Some(Payload.Dialog(icon = icon; defaultButton = d)) ->
+          yield! icon |> Option.map (fun i -> "icon", XValue.String i) |> Option.toList
+          yield! d |> Option.map (fun b -> "defaultButton", XValue.String b) |> Option.toList
+      | Some(Payload.Busy(cursor, duration)) ->
+          yield "cursor", XValue.String cursor
+          yield! duration |> Option.map (fun ms -> "durationMs", XValue.Int(int64 ms)) |> Option.toList
+      | Some(Payload.AppSeen(_, fileVersion, productVersion, bitness, _)) ->
+          yield! fileVersion |> Option.map (fun v -> "fileVersion", XValue.String v) |> Option.toList
+          yield! productVersion |> Option.map (fun v -> "productVersion", XValue.String v) |> Option.toList
+          yield! bitness |> Option.map (fun b -> "bitness", XValue.Int(int64 b)) |> Option.toList
+      | _ -> ()
       match e.causedBy with
       | Some c -> yield "causedBy", XValue.Int c
       | None -> ()
