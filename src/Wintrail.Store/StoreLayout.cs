@@ -1,0 +1,40 @@
+namespace Wintrail.Store;
+
+/// <summary>
+/// Files under the data directory (local only):
+/// <code>
+/// &lt;root&gt;/                              %LOCALAPPDATA%\wintrail by default, or $WINTRAIL_HOME
+///   wintrail.db (+ -wal, -shm)         the store: recordings, events, elements (SQLite, WAL; event and element JSON encrypted)
+///   data.key                           the store's data key, protected with DPAPI (CurrentUser) — Windows
+///   data.key.insecure-test             the same key UNPROTECTED — non-Windows test key provider only
+///   key.bin                            per-installation hash key for value hashes (32 random bytes)
+///   control.json                       {"paused": true|false}
+///   recordings/&lt;recordingId&gt;/           legacy recordings (before the store), still read; `wintrail migrate` imports them
+///     events.jsonl, elements.json
+/// </code>
+/// </summary>
+public static class StoreLayout
+{
+    public const string DatabaseFileName = "wintrail.db";
+
+    public static string DefaultRoot()
+    {
+        var env = Environment.GetEnvironmentVariable("WINTRAIL_HOME");
+        if (!string.IsNullOrEmpty(env)) return env;
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "wintrail");
+    }
+
+    public static string Database(string root) => Path.Combine(root, DatabaseFileName);
+
+    /// <summary>The database and its WAL / shared-memory side files.</summary>
+    public static IEnumerable<string> DatabaseFiles(string root)
+    {
+        var db = Database(root);
+        return [db, db + "-wal", db + "-shm"];
+    }
+
+    public static string RecordingsDir(string root) => Path.Combine(root, "recordings");
+    public static string LegacyRecordingDir(string root, string id) => Path.Combine(RecordingsDir(root), id);
+    public static string LegacyEventsFile(string root, string id) => Path.Combine(LegacyRecordingDir(root, id), "events.jsonl");
+    public static string LegacyElementsFile(string root, string id) => Path.Combine(LegacyRecordingDir(root, id), "elements.json");
+}
