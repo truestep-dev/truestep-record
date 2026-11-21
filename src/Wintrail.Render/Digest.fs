@@ -39,12 +39,22 @@ let render (events: Event list) =
             |> List.filter (fun e ->
                 match e.payload with
                 | Some(Payload.Responsiveness(state, _)) -> state <> Responsiveness.Responsive
-                | Some(Payload.SourceHealth(_, state, _, _, _)) -> state <> HealthState.Healthy
+                // Disabled = turned off by the user's settings (no folder, Excel not allowed): not a blind spot
+                | Some(Payload.SourceHealth(_, state, _, _, _)) -> state <> HealthState.Healthy && state <> HealthState.Disabled
                 | _ -> e.partial = Some true)
         if not problems.IsEmpty then
             add $"problems / blind spots: {problems.Length}"
             for p in problems |> List.truncate 5 do
                 add ("  " + TextFormat.line first.t p)
+        let turnedOff =
+            events
+            |> List.choose (fun e ->
+                match e.payload with
+                | Some(Payload.SourceHealth(source, HealthState.Disabled, _, _, _)) -> Some(string source)
+                | _ -> None)
+            |> List.distinct
+        if not turnedOff.IsEmpty then
+            add ("turned off by settings: " + String.Join(", ", turnedOff))
         add "activity by app:"
         events
         |> List.choose (fun e -> e.app |> Option.map (fun a -> a.exe, e))

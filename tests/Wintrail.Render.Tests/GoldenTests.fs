@@ -111,3 +111,26 @@ let ``budgeted output stays within the budget`` () =
 let ``C# entry point renders JSONL`` () =
     let lines = File.ReadAllLines(Path.Combine(repoRoot, "samples", "events-sample.jsonl"))
     Assert.StartsWith("events  (#1..#53", TextFormat.TextFormatter.RenderJsonl(lines, 0))
+
+/// Review 3, minor 4: a source turned off by the settings was counted as a problem / blind spot.
+[<Fact>]
+let ``disabled sources are not problems but are listed as turned off`` () =
+    let sample = sample ()
+    let last = List.last sample
+    let off source seq =
+        { last with
+            seq = seq
+            verb = "source_health"
+            subject = { Subject.empty SubjectKind.Source with name = Some(string source) }
+            app = None
+            partial = None
+            partialReason = None
+            payload = Some(Payload.SourceHealth(source, HealthState.Disabled, 0L, 0L, Some "EXCEL.EXE not allowed")) }
+    let withOff = sample @ [ off Source.Com (last.seq + 1L); off Source.FileSystem (last.seq + 2L); off Source.Com (last.seq + 3L) ]
+    let plain = Digest.render sample
+    let digest = Digest.render withOff
+    let problems (d: string) =
+        d.Split('\n') |> Array.tryFind (fun l -> l.StartsWith "problems / blind spots:")
+    Assert.Equal(problems plain, problems digest)
+    Assert.Contains("turned off by settings: Com, FileSystem", digest)
+    Assert.DoesNotContain("turned off", plain)
