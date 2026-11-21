@@ -34,7 +34,14 @@ public sealed class InputSource(DesktopContext context) : ISource
 
     /// <summary>What a hook callback captures: the message, the key code or pointer position, and the OS time. Nothing
     /// else happens in the callback; the key code is classified (and dropped for typing) on the consumer thread.</summary>
-    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, uint Time, nint Foreground = 0);
+    /// <remarks><c>Stamp</c> is a Stopwatch timestamp taken in the callback: the OS times in the hook structs come from
+    /// GetTickCount (15.6 ms steps), too coarse to order a key before the dialog_close it caused a few ms later.</remarks>
+    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, long Stamp, nint Foreground = 0);
+
+    /// <summary>Wall-clock time of a Stopwatch timestamp taken earlier (<paramref name="stamp"/>), given the wall clock
+    /// <paramref name="now"/> read at Stopwatch time <paramref name="nowStamp"/>. Sub-millisecond resolution.</summary>
+    internal static DateTimeOffset WallClock(DateTimeOffset now, long nowStamp, long stamp) =>
+        now - TimeSpan.FromTicks((long)((nowStamp - stamp) * ((double)TimeSpan.TicksPerSecond / Stopwatch.Frequency)));
 
     /// <summary>
     /// What was known about the target of a key when it was taken off the hook queue (within ~15 ms of the press):
@@ -138,7 +145,7 @@ public sealed class InputSource(DesktopContext context) : ISource
             {
                 long t0 = Stopwatch.GetTimestamp();
                 var s = (MSLLHOOKSTRUCT*)(nint)lParam;
-                Enqueue(new RawInput(true, msg, 0, s->pt.X, s->pt.Y, s->time));
+                Enqueue(new RawInput(true, msg, 0, s->pt.X, s->pt.Y, t0));
                 Measure(t0);
             }
         }
@@ -151,7 +158,7 @@ public sealed class InputSource(DesktopContext context) : ISource
         {
             long t0 = Stopwatch.GetTimestamp();
             var s = (KBDLLHOOKSTRUCT*)(nint)lParam;
-            Enqueue(new RawInput(false, (uint)(nuint)wParam, (int)s->vkCode, 0, 0, s->time, PInvoke.GetForegroundWindow()));
+            Enqueue(new RawInput(false, (uint)(nuint)wParam, (int)s->vkCode, 0, 0, t0, PInvoke.GetForegroundWindow()));
             Measure(t0);
         }
         return PInvoke.CallNextHookEx(_keyHook, code, wParam, lParam);
@@ -168,8 +175,9 @@ public sealed class InputSource(DesktopContext context) : ISource
 
     // ------------------------------------------------------------------ consumer thread: classify, attribute, write
 
-    private DateTimeOffset OsTime(uint msTime) =>
-        context.Clock().AddMilliseconds(-Math.Max(0, unchecked((int)(Win.TickCount() - msTime))));
+    /// <summary>Key-down / button-down time: the Stopwatch stamp taken in the hook callback, which runs before the target
+    /// application receives the message, so the input is never later than its effects.</summary>
+    private DateTimeOffset StampTime(long stamp) => WallClock(context.Clock(), Stopwatch.GetTimestamp(), stamp);
 
     private void Consume(ChannelWriter<RawEvent> output, UiaWorker worker, CancellationToken stop)
     {
@@ -202,7 +210,7 @@ public sealed class InputSource(DesktopContext context) : ISource
                 Interlocked.Decrement(ref _queued);
                 try
                 {
-                    var t = OsTime(r.Time);
+                    var t = StampTime(r.Stamp);
                     if (r.Mouse)
                     {
                         Write(Slice(slicer.Interrupt()));

@@ -46,6 +46,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
 
         void Emit(FusedEvent f)
         {
+            f = WithKnownPath(f, options.Elements);
             if (privacy.Apply(f) is not { } ok) return;
             var o = encoder.Encode(ok);
             writer.Write(o);
@@ -126,6 +127,17 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             WriteElements();
             options.Log($"recording {options.RecordingId}: {writer.Written} events written, {privacy.Dropped} filtered by privacy rules, {ChannelDropped} dropped (channel full)");
         }
+    }
+
+    /// <summary>Fills <c>subject.path</c> of an element event from the catalog when a source learned the path after it
+    /// reported the event (paths are computed off the event path; the reorder hold gives them time to arrive).</summary>
+    internal static FusedEvent WithKnownPath(FusedEvent f, IElementCatalog? catalog)
+    {
+        var s = f.Event.Subject;
+        if (catalog == null || s.Kind != "Element" || s.Path != null || s.Ref is not { } r || !r.StartsWith('e')) return f;
+        return catalog.Describe(r)?.Path is { } path
+            ? f with { Event = f.Event with { Subject = s with { Path = PathStepInfo.Render(path) } } }
+            : f;
     }
 
     private async Task RunSource(ISource s, ChannelWriter<RawEvent> w, CancellationToken ct)

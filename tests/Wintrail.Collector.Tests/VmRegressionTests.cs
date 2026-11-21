@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using System.Threading.Channels;
 using Wintrail.Collector.Pipeline;
 using Wintrail.Collector.Sources.Desktop;
 using Wintrail.Collector.Sources.Desktop.Os;
@@ -242,5 +243,113 @@ public class VmRegression3Tests
             new AncestorFact(UiaIds.ButtonType, "2", "OK", "Button", OkButton),
             new AncestorFact(UiaIds.WindowType, null, "入力エラー", "#32770", Dialog),
         ], 0));                                                                          // what run 3 did: no top level, no path
+    }
+}
+
+/// <summary>Regressions from the fifth VM run (wintrail-wt5-default).</summary>
+public class VmRegression5Tests
+{
+    private static readonly DateTimeOffset T = new(2026, 11, 21, 5, 30, 0, TimeSpan.Zero);
+    private static DateTimeOffset At(double s) => T.AddSeconds(s);
+    private static readonly RawApp App = new(7740, "WpfOrderApp.exe", "受注入力 - WpfOrderApp", "Wpf");
+    private const long Main = 0x1660456, Dialog = 0x2A0F12;
+
+    [Fact]
+    public void HookStampsConvertToWallClockWithSubMillisecondResolution()
+    {
+        long now = 1_000_000_000, freq = System.Diagnostics.Stopwatch.Frequency;
+        var t = InputSource.WallClock(At(15.8240), now, now - freq * 45 / 10_000);        // stamped 4.5 ms earlier
+        Assert.Equal(At(15.8195), t);
+    }
+
+    /// <summary>1: Enter on the 入力エラー dialog's OK (seq 34, t = 15.826 from the coarse tick count) was written after
+    /// the dialog_close it caused (seq 31, 15.8217), attributed to btnSave / w1; the effects had actor app.</summary>
+    [Fact]
+    public void EnterIsTimedAtKeyDownAndAttributedToTheDialogItClosed()
+    {
+        var refs = new RefRegistry();
+        var w1 = refs.TopLevel(Main, "HwndWrapper[WpfOrderApp;;1]");
+        var d1 = refs.TopLevel(Dialog, "#32770");
+        var save = DesktopEvents.ElementSubject(new ElementInfo { Pid = 7740, RuntimeId = "7.7740.1", ControlTypeId = UiaIds.ButtonType, AutomationId = "btnSave" }, refs, w1, App.Exe);
+        var ok = DesktopEvents.ElementSubject(new ElementInfo { Pid = 7740, RuntimeId = "42.2.1", ControlTypeId = UiaIds.ButtonType, AutomationId = "2", Name = "OK" }, refs, d1, App.Exe);
+        refs.SetFocus(At(13.8147), new FocusFact(7740, ok, App));                         // seq 24
+        refs.SetFocus(At(15.8204), new FocusFact(7740, save, App));                       // seq 29: the focus came back after Enter
+        var keyDown = At(15.8195);                                                         // hook stamp: before the dialog saw WM_KEYDOWN
+        var ctx = new InputSource.KeyContext(Dialog, 7740, App with { Title = "入力エラー" }, new RawSubject("Dialog") { Ref = d1 });
+        var (app, subject) = InputSource.Attribute(ctx, refs.FocusAt(keyDown))!.Value;
+        Assert.Equal((ok.Ref, d1), (subject.Ref, subject.TopLevelRef));                   // was btnSave / w1
+
+        var fusion = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500));
+        RawEvent Ev(string src, double s, string verb, RawSubject subj) => new(src, At(s), verb, subj) { App = App };
+        // arrival order as in the recording: the WinEvents and the UIA focus reach the pipeline before the key
+        fusion.Push(Ev(SourceNames.Uia, 15.8204, "focus", save));
+        fusion.Push(Ev(SourceNames.WinEvent, 15.8217, "window_hide", new RawSubject("Dialog") { Ref = d1 }));
+        fusion.Push(Ev(SourceNames.WinEvent, 15.8217, "dialog_close", new RawSubject("Dialog") { Ref = d1 }));
+        fusion.Push(Ev(SourceNames.WinEvent, 15.8240, "foreground", new RawSubject("Window") { Ref = w1 }));
+        fusion.Push(new RawEvent(SourceNames.Input, keyDown, "key", subject) { App = app, Payload = DesktopEvents.InputPayload("Enter") });
+        var enc = new EventEncoder("rec-x");
+        var lines = fusion.FlushAll().Select(enc.Encode).ToList();
+        Assert.Equal(["key", "focus", "window_hide", "dialog_close", "foreground"], lines.Select(l => (string)l["verb"]!));
+        Assert.All(lines.Skip(1), l => Assert.Equal(1L, (long)l["causedBy"]!));
+        Assert.All(lines, l => Assert.Equal("user", (string?)l["actor"]));
+    }
+
+    private sealed class LateCatalog : IElementCatalog
+    {
+        public IReadOnlyList<PathStepInfo>? Path;
+        public ElementDescription? Describe(string localRef) =>
+            localRef == "e2" ? new ElementDescription("txtCustomer", null, "Edit", "TextBox", "WPF", Path, "WpfOrderApp.exe") : null;
+    }
+
+    /// <summary>2: the first events of an element (seq 41 focus, 43 value_change on txtCustomer) had no path: it was
+    /// computed after they were reported. Events still in the reorder hold get it when they are written.</summary>
+    [Fact]
+    public void EventsStillHeldGetAPathLearnedAfterTheyWereReported()
+    {
+        var catalog = new LateCatalog();
+        var e = new RawEvent(SourceNames.Uia, At(19.0283), "value_change", new RawSubject("Element") { Ref = "e2", TopLevelRef = "w1" }) { App = App };
+        var f = new FusedEvent(e, [e.Source], 1);
+        Assert.Null(RecordingPipeline.WithKnownPath(f, catalog).Event.Subject.Path);        // not known yet: unchanged
+        catalog.Path = [new PathStepInfo("Edit", AutomationId: "txtCustomer")];              // the paths worker finished
+        Assert.Equal("/Edit[@AutomationId='txtCustomer']", RecordingPipeline.WithKnownPath(f, catalog).Event.Subject.Path);
+        var window = new FusedEvent(e with { Subject = new RawSubject("Window") { Ref = "w1" } }, [e.Source], 1);
+        Assert.Null(RecordingPipeline.WithKnownPath(window, catalog).Event.Subject.Path);   // only element subjects
+        var known = new FusedEvent(e with { Subject = e.Subject with { Path = "/Edit" } }, [e.Source], 1);
+        Assert.Equal("/Edit", RecordingPipeline.WithKnownPath(known, catalog).Event.Subject.Path); // never overwritten
+    }
+
+    [Fact]
+    public async Task ThePipelineWritesThePathLearnedDuringTheHold()
+    {
+        var catalog = new LateCatalog();
+        var now = At(19.0);
+        var ch = Channel.CreateUnbounded<RawEvent>();
+        var src = new OneShot(new RawEvent(SourceNames.Uia, At(19.0283), "value_change", new RawSubject("Element") { Ref = "e2", TopLevelRef = "w1" }) { App = App },
+            () => catalog.Path = [new PathStepInfo("Edit", AutomationId: "txtCustomer")]);
+        var sw = new StringWriter();
+        using (var writer = new JsonlWriter(sw))
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
+            await new RecordingPipeline([src], new PipelineOptions
+            {
+                RecordingId = "rec-x",
+                Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" } },
+                Elements = catalog,
+                Clock = () => now = now.AddMilliseconds(50),
+            }, writer).RunAsync(cts.Token);
+        var change = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).Single(n => (string)n["verb"]! == "value_change");
+        Assert.Equal("/Edit[@AutomationId='txtCustomer']", (string?)change["subject"]!["path"]);
+    }
+
+    private sealed class OneShot(RawEvent e, Action afterWrite) : ISource
+    {
+        public string Name => SourceNames.Uia;
+        public SourceHealth Health { get; } = new();
+        public async Task RunAsync(System.Threading.Channels.ChannelWriter<RawEvent> output, CancellationToken ct)
+        {
+            await output.WriteAsync(e, ct);
+            await Task.Delay(100, ct);
+            afterWrite();                                                                 // the path arrives after the event
+            await Task.Delay(Timeout.Infinite, ct);
+        }
     }
 }

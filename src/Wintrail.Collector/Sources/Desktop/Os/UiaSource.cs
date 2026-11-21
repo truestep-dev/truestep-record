@@ -41,8 +41,8 @@ public sealed class UiaSource(DesktopContext context) : ISource
     private FocusHandler? _focus;
     private volatile bool _stopping;
     private readonly int _ownPid = Environment.ProcessId;
-    private readonly Channel<(string rid, int pid, string elementRef, nint top)> _pathRequests =
-        Channel.CreateBounded<(string, int, string, nint)>(new BoundedChannelOptions(100) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
+    private readonly Channel<(IUIAutomationElement element, int pid, string elementRef, nint top, int attempt)> _pathRequests =
+        Channel.CreateBounded<(IUIAutomationElement, int, string, nint, int)>(new BoundedChannelOptions(100) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
     private long _paths;
     private long _extractUs, _extractMaxUs, _lookupUs, _lookupMaxUs;
     private long _callbacks, _cbTotalUs, _cbMaxUs, _cbErrors, _throttled, _filtered, _subErrors;
@@ -121,21 +121,24 @@ public sealed class UiaSource(DesktopContext context) : ISource
     }
 
     /// <summary>
-    /// Paths of elements first seen through focus events (no live reference in the callback): on a worker, take the
-    /// focused element again (one element-scope call), check it is the same element (RuntimeId) and navigate its parents.
-    /// Skipped while the application is slow. Runs off the callback threads.
+    /// Paths of elements first seen through focus events, computed off the callback threads from the focus event's own
+    /// element (the focus handler's cache request keeps a live reference, so the path does not depend on the element
+    /// still having the focus). While the application is slow the request is retried later (up to 3 times, 1 s apart)
+    /// instead of being dropped. The pipeline fills the path into events still held for reordering (1.5 s).
     /// </summary>
     private async Task PathsAsync()
     {
         using var worker = new UiaWorker("paths", _opt.UiaTimeout);
-        await foreach (var (rid, pid, elementRef, top) in _pathRequests.Reader.ReadAllAsync().ConfigureAwait(false))
+        await foreach (var (element, pid, elementRef, top, attempt) in _pathRequests.Reader.ReadAllAsync().ConfigureAwait(false))
         {
-            if (_stopping || context.Refs.HasPath(elementRef) || context.Ping.IsSlow(pid, context.Clock())) continue;
-            if (worker.TryRun(c =>
-                {
-                    var f = c.Auto.GetFocusedElementBuildCache(c.Cache);
-                    return f != null && Uia.Extract(f).RuntimeId == rid ? Uia.Path(c, f, top) : null;
-                }, out var path, out _) && path != null)
+            if (_stopping || context.Refs.HasPath(elementRef)) continue;
+            if (context.Ping.IsSlow(pid, context.Clock()))
+            {
+                if (attempt < 3)
+                    _ = Task.Delay(TimeSpan.FromSeconds(1)).ContinueWith(_ => _pathRequests.Writer.TryWrite((element, pid, elementRef, top, attempt + 1)), TaskScheduler.Default);
+                continue;
+            }
+            if (worker.TryRun(c => Uia.Path(c, element, top), out var path, out _) && path != null)
             {
                 context.Refs.SetPath(elementRef, path);
                 Interlocked.Increment(ref _paths);
@@ -181,7 +184,8 @@ public sealed class UiaSource(DesktopContext context) : ISource
         _ = PathStepInfo.Render([new PathStepInfo("Pane", Name: "warm-up")]);
         _ = Processes.Exe(Environment.ProcessId);
         _focus = new FocusHandler(this);
-        auto.AddFocusChangedEventHandler(_cache, _focus);
+        // the focus handler keeps a live reference to the sender (for its path); every other handler uses cached data only
+        auto.AddFocusChangedEventHandler(_opt.ElementPaths ? Uia.ElementCache(auto, live: true) : _cache, _focus);
     }
 
     // ------------------------------------------------------------------ per-window subscriptions
@@ -345,7 +349,7 @@ public sealed class UiaSource(DesktopContext context) : ISource
         context.Refs.SetFocus(t, new FocusFact(d.info.Pid, d.subject, d.app));
         long root = context.Refs.KnownTopLevel(d.subject.Ref!) is var k && k != 0 ? k : fallback;
         if (_opt.ElementPaths && d.info.RuntimeId != null && d.subject.Path == null && root != 0)
-            _pathRequests.Writer.TryWrite((d.info.RuntimeId, d.info.Pid, d.subject.Ref!, (nint)root));
+            _pathRequests.Writer.TryWrite((sender, d.info.Pid, d.subject.Ref!, (nint)root, 0));
         Emit(new RawEvent(SourceNames.Uia, t, "focus", d.subject)
             { App = d.app, Payload = DesktopEvents.ElementPayload(null, d.info.FrameworkId) });
     });

@@ -137,7 +137,9 @@ interop FlaUI also builds on).
   root window (a `#32770` window or one reported by `EVENT_SYSTEM_DIALOGSTART` is a dialog).
 * **Element paths** are computed once per element by navigating parents with element-scope cache requests (O(depth)
   calls, no subtree or sibling enumeration), so steps carry `[@AutomationId]` / `[@Name]` but never a sibling index.
-  Elements first seen through UIA focus events get their path from a separate worker (the callback never calls UIA).
+  Elements first seen through UIA focus events get their path from a separate worker (the callback never calls UIA;
+  the focus handler keeps a live reference to the element for it), and the pipeline fills the path into events still
+  held for reordering, so the first events of an element carry it too.
   `--no-paths` turns this off.
 * **WPF / XAML windows with UIA subscriptions:** their focus / value / name WinEvents (which come through the UIA→MSAA
   bridge and cannot be resolved to an element) are left to the UIA events. Chromium name-change WinEvents are not
@@ -148,6 +150,9 @@ interop FlaUI also builds on).
   and time into a lock-free queue; classification happens on the input thread and the key code goes no further. A key
   is attributed to the element that had the focus *when it was pressed* (a time-ordered focus history), not to the
   focus when the event is written (the key may have opened a dialog that took the focus).
+* **Times:** an input's `t` is a Stopwatch timestamp taken in the hook callback (which runs before the application
+  receives the key or click); WinEvent times are the callback time. Both have sub-millisecond resolution, unlike the
+  GetTickCount times in the OS structures (15.6 ms steps), so an input is never written after the effect it caused.
 * **Clicks** are reported on the nearest ancestor (at most 5 parents) that supports Invoke / Toggle / SelectionItem /
   ExpandCollapse — the Button, not the Text inside it — so the click and the button's `invoke` share a ref. The other
   elements fetched on the way count as the same element for `causeConfidence`.

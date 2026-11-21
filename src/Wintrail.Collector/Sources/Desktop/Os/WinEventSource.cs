@@ -74,8 +74,9 @@ public sealed class WinEventSource(DesktopContext context) : ISource
             Interlocked.Increment(ref _raw);
             nint hwnd = hwndH;
             if (hwnd == 0 && ev != WinEventMap.EVENT_SYSTEM_FOREGROUND) { Interlocked.Increment(ref _filtered); return; }
-            long age = unchecked((int)(Win.TickCount() - msTime));
-            var t = context.Clock().AddMilliseconds(-Math.Max(0, age));
+            // the callback time (out of context: always after the event), not dwmsEventTime: GetTickCount has 15.6 ms
+            // steps, which could place an effect (dialog_close) before the key-down that caused it
+            var t = context.Clock();
             bool top = Win.IsTopLevel(hwnd);
             nint root = top ? hwnd : Win.Root(hwnd);
             var verb = WinEventMap.Verb(ev, idObject, idChild, top, _known.ContainsKey(hwnd), root != 0 && root == Win.Foreground());
