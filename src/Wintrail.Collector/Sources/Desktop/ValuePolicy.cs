@@ -29,8 +29,10 @@ public sealed class ValuePolicy(bool readValues, IEnumerable<string>? denyApps =
     /// text as the name; Chromium links are named by their text). Such names are treated as values: never written as
     /// <c>subject.name</c> or in elements.json, and a name change is a value change under this policy (NotRead by default).
     /// </summary>
-    public static bool NameIsValue(ElementInfo e) =>
-        e.ControlTypeId is UiaIds.EditType or UiaIds.DocumentType || e.HasValue;
+    public static bool NameIsValue(ElementInfo e) => NameIsValue(e.ControlTypeId, e.HasValue);
+
+    public static bool NameIsValue(int controlTypeId, bool hasValue) =>
+        controlTypeId is UiaIds.EditType or UiaIds.DocumentType || hasValue;
 
     /// <summary>The name that may be written as a label (null when it may be content).</summary>
     public static string? LabelName(ElementInfo e) => NameIsValue(e) || string.IsNullOrEmpty(e.Name) ? null : e.Name;

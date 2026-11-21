@@ -478,3 +478,24 @@ public class ClipboardPolicyTests
         Assert.False(new DesktopContext(new DesktopOptions()).IsPaused);
     }
 }
+
+/// <summary>Review round 2 (Major): element paths still carried edit / document contents in their steps.</summary>
+public class PathContentTests
+{
+    [Fact]
+    public void ValueElementsNeverPutTheirNameIntoThePath()
+    {
+        var path = PathBuilder.Build([
+            new AncestorFact(UiaIds.EditType, null, "confidential: merger with ACME", null, 0),          // the element itself
+            new AncestorFact(UiaIds.DocumentType, "body", "Dear Mr. Tanaka, the merger …", null, 0),     // keeps its AutomationId
+            new AncestorFact(50005 /*Hyperlink*/, null, "my secret page", null, 0, HasValue: true),
+            new AncestorFact(UiaIds.PaneType, null, "Compose", null, 0),                                 // labels stay
+            new AncestorFact(UiaIds.WindowType, null, "Mail", null, 0x100),
+        ], 0x100)!;
+        var rendered = PathStepInfo.Render(path);
+        Assert.Equal("/Pane[@Name='Compose']/Hyperlink/Document[@AutomationId='body']/Edit", rendered);
+        Assert.DoesNotContain("merger", rendered);
+        Assert.All(path.Take(3).Skip(1), s => Assert.Null(s.Name));
+        Assert.Null(path[^1].Name);                                                                     // the last step always
+    }
+}
