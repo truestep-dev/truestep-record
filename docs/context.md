@@ -132,6 +132,10 @@ UI structure of one window **at that moment**: control types, labels and automat
   of edits and documents and everything inside a document (web page or document text) are content and are not
   shown; runs of such rows become one line (`ListItem ×42`) and are not walked into. While value recording is on
   (and the application is not value-denied), content names are shown too, by the value rule.
+* **Documents.** Outside value recording a document's contents are never recorded, so no pack can show them. Inside a
+  value window you started, a document's text (Notepad's, a document or multi-line edit control's) is a value: it is
+  recorded as text (settled, by the value rule, kept 7 days), and packs made later — also after the window — can
+  quote it as a recorded value. Leave such items out with `--exclude` (or uncheck them) when you do not want them sent.
 * **Values.** Typed values are included **only while value recording is on** ([below](#value-recording)), under the
   value policy: never password fields, never applications on the value deny list (Outlook by default), never combo
   boxes or fields whose dropdown is open. Labels are redacted like recorded labels (`~` for the profile, `[email]`,

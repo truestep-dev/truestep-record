@@ -102,6 +102,11 @@ public class TrayMenuStateTests
         Assert.Contains("EXCEL.EXE", TrayText.Japanese.ConsentBody(["EXCEL.EXE"]));
         Assert.Contains("スクリーンショット", TrayText.Japanese.ConsentBody([]));
         Assert.Contains("screenshots", TrayText.English.ConsentBody([]));
+        // the promise is exact: documents and values are recorded only inside a value window the user starts
+        Assert.Contains("document contents — except during a", TrayText.English.ConsentBody([]));
+        Assert.Contains("文書の中身も文字のまま記録します", TrayText.Japanese.ConsentBody([]));
+        Assert.Contains("document contents", TrayText.English.ValuesStarted);
+        Assert.Contains("文書の中身", TrayText.Japanese.ValuesStarted);
     }
 
     [Theory]
