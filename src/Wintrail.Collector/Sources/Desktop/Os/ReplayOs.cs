@@ -165,6 +165,9 @@ internal static class ReplayOs
     {
         string? icon = null, dflt = null;
         nint iconStatic = PInvoke.GetDlgItem((HWND)dialog, DialogFacts.MessageBoxIconId);
+        // a message box's icon: a Static control with SS_ICON (another dialog may have any control with that id)
+        if (iconStatic != 0 && !DialogFacts.IsIconStatic(Win.ClassName(iconStatic), PInvoke.GetWindowLong((HWND)iconStatic, WINDOW_LONG_PTR_INDEX.GWL_STYLE)))
+            iconStatic = 0;
         if (iconStatic != 0)
         {
             nint h = 0;
@@ -197,7 +200,10 @@ internal static class ReplayOs
         }
         // a message box: its icon static, or an OK / Cancel control and no input controls (a form dialog has those)
         bool okCancel = PInvoke.GetDlgItem((HWND)dialog, 1) != 0 || PInvoke.GetDlgItem((HWND)dialog, 2) != 0;
-        bool messageBox = iconStatic != 0 || okCancel && !DialogFacts.InputControlClasses.Any(c => PInvoke.FindWindowEx((HWND)dialog, default, c, null) != 0);
+        var children = new List<string>();
+        for (nint c = PInvoke.FindWindowEx((HWND)dialog, default, null, null); c != 0 && children.Count < 64; c = PInvoke.FindWindowEx((HWND)dialog, (HWND)c, null, null))
+            children.Add(Win.ClassName(c));
+        bool messageBox = DialogFacts.IsMessageBox(iconStatic != 0, okCancel, children);
         return new DialogQuery(icon, dflt, answered, messageBox);
     }
 

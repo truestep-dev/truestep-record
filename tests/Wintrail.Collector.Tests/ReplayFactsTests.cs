@@ -307,6 +307,19 @@ public class ReplayFactsTests
     }
 
     [Fact]
+    public void AMessageBoxIsTheIconStaticOrOkCancelWithoutInputControls()
+    {
+        Assert.True(DialogFacts.IsIconStatic("Static", 0x50020003));         // WS_CHILD|WS_VISIBLE|SS_ICON
+        Assert.False(DialogFacts.IsIconStatic("Static", 0x50020000));        // SS_LEFT: a text
+        Assert.False(DialogFacts.IsIconStatic("Button", 0x50010003));
+        Assert.True(DialogFacts.IsMessageBox(iconStatic: true, okCancel: false, ["Static", "Edit"]));
+        Assert.True(DialogFacts.IsMessageBox(false, true, ["Button", "Static"]));
+        Assert.False(DialogFacts.IsMessageBox(false, false, ["Button", "Static"]));    // neither
+        foreach (var input in new[] { "Edit", "ComboBoxEx32", "SysDateTimePick32", "RichEdit20A", "RICHEDIT50W", "msctls_updown32", "SysIPAddress32", "SysListView32" })
+            Assert.False(DialogFacts.IsMessageBox(false, true, ["Button", input]), input);  // a form
+    }
+
+    [Fact]
     public void DialogPayloadCarriesIconAndDefaultButtonThroughThePrivacyRules()
     {
         var refs = new RefRegistry();

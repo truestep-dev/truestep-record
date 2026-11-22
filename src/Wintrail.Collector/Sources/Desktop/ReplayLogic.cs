@@ -365,21 +365,36 @@ public static class DialogFacts
     }
 
     /// <summary>Child window classes that make a standard dialog a form rather than a message box.</summary>
-    public static readonly IReadOnlyList<string> InputControlClasses = ["Edit", "ListBox", "ComboBox", "SysListView32", "SysTreeView32", "RichEdit20W", "RICHEDIT50W"];
+    public static readonly IReadOnlySet<string> InputControlClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Edit", "ListBox", "ComboBox", "ComboBoxEx32", "SysListView32", "SysTreeView32", "SysDateTimePick32",
+        "RichEdit20A", "RichEdit20W", "RICHEDIT50W", "msctls_updown32", "SysIPAddress32",
+    };
+
+    private const int SS_TYPEMASK = 0x1F, SS_ICON = 0x03;
+
+    /// <summary>A message box's icon control: a <c>Static</c> with the <c>SS_ICON</c> style.</summary>
+    public static bool IsIconStatic(string? className, int style) =>
+        string.Equals(className, "Static", StringComparison.OrdinalIgnoreCase) && (style & SS_TYPEMASK) == SS_ICON;
+
+    /// <summary>A standard dialog is a message box when it has the icon static (<see cref="IsIconStatic"/>), or an OK /
+    /// Cancel control and none of the <see cref="InputControlClasses"/> among its children.</summary>
+    public static bool IsMessageBox(bool iconStatic, bool okCancel, IEnumerable<string> childClasses) =>
+        iconStatic || okCancel && !childClasses.Any(InputControlClasses.Contains);
 
     /// <summary>
     /// The default button of a standard dialog: the one <c>DM_GETDEFID</c> named; else, for a message box (it has the
     /// icon static, or an OK / Cancel control and no input controls, <see cref="InputControlClasses"/>) whose
     /// <c>DM_GETDEFID</c> answered without naming a control (an OK-only box: its OK button is IDCANCEL), its single
-    /// button — which Enter presses. Not when the children were cut at <see cref="DesktopEvents.MaxDialogItems"/>, a
-    /// button has no name (the one named button might not be the only one), or there are more than 3 buttons.
+    /// button — which Enter presses. Not when the children were cut at <see cref="DesktopEvents.MaxDialogItems"/> or a
+    /// button has no name (the one named button might not be the only one).
     /// </summary>
     public static string? DefaultButton(DialogQuery q, IReadOnlyCollection<DialogChild> children)
     {
         if (!string.IsNullOrWhiteSpace(q.DefaultButton)) return q.DefaultButton;
         if (!q.DefIdAnswered || !q.MessageBox || children.Count > DesktopEvents.MaxDialogItems) return null;
         var buttons = children.Where(c => c.ControlTypeId == UiaIds.ButtonType).ToList();
-        if (buttons.Count > 3 || buttons.Exists(b => string.IsNullOrWhiteSpace(b.Name))) return null;
+        if (buttons.Exists(b => string.IsNullOrWhiteSpace(b.Name))) return null;
         return buttons.Count == 1 ? buttons[0].Name : null;
     }
 }
