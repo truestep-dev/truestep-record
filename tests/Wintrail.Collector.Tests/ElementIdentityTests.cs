@@ -259,6 +259,109 @@ public class ElementIdentityTests
         Assert.Equal(("e7", "w9"), (a.Apply(invoke).Event.Subject.Ref, a.Apply(invoke).Event.Subject.TopLevelRef));
     }
 
+    private const string DashboardCaption = "Dashboard and 1 more page - Profile 1 - Microsoft​ Edge";
+    private const string QPath = "/Group/Edit[@AutomationId='q']";
+
+    private static FusedEvent Caption(string title, double at)
+    {
+        var f = Foreground(title: title, at: at);
+        return f with { Event = f.Event with { Verb = "title_change" } };
+    }
+
+    private static FusedEvent DashboardInput(string verb, string element, int ms, string title = DashboardCaption, string? chord = null) =>
+        Fused(new RawEvent(chord == null ? SourceNames.Uia : SourceNames.Input, T0.AddMilliseconds(ms), verb,
+            new RawSubject("Element") { Ref = element, TopLevelRef = "w9", AutomationId = "q", Path = QPath, ControlType = "Edit" })
+        { App = EdgeWindow with { Title = title }, Payload = chord == null ? null : new JsonObject { ["keys"] = chord } });
+
+    private static ElementAliases LinkedDashboard()
+    {
+        var a = new ElementAliases(new Catalog().Web("e4", "Dashboard").Web("e7", "Dashboard").Web("e8", "Dashboard"));
+        a.Apply(Foreground(title: DashboardCaption));
+        a.Learn(TitledTab("t1", "Dashboard"));
+        var fused = FusedClick("t1", "Dashboard");
+        a.Apply(fused with { Event = fused.Event with { Subject = fused.Event.Subject with
+        {
+            FusedWith = fused.Event.Subject.FusedWith! with { Ref = "e99" },
+        } } });
+        a.Learn(Dom("focus", "e20", "Search", "q", QPath, "Edit", at: -1) with { App = Edge with { Title = "Dashboard" } });
+        return a;
+    }
+
+    [Fact]
+    public void SameTitleDashboardSwitchesWithMissingLeaveKeepInputOnTheCorrectTab()
+    {
+        var a = LinkedDashboard();
+        void Check(string verb, string raw, int ms, string expected, string top)
+        {
+            var s = a.Apply(DashboardInput(verb, raw, ms)).Event.Subject;
+            Assert.Equal((expected, top), (s.Ref, s.TopLevelRef));
+        }
+
+        Check("key", "e4", 0, "e20", "t1");
+        // The unreported tab passes through a new-tab caption, then gets the same Dashboard caption.
+        a.Apply(Caption("New tab and 1 more page - Profile 1 - Microsoft Edge", 0.2));
+        a.Apply(Caption(DashboardCaption, 0.4));
+        Check("click", "e7", 600, "e7", "w9");
+        Check("key", "e7", 700, "e7", "w9");
+        Assert.Empty(a.AliasesOf("e7"));
+
+        a.Apply(DashboardInput("shortcut", "e7", 1000, chord: "Ctrl+Shift+Tab"));
+        var activate = TitledTab("t1", "Dashboard", at: 1.2);
+        a.Learn(activate);
+        a.Apply(Fused(activate));
+        Check("key", "e4", 1300, "e20", "t1");
+
+        // Another switch has no title event or browser activation. Even a reused UIA ref stays window-scoped.
+        a.Apply(DashboardInput("shortcut", "e4", 2000, chord: "Ctrl+Tab"));
+        Check("focus", "e4", 2100, "e4", "w9");
+        Check("click", "e7", 2200, "e7", "w9");
+        Check("key", "e7", 2300, "e7", "w9");
+        Assert.Equal(["e4"], a.AliasesOf("e20"));
+    }
+
+    [Theory]
+    [InlineData("foreground")]
+    [InlineData("title_change")]
+    [InlineData("tab_activate")]
+    [InlineData("navigate")]
+    public void FrontTabChangesInvalidateAnOldLinkDespiteIdenticalTitles(string transition)
+    {
+        var a = LinkedDashboard();
+        if (transition is "foreground" or "title_change")
+            a.Apply(transition == "foreground" ? Foreground(title: DashboardCaption, at: 1) : Caption(DashboardCaption, 1));
+        else
+        {
+            var other = TitledTab("t2", "Dashboard", 1);
+            other = other with { Verb = transition, Subject = other.Subject with { Document = "d2" } };
+            a.Learn(other);
+            a.Apply(Fused(other));
+        }
+        var click = a.Apply(DashboardInput("click", "e7", 1100)).Event.Subject;
+        Assert.Equal(("e7", "w9"), (click.Ref, click.TopLevelRef));
+    }
+
+    [Theory]
+    [InlineData(1.15, "t1")]
+    [InlineData(1.30, "t1")]
+    [InlineData(3.20, "w9")]
+    public void ClosingAnUnreportedTabCanPairTheTitleAndActivationInEitherOrder(double activateAt, string expected)
+    {
+        const string newTab = "New tab and 2 more pages - Profile 1 - Microsoft Edge";
+        var a = LinkedDashboard();
+        Assert.Equal("e20", a.Apply(DashboardInput("key", "e4", 10)).Event.Subject.Ref);
+        a.Apply(Caption(newTab, 0.5));
+        a.Apply(DashboardInput("shortcut", "e8", 1000, title: newTab, chord: "Ctrl+W"));
+        var activation = TitledTab("t1", "Dashboard", activateAt);
+        a.Learn(activation); // the reorder hold has already received it
+        if (activateAt < 1.2) a.Apply(Fused(activation));
+        a.Apply(Caption(DashboardCaption, 1.2));
+        var focus = a.Apply(DashboardInput("focus", "e4", 1250)).Event.Subject;
+        if (activateAt >= 1.2) a.Apply(Fused(activation));
+        var shortcut = a.Apply(DashboardInput("shortcut", "e4", 4500, chord: "Ctrl+C")).Event.Subject;
+        Assert.Equal((expected == "t1" ? "e20" : "e4", expected), (focus.Ref, focus.TopLevelRef));
+        Assert.Equal(expected, shortcut.TopLevelRef);
+    }
+
     [Fact]
     public void NestedDocumentsKeepTheTopDocumentAsRootAndMarkTheFrame()
     {
@@ -401,7 +504,7 @@ public class ElementIdentityTests
     }
 
     [Fact]
-    public void AFusedClickLinkIsNotReplacedByAForegroundGuess()
+    public void ANewForegroundAndActivationSupersedeAnEarlierFusedClick()
     {
         var a = new ElementAliases(new Catalog().Web("e4"));
         a.Learn(Tab());
@@ -413,7 +516,7 @@ public class ElementIdentityTests
             [SourceNames.Browser, SourceNames.Input], 1));
         a.Apply(Foreground(at: 1.5));
         a.Apply(Fused(t3));
-        Assert.Equal("t1", a.TabOfWindow("w9"));
+        Assert.Equal("t3", a.TabOfWindow("w9"));
     }
 
     [Fact]
@@ -433,14 +536,14 @@ public class ElementIdentityTests
     }
 
     [Fact]
-    public void AWindowWhoseTitleDoesNotShowTheTabIsNotLinkedUntilItDoesAgain()
+    public void AnOldTitleCannotRestoreALinkAfterAMismatch()
     {
         var a = Learned(new Catalog().Web("e4"), Dom("click"));
         var other = Uia("invoke", "e4", "請求書発行", "issue", IssuePath);
         other = other with { Event = other.Event with { App = EdgeWindow with { Title = "Settings - Microsoft Edge" } } };
         Assert.Equal(("e4", "w9"), (a.Apply(other).Event.Subject.Ref, a.Apply(other).Event.Subject.TopLevelRef));
-        // a page change: the window's title and the probe's report arrive in either order; the link is only suspended
-        Assert.Equal(("e5", "t1"), (a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref, a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.TopLevelRef));
+        var back = a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject;
+        Assert.Equal(("e4", "w9"), (back.Ref, back.TopLevelRef));
         // a tab_leave ends it
         a.Apply(Fused(TabLeave(1)));
         Assert.Null(a.TabOfWindow("w9"));
@@ -467,18 +570,7 @@ public class ElementIdentityTests
         Assert.Null(a.TabOfWindow("w9"));                                            // dropped
         // later a tab with the linked tab's title is in front: no link without new evidence
         Assert.Equal("w9", a.Apply(At(9_000, EdgeWindow.Title!)).Event.Subject.TopLevelRef);
-        // within the suspension the link comes back (a page change reported late)
-        var b = Learned(new Catalog().Web("e4"), Dom("click"));
-        FusedEvent Bt(int ms, string title)
-        {
-            var u = Uia("invoke", "e4", "請求書発行", "issue", IssuePath, ms: ms);
-            return u with { Event = u.Event with { App = EdgeWindow with { Title = title } } };
-        }
-        b.Apply(Bt(1_000, "Settings - Microsoft Edge"));
-        Assert.Equal("t1", b.Apply(Bt(3_000, EdgeWindow.Title!)).Event.Subject.TopLevelRef);
-        // and a later mismatch starts a new suspension
-        b.Apply(Bt(10_000, "Settings - Microsoft Edge"));
-        Assert.Equal("t1", b.TabOfWindow("w9"));
+
     }
 
     [Fact]

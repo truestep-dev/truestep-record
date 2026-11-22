@@ -400,8 +400,10 @@ different elements under one ref) is worse for a replaying consumer than two ref
   is unknown to the recorder and can have the same title). A browser window (`w…`) is mapped to a tab only:
   1. by a click both the input hook (in that window) and the page (in that tab) reported, or
   2. by the probe's `tab_activate`, `focus` or click in a tab of that browser process within 2 s after that window
-     came to the front (the same switch seen from both sides; compared in time order, after the reorder hold). A link
-     made by a fused click is not replaced this way;
+     came to the front (the same switch seen from both sides), or by a `tab_activate` within 2 s of a desktop tab
+     switch in that window. After Ctrl+W, a changed window title and the matching activation can arrive in either
+     order. The reorder hold lets the collector link focus events after the title change when the activation is
+     already buffered and the pair is unambiguous;
 
   and only while the window's title shows the tab's title: equal, or followed by one of Chromium's literal suffixes
   (`" - Google Chrome"`, `" - Microsoft Edge"` also with Edge's zero-width space, optionally after `" and 2 more pages"`
@@ -413,18 +415,19 @@ different elements under one ref) is worse for a replaying consumer than two ref
   evidence needs one of them, and a window title without one is not linked. The profiles learned are forgotten when
   the last window of that browser process seen by the recorder is destroyed. A window keeps the profile segment it
   had when it was linked: a later title `"<tab title> - X - Microsoft Edge"` in a window linked without one is
-  another page (titled `"<tab title> - X"`), not a profile, and is not linked. While the window's title does not show the
-  tab's, the mapping is not used but kept for 5 s of event time (around a page change the window's title and the
-  probe's report of the new title arrive in either order, and a desktop source may read a title late); it is used
-  again when the title shows the tab's within that time, and dropped when the mismatch lasts longer (a `tab_leave`
-  can be missed — the extension paused, its policy changed, its service worker restarted — and a tab with the same
-  title shown later must not be taken for the linked one). An AI chat tab, recorded with the site's name outside the value window, is compared with the AI tab titles in
-  the window title (and the page's root name) replaced by the site's name. The mapping is dropped when the window is
-  destroyed, and on `tab_leave` for that tab: the service worker reports (tab id
-  and time only, not rate-limited, never written) that a reported tab is no longer in front of its window — another
-  tab came to the front (reported or not), or it started loading a site that is not allowed. Every window linked to
-  that tab loses its link. Without a mapping: no tab `topLevelRef`, no matching by id, name or path (a fused click still
-  aliases: it carries both sides itself).
+  interpreted as the page title `"<tab title> - X"`, so the link is unavailable. A title mismatch suspends the
+  link for up to 5 s while the linked tab reports a new matching title. A return to the old title drops the link.
+  An AI chat tab, recorded with the site's name outside the value window, is compared with the AI tab titles in the
+  window title (and the page's root name) replaced by the site's name.
+
+  The collector invalidates the link on a desktop foreground event, a tab-switch shortcut or tab-strip selection,
+  a desktop title-change event that still shows the same reported page title, or an activation or top-level
+  navigation for a different tab in the foreground browser process. Window destruction and `tab_leave` also drop
+  links. The service worker remembers the front tab from active page events as well as activations, and sends
+  `tab_leave` when it leaves the front, closes, or starts loading a site outside the allowlist. The leave carries
+  only the reported tab ID and time and is used internally. Without a confirmed link to the current tab, UI
+  Automation web elements keep their window reference and original identity, including when they have a prior
+  alias. A fused click carries both observations and can still establish an alias.
 * **Which page.** The UI Automation element's page `Document` must be named exactly like the tab's title (both
   redacted alike) — DevTools, side panels and other pages are not.
 * **Which document, at which time.** Per tab the recorder keeps the DOM elements of the last 5 top-level documents
