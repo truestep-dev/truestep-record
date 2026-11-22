@@ -99,7 +99,9 @@ template's section weights, older recent actions before newer ones — and each 
 A foreground capture you asked for ([below](#the-window-in-front)) is never dropped: once the items of lighter
 sections are gone, it is shortened instead — the outer levels of the window first (its panes, toolbars and groups
 before what is nested in them), at least 15 elements, and a line says how many elements were left out — and only
-then are the other items dropped. You can still leave it out yourself.
+then are the other items dropped. When that freed more than needed, the items dropped last are taken back first
+(heaviest first), then the capture grows into what is left. You can still leave it out yourself. A window of
+wintrail itself is never read (the pack says so).
 
 ## The window in front
 

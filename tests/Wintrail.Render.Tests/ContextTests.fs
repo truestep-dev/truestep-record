@@ -196,6 +196,10 @@ let ``values from a permitted period and a foreground capture`` () =
     Assert.Contains(pack.allItems, fun (_, it) -> it.id = "now.capture")
     let failed = build { input (upTo 20L) error Lang.En "" 15 with capture = Some(ForegroundCapture.Failed "not-allowed") }
     Assert.Contains("The foreground window was not read (the application is not allowed for recording)", failed.markdown)
+    let own = build { input (upTo 20L) error Lang.En "" 15 with capture = Some(ForegroundCapture.Failed "own-window") }
+    Assert.Contains("The foreground window was not read (it is a window of wintrail itself)", own.markdown)
+    let ownJa = build { input (upTo 20L) error Lang.Ja "" 15 with capture = Some(ForegroundCapture.Failed "own-window") }
+    Assert.Contains("wintrail 自身のウィンドウのため", ownJa.markdown)
 
 [<Fact>]
 let ``value windows are paired by id; a renewal's late off does not end the new window`` () =
@@ -329,6 +333,25 @@ let ``a large foreground capture is shortened by the budget, never dropped`` () 
     let all = build { input (upTo 48L) howto Lang.En "goal" 15 with capture = Some cap }
     Assert.Equal(175, (all.sections |> List.find (fun s -> s.id = "now")).items |> List.find (fun it -> it.id = "now.capture") |> fun it -> it.sub.Length)
     Assert.DoesNotContain("outer levels are shown first", all.markdown)
+
+/// When even the shortest capture (15 elements) does not fit, heavier items are dropped; the last one dropped may free
+/// more than needed, so dropped items are taken back first (heaviest first) and the capture then grows into what is
+/// still free.
+[<Fact>]
+let ``a capture shortened to its minimum grows back after heavier items were dropped`` () =
+    let cap = bigCapture 175
+    let w (tpl: Template) section = tpl.weights |> List.tryFind (fun (s, _) -> s = section) |> Option.map snd |> Option.defaultValue 50
+    for tpl, budget in [ howto, 1050; howto, 1100; error, 625 ] do
+        let pack = build { input (upTo 48L) tpl Lang.En "goal" 15 with capture = Some cap; budget = Some budget }
+        let item = (pack.sections |> List.find (fun s -> s.id = "now")).items |> List.find (fun it -> it.id = "now.capture")
+        let shown = item.sub |> List.filter (fun s -> not (s.text.StartsWith "(")) |> List.length
+        // items of "now" or of heavier sections were dropped, which happens only once 15 elements did not fit
+        let sectionOf id = pack.allItems |> List.find (fun (_, it) -> it.id = id) |> fun (s, _) -> s.id
+        let heavier = pack.dropped |> List.filter (fun id -> w tpl (sectionOf id) >= w tpl "now")
+        Assert.NotEmpty(heavier)
+        Assert.InRange(shown, 16, 174)
+        Assert.True(Text.tokens pack.markdown <= budget, $"{tpl.id} {budget}: {Text.tokens pack.markdown}")
+        Assert.Contains($"({175 - shown} more elements left out", pack.markdown)
 
 [<Fact>]
 let ``the capture keeps its place before heavier items are dropped`` () =

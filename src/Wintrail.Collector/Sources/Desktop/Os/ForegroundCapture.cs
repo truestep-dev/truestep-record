@@ -17,7 +17,7 @@ public sealed record CaptureTarget(long Hwnd, int Pid, string Exe, string? Title
 public sealed record CapturedNode(int Depth, string ControlType, string? Name, string? AutomationId, string? Value, string? Withheld, int Count = 1);
 
 /// <summary>A capture, or why there is none (<see cref="Failure"/>: not-windows, no-window, not-allowed, denied-app,
-/// not-responding, timeout, uia-unavailable).</summary>
+/// not-responding, timeout, own-window, uia-unavailable).</summary>
 public sealed record CaptureResult(CaptureTarget? Target, IReadOnlyList<CapturedNode> Nodes, bool Truncated, bool ValuesIncluded, string? Failure)
 {
     public static CaptureResult Failed(string reason, CaptureTarget? target = null) => new(target, [], false, false, reason);
@@ -203,7 +203,7 @@ public static class ForegroundCapture
     /// its UI thread (see <see cref="DesktopContext.Observes"/>).</summary>
     public static CaptureResult Capture(CaptureTarget target, CaptureOptions o)
     {
-        if (target.Pid == Environment.ProcessId) return CaptureResult.Failed("not-allowed", target);
+        if (target.Pid == Environment.ProcessId) return CaptureResult.Failed("own-window", target);
         if (!OperatingSystem.IsWindows()) return CaptureResult.Failed("not-windows", target);
         if (Refusal(target.Exe, o.Privacy) is { } refusal) return CaptureResult.Failed(refusal, target);
         if (!Win.IsWindow((nint)target.Hwnd)) return CaptureResult.Failed("no-window", target);

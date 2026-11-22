@@ -153,6 +153,6 @@ public class ContextCommandTests
     {
         var everything = new PrivacyOptions { AllowedApps = new(["*"], StringComparer.OrdinalIgnoreCase) };
         var own = new CaptureTarget(1, Environment.ProcessId, "wintrail-tray.exe", "wintrail - ask an AI");
-        Assert.Equal(CaptureResult.Failed("not-allowed", own), ForegroundCapture.Capture(own, new CaptureOptions { Privacy = everything }));
+        Assert.Equal(CaptureResult.Failed("own-window", own), ForegroundCapture.Capture(own, new CaptureOptions { Privacy = everything }));
     }
 }

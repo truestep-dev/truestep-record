@@ -133,7 +133,7 @@ type CapturedElement =
             else CapturedValue.NoValue }
 
 /// The result of a foreground capture. `failure` set = nothing was captured (and why: not-allowed, denied-app,
-/// not-responding, timeout, not-windows, no-window, uia-unavailable).
+/// not-responding, timeout, not-windows, no-window, own-window, uia-unavailable).
 type ForegroundCapture =
     { exe: string option
       title: string option
@@ -1193,6 +1193,7 @@ let private gapsSection (c: Ctx) (input: Input) =
             | "timeout" -> tr c.lang "時間内に読み取れなかったため" "it could not be read in time"
             | "not-windows" -> tr c.lang "Windows 以外では読み取れないため" "it can only be read on Windows"
             | "no-window" -> tr c.lang "対象のウィンドウが見つからなかったため" "no window was found"
+            | "own-window" -> tr c.lang "wintrail 自身のウィンドウのため" "it is a window of wintrail itself"
             | r -> Text.token r
         add "gaps.capture" (tr c.lang $"前面ウィンドウの内容は読み取らなかった（{reason}）" $"The foreground window was not read ({reason})") [] 750
     | _ -> ()
@@ -1364,9 +1365,11 @@ let build (input: Input) : Pack =
             |> List.filter (fun it -> it.removable && it.id <> captureId)
             |> List.sortBy (fun it -> it.priority, it.id)
         let mutable rest = candidates
+        let order = ResizeArray<string>()
         let dropWhile (until: Item -> bool) =
             while not rest.IsEmpty && not (until (List.head rest)) && not (fits ()) do
                 dropped <- dropped.Add (List.head rest).id
+                order.Add (List.head rest).id
                 rest <- List.tail rest
         match capture, captureItemNow with
         | Some cap, Some _ ->
@@ -1386,8 +1389,13 @@ let build (input: Input) : Pack =
                         captureKeep <- Some mid
                         if fits () then lo <- mid else hi <- mid - 1
                     captureKeep <- Some lo
+            let shortenedAt = order.Count
             dropWhile (fun _ -> false)
-            // dropping other items may have made room again: show as many elements as now fit
+            // the last item dropped may have freed more than needed: first take back what was dropped after the capture
+            // was shortened (heaviest first), then let the capture grow into what is still free
+            for i in order.Count - 1 .. -1 .. shortenedAt do
+                dropped <- dropped.Remove order[i]
+                if not (fits ()) then dropped <- dropped.Add order[i]
             match captureKeep with
             | Some k when fits () ->
                 let mutable lo, hi = k, n
