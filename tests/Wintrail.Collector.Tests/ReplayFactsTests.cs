@@ -122,8 +122,25 @@ public class ReplayFactsTests
         Assert.Equal(1, r.AutomationId);
         Assert.Equal(1, r.Name);
         Assert.Null(r.Path);                                                // paths are counted over the whole window only
-        // an element inside a container that is itself too big: not counted
-        Assert.Null(Scope(big, "i3", 50));
+        // an item of the list: never counted (the list's items are not read)
+        Assert.Equal(ScopeCounter.SkippedLarge, Scope(big, "i3", 50)!.Scope);
+        // a pane with too many children for the budget (not a list): nothing small enough to count in
+        var wide = new Node("w", "Window", null, null, new Node("p", "Pane", null, null, Enumerable.Range(0, 80).Select(i => new Node($"b{i}", "Button", null, $"b{i}")).ToArray()));
+        Assert.Null(Scope(wide, "b3", 50));
+    }
+
+    [Fact]
+    public void ElementsInsideListsTreesAndGridsAreNotCounted()
+    {
+        var grid = new Node("w", "Window", null, null,
+            new Node("p1", "Pane", null, null, new Node("ok", "Button", "ok", "OK")),
+            new Node("g", "DataGrid", null, null, new Node("row", "DataItem", null, null, new Node("cell", "Button", null, "Edit"))));
+        var inside = Scope(grid, "cell", 100)!;
+        Assert.Equal((null, null, null, ScopeCounter.SkippedLarge), (inside.AutomationId, inside.Name, inside.Path, inside.Scope));
+        Assert.Equal("""{"scope":"skipped-large"}""", ReplayFacts.Uniqueness(null, null, null, inside.Scope)!.ToJsonString());
+        // an element next to a grid: the grid's items are never read, so the window is not complete
+        var beside = Scope(grid, "ok", 100)!;
+        Assert.Equal(("container", 1), (beside.Scope, beside.AutomationId));
     }
 
     [Fact]
@@ -140,6 +157,24 @@ public class ReplayFactsTests
         Assert.Null(ReplayFacts.KeptName("Send to a@b.example"));          // redacted in the record: not counted
         Assert.Null(ReplayFacts.KeptName("Order 1234567"));
         Assert.Null(ReplayFacts.KeptName(null));
+    }
+
+    [Fact]
+    public void EveryPageElementCarriesItsIdCount()
+    {
+        var map = new BrowserEventMap(new RefRegistry(), BrowserEventMapTests.Domains, () => BrowserEventMapTests.Now);
+        RawSubject With(JsonNode? count)
+        {
+            var focus = BrowserEventMapTests.Click("focus");
+            ((JsonObject)focus["el"]!)["idCount"] = count;
+            return map.Map(focus, BrowserEventMapTests.Edge)!.Subject;
+        }
+        Assert.Equal(2, With(2).IdCount);
+        Assert.Equal(1, With(1).IdCount);
+        Assert.Null(With(5).IdCount);
+        Assert.Null(With(null).IdCount);
+        Assert.Equal("d1", With(1).Document);
+        Assert.Equal(0L, With(1).Frame);
     }
 
     [Fact]

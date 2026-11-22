@@ -16,14 +16,15 @@ public static class ReplayFacts
 
     /// <summary><c>uniqueness</c>: per locator the number of elements with the same control type and value (capped at
     /// <see cref="Cap"/>); null and 0 counts are left out (0: the element was not found in its own scope, so the count
-    /// says nothing); null when nothing was counted. <paramref name="scope"/>: window | container | page.</summary>
+    /// says nothing); null when nothing was counted, except for scope <c>skipped-large</c> (an element inside a list,
+    /// tree, grid or table: not counted on purpose). <paramref name="scope"/>: window | container | page | skipped-large.</summary>
     public static JsonObject? Uniqueness(int? automationId, int? name, int? path, string? scope = null)
     {
         var o = new JsonObject();
         if (automationId is >= 1 and var a) o["automationId"] = Math.Min(a, Cap);
         if (name is >= 1 and var n) o["name"] = Math.Min(n, Cap);
         if (path is >= 1 and var p) o["path"] = Math.Min(p, Cap);
-        if (o.Count == 0) return null;
+        if (o.Count == 0 && scope != Sources.Desktop.ScopeCounter.SkippedLarge) return null;
         if (scope != null) o["scope"] = scope;
         return o;
     }

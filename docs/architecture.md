@@ -160,7 +160,11 @@ interop FlaUI also builds on).
   `Document` (the one directly under `Chrome_RenderWidgetHostHWND`; page-relative, like the browser probe's), browser
   UI stays window-relative.
 * **DPI.** Both recorder processes are per-monitor DPI aware (v2): the tray app through WinForms, `wintrail.exe` through
-  its application manifest, so UI Automation coordinates, capture regions and the recording's `env` are physical pixels.
+  its application manifest (new: before, `wintrail record` ran DPI-unaware and Windows scaled what it saw on scaled
+  monitors). In such a process the low-level mouse hook's points, `WindowFromPoint`, `ElementFromPoint`,
+  `GetWindowRect` / monitor rectangles and UI Automation bounding rectangles all use physical pixels, so capture regions
+  (`rect`), the windows under them and `env.screens` agree between the CLI and the tray. Recordings made by the CLI
+  before this change on a scaled monitor have logical (scaled) capture coordinates.
   Elements first seen through UIA focus events get their path from a separate worker (the callback never calls UIA;
   the focus handler keeps a live reference to the element for it), and the pipeline fills the path into events still
   held for reordering, so the first events of an element carry it too.

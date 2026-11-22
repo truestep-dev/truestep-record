@@ -52,6 +52,9 @@ public sealed record RawSubject(string Kind)
     /// Not written; <see cref="ElementAliases"/> keeps one document's elements per tab.</summary>
     public long? Frame { get; init; }
     public string? Document { get; init; }
+    /// <summary>Browser probe: how many elements of the page have this element's id (1, or 2 = two or more), as the
+    /// extension reports it with every element. Not written.</summary>
+    public int? IdCount { get; init; }
 
     /// <summary>A UI Automation element of web content in a browser window: its path is page-relative (below the
     /// Document element). Not written; <see cref="ElementAliases"/> matches it with the browser probe's element.</summary>

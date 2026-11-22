@@ -203,7 +203,8 @@ type CapturedWindow =
 /// the input happened. `1` = unique, `2` = two or more (counting stops at 2); never 0 (an element that was not found
 /// in its own scope is not counted). A locator that was not counted is absent. `scope`: where it was counted —
 /// `window` (the whole top-level window or dialog), `container` (the largest ancestor whose subtree was small enough
-/// to walk; duplicates outside it are not seen), `page` (the browser probe, in the page). Counts only.
+/// to walk; duplicates outside it are not seen), `page` (the browser probe, in the page), `skipped-large` (inside a
+/// list, tree, grid or table: deliberately not counted, no counts). Counts only.
 type Uniqueness =
     { automationId: int option
       name: int option

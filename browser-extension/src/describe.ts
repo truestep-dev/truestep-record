@@ -253,9 +253,19 @@ export function describe(el: Element, keyOf: (el: Element) => number, content = 
   }
   if (el.localName === 'input') d.type = (el.getAttribute('type') ?? 'text').toLowerCase().slice(0, 20);
   const id = stableId(el.getAttribute('id'));
-  if (id) d.id = id;
+  if (id) {
+    d.id = id;
+    d.idCount = idCount(el.ownerDocument, id);
+  }
   if (isSensitive(el)) d.sensitive = true;
   return d;
+}
+
+/** How many elements of `doc` have the id `id`: 1, or 2 = two or more. One attribute-selector query (cheap; stable ids
+ * contain no quotes or backslashes that would need more than this escaping). */
+export function idCount(doc: Document, id: string): number {
+  const n = doc.querySelectorAll(`[id="${id.replace(/["\\]/g, '\\$&')}"]`).length;
+  return n >= 2 ? 2 : 1;
 }
 
 /** A per-document element numbering (WeakMap: nothing is kept alive). */

@@ -76,6 +76,13 @@ public sealed record ScopeCount(int? AutomationId, int? Name, int? Path, string 
 /// </summary>
 public static class ScopeCounter
 {
+    /// <summary>Containers whose children are never queried: lists, trees, grids and tables can hold thousands of
+    /// items, and one children query returns them all. An element inside one is not counted (scope
+    /// <see cref="SkippedLarge"/>); a walk that meets one elsewhere stops below it (the scope is a smaller container).</summary>
+    public static readonly IReadOnlySet<int> LargeContainers = new HashSet<int> { 50008 /*List*/, 50023 /*Tree*/, 50028 /*DataGrid*/, 50036 /*Table*/ };
+
+    public const string SkippedLarge = "skipped-large";
+
     public static ScopeCount? Count<TNode>(
         TNode target,
         IReadOnlyList<TNode> ancestorsUp,
@@ -87,9 +94,13 @@ public static class ScopeCounter
         IReadOnlyList<PathStepInfo>? path,
         int maxNodes)
     {
+        // inside a list, tree, grid or table: not counted at all (no children query of the container)
+        if (ancestorsUp.Any(a => LargeContainers.Contains(facts(a).ControlTypeId)))
+            return new ScopeCount(null, null, null, SkippedLarge, null);
         var seen = new List<NodeFacts>();
         var kids = new Dictionary<string, List<TNode>>();
         int budget = maxNodes;
+        bool isTarget = true;
 
         // reads the subtree of `node` (itself included); false when the budget ran out
         bool Walk(TNode node)
@@ -102,6 +113,10 @@ public static class ScopeCounter
                 var n = queue.Dequeue();
                 var f = facts(n);
                 seen.Add(f);
+                bool large = LargeContainers.Contains(f.ControlTypeId);
+                if (large && !isTarget) return false; // its children are never read: the subtree is not complete
+                isTarget = false;
+                if (large) continue;                  // the clicked list itself: its items are not read
                 var cs = children(n);
                 if (f.Id != null) kids[f.Id] = [.. cs];
                 foreach (var ch in cs) queue.Enqueue(ch);

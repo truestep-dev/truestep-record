@@ -254,6 +254,7 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         return new RawSubject("Element")
         {
             Ref = r, TopLevelRef = tabRef, Name = name, ControlType = controlType, AutomationId = id,
+            IdCount = id != null && Num(el["idCount"]) is { } ic and (1 or 2) ? (int)ic : null,
             Path = PathStepInfo.Render(steps), Url = url,
             HasContentNames = hasContent, LabelOnlyName = hasContent ? labelName : null, LabelOnlyPath = hasContent ? labelPath : null,
         };

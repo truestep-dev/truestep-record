@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { isDisabled, isOffscreen, patternsOf, targetOf, uniquenessOf, MAX_SCAN } from '../src/replay.ts';
 import { targetState, uniqueness } from '../src/relay.ts';
+import { describe, elementKeys, idCount } from '../src/describe.ts';
 
 const page = `<!doctype html><html><body><main>
   <form aria-label="Invoice" id="invoiceForm">
@@ -87,4 +88,12 @@ test('the service worker passes counts 0..2 and known patterns only', () => {
   assert.deepEqual(targetState({ enabled: false, offscreen: true, patterns: ['Invoke', 'Click', 3], readOnly: 'no' }),
     { enabled: false, offscreen: true, patterns: ['Invoke'] });
   assert.equal(targetState({ enabled: true }), undefined);
+});
+
+test('every description with an id says whether the id is unique in the document', () => {
+  const keys = elementKeys();
+  assert.equal(describe($('#issue'), keys).idCount, 1);
+  assert.equal(describe($('#dup'), keys).idCount, 2);
+  assert.equal(describe(d.querySelector('table button')!, keys).idCount, undefined); // no id
+  assert.equal(idCount(d, 'a"b'), 1); // quotes in an id do not break the query
 });

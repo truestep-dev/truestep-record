@@ -65,6 +65,9 @@ export interface ElementDesc {
   type?: string;
   /** The DOM id, only when it looks stable. */
   id?: string;
+  /** With `id`: how many elements of the document have that id (1, or 2 = two or more). The recorder matches a UI
+   * Automation element to this one by id only when it is 1. */
+  idCount?: number;
   /** Structural ancestors (landmarks, dialogs, tables, …), outermost first; at most 6. */
   path: PathStep[];
   /** Password / card / OTP-like field: its value is never sent. */

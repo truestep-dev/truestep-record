@@ -6,9 +6,11 @@ namespace Wintrail.Collector.Pipeline;
 /// <summary>
 /// Which browser tab a browser window shows, from the browser probe's events (docs/browser.md#one-element-identity).
 /// Conservative: a window is mapped to a tab only when exactly one tab of that browser process has a title that is the
-/// window's title, or the window's title followed by one of Chromium's suffixes (" - Google Chrome",
-/// " - Profile 1 - Microsoft Edge", " and 2 more pages - Microsoft Edge", "、他 2 ページ - Microsoft Edge"). Two tabs with
-/// that title (in one window or in two), or a window without a title: no mapping. Single-threaded (pipeline consumer).
+/// window's title, or the window's title followed by one of Chromium's literal suffixes (" - Google Chrome",
+/// " - Microsoft Edge", " and 2 more pages - Microsoft Edge", "、他 2 ページ - Microsoft Edge"; not a profile segment).
+/// Two tabs with that title (in one window or in two), or a window without a title: no mapping. Only tabs the probe
+/// reported are known (tabs of sites that are not allowed are not); the page's own name (<see cref="ElementAliases"/>)
+/// is the second check. Single-threaded (pipeline consumer).
 /// </summary>
 public sealed partial class BrowserTabs
 {
@@ -62,7 +64,10 @@ public sealed partial class BrowserTabs
         return false;
     }
 
-    [GeneratedRegex(@"^(?: and \d+ more pages?|(?:、|,)?\s?(?:と)?(?:その)?他\s?\d+\s?(?:個の)?ページ)?(?: - .+)?$")]
+    /// <summary>What Chromium appends to the page title in a window title: optionally the other pages of a tab group,
+    /// then the browser's name. Literal names only; a profile segment (" - Work - Microsoft Edge") is not accepted
+    /// (the profile's name is not known to the recorder), so such windows are not mapped.</summary>
+    [GeneratedRegex("^(?: and \\d+ more pages?|(?:、|,)?\\s?(?:と)?(?:その)?他\\s?\\d+\\s?(?:個の)?ページ)?(?: - (?:Google Chrome|Microsoft\u200b? Edge|Chromium))?$")]
     private static partial Regex WindowSuffix();
 
     public void Forget(int pid) => _tabs.Remove(pid);
@@ -73,19 +78,22 @@ public sealed partial class BrowserTabs
 /// Automation (Chromium's accessibility tree, <c>e12</c>) and by the browser probe (the DOM, <c>e40</c>). This stage,
 /// between fusion and the privacy filter, makes them one element — conservatively: a wrong merge is worse than none.
 /// <list type="bullet">
-/// <item>It learns the DOM elements of each tab's current top-level document from the probe's events
-/// (<see cref="Learn"/>, as raw events enter the pipeline); a navigation or another document forgets them. Elements of
-/// iframes are not kept.</item>
+/// <item>It learns the DOM elements of each tab's top-level documents from the probe's events (<see cref="Learn"/>, as
+/// raw events enter the pipeline), with the time span each document was shown (the last 5 per tab); a UI Automation
+/// event is compared only with the document its tab showed at the event's time. Elements of iframes are not kept.</item>
 /// <item>A UI Automation element is a candidate only when it is certainly the page's web content: its path is relative
 /// to the tab's top-level document (<see cref="ElementDescription.WebContent"/>, not inside an iframe), that
 /// document's name is the tab's title, and the window maps to exactly one tab (<see cref="BrowserTabs"/>).</item>
 /// <item>Rules, strongest first: a click fused from the hook and the page whose two descriptions agree (same control
 /// type; names both empty or equal; never a Document / Pane / Window or an unnamed Group); the same AutomationId (=
-/// stable DOM id) and control type, unique among the tab's elements and, where the page counted it, unique in the page;
+/// stable DOM id) and control type, unique among the document's elements, and the page said the id is unique in its
+/// document (<see cref="RawSubject.IdCount"/> = 1, sent with every element; without it, no match);
 /// the same page-relative path, or the same name, with the same control type — only when the page counted that locator
 /// unique (W1 <c>uniqueness</c> = 1) and UI Automation did too.</item>
-/// <item>A stronger rule replaces a weaker alias; a conflict (one UI Automation ref matched to two DOM refs, or one DOM
-/// ref to two UI Automation refs, by rules of equal strength) drops the alias and both refs are never aliased again.</item>
+/// <item>A stronger rule replaces a weaker alias; a conflict (one UI Automation ref matched to two DOM refs by rules of
+/// equal strength) drops the alias and both refs are never aliased again; a second UI Automation ref for
+/// one DOM ref (one DOM node) by a rule at least as strong is the same node's re-created accessibility object and joins
+/// its aliases. In practice the name and path rules never fire (browsers are not counted on the desktop).</item>
 /// </list>
 /// The DOM ref is canonical: events carry it from the match on (the UI Automation ref is kept as an ancestor ref, so
 /// <c>causeConfidence</c> stays <c>sameElement</c>), the element table lists the other ref under <c>aliases</c>.
@@ -101,9 +109,21 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
     internal sealed record DomElement(string Ref, string? ControlType, string? AutomationId, string? Name, string? Path,
         int? PageIdCount = null, int? PageNameCount = null, int? PagePathCount = null);
 
+    /// <summary>One top-level document a tab showed, from its first event to the next document's (End null = current),
+    /// and the elements the probe reported in it.</summary>
+    private sealed class Span(string doc, DateTimeOffset start)
+    {
+        public string Doc { get; } = doc;
+        public DateTimeOffset Start { get; } = start;
+        public DateTimeOffset? End { get; set; }
+        public List<DomElement> Elements { get; } = [];
+    }
+
+    public const int SpansPerTab = 5;
+
     private readonly BrowserTabs _tabs = new();
-    /// <summary>Per tab: the current top-level document and its elements.</summary>
-    private readonly Dictionary<string, (string doc, List<DomElement> elements)> _dom = [];
+    /// <summary>Per tab: the last few documents it showed, oldest first.</summary>
+    private readonly Dictionary<string, List<Span>> _dom = [];
     private readonly Dictionary<string, (string dom, Rule rule)> _canonical = [];
     private readonly Dictionary<string, List<string>> _aliases = [];
     private readonly HashSet<string> _banned = [];
@@ -146,25 +166,37 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
             _tabs.Note(app.Pid, tab, s.Kind == "Window" ? s.Name ?? app.Title : app.Title, e.Time, activated: e.Verb == "tab_activate");
         if (s.Frame is not 0 || string.IsNullOrEmpty(s.Document)) return; // iframes are not matched; tab_activate has no document
         var doc = s.Document;
-        if (e.Verb == "navigate" || !_dom.TryGetValue(tab, out var page) || page.doc != doc)
+        if (!_dom.TryGetValue(tab, out var spans))
         {
             if (_dom.Count > 1000) _dom.Clear();
-            _dom[tab] = page = (doc, []); // another document, or a navigation inside one: its elements are new
+            _dom[tab] = spans = [];
+        }
+        var page = spans.Count > 0 ? spans[^1] : null;
+        if (e.Verb == "navigate" || page == null || page.Doc != doc)
+        {
+            // another document, or a navigation inside one: its elements are new; the one before ends here
+            if (page != null) page.End = e.Time;
+            page = new Span(doc, e.Time);
+            spans.Add(page);
+            if (spans.Count > SpansPerTab) spans.RemoveAt(0);
         }
         if (s.Kind != "Element" || s.Ref is not { } r || !r.StartsWith('e')) return;
         if (_domRefs.Count > 100_000) _domRefs.Clear();
         _domRefs.Add(r);
-        var old = page.elements.FirstOrDefault(x => x.Ref == r);
+        var old = page.Elements.FirstOrDefault(x => x.Ref == r);
         var u = e.Verb is "click" or "double_click" ? e.Payload?["uniqueness"] as JsonObject : null;
         // the label-only description: names from page content (value window) are never used to match
         var dom = new DomElement(r, s.ControlType, s.AutomationId,
             s.HasContentNames ? s.LabelOnlyName : s.Name,
             s.HasContentNames ? s.LabelOnlyPath : s.Path,
-            Int(u?["automationId"]) ?? old?.PageIdCount, Int(u?["name"]) ?? old?.PageNameCount, Int(u?["path"]) ?? old?.PagePathCount);
-        page.elements.RemoveAll(x => x.Ref == r);
-        page.elements.Add(dom);
-        if (page.elements.Count > MaxElementsPerDocument) page.elements.RemoveAt(0);
+            MaxCount(s.IdCount, Int(u?["automationId"]), old?.PageIdCount), Int(u?["name"]) ?? old?.PageNameCount, Int(u?["path"]) ?? old?.PagePathCount);
+        page.Elements.RemoveAll(x => x.Ref == r);
+        page.Elements.Add(dom);
+        if (page.Elements.Count > MaxElementsPerDocument) page.Elements.RemoveAt(0);
     }
+
+    /// <summary>The highest of the page's counts of one locator (any "two or more" wins), null when none.</summary>
+    private static int? MaxCount(params int?[] counts) => counts.Where(c => c != null).Max();
 
     private static int? Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
 
@@ -187,13 +219,21 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         if (e.App is not { } app || catalog?.Describe(r) is not { WebContent: true, InFrame: false } d) return f;
         var tab = TabOf(s) ?? _tabs.TabFor(app.Pid, app.Title);
         if (tab == null) return f;
-        // the element's document must be the tab's page (not DevTools, a side panel, another tab's page)
-        if (_tabs.TitleOf(app.Pid, tab) is not { Length: > 0 } title || d.WebRootName is not { } root || !BrowserTabs.TitleMatches(root, title))
+        // the element's document must be the tab's page (not DevTools, a side panel, another tab's page): its name is
+        // exactly the tab's title (both as recorded: redacted)
+        if (_tabs.TitleOf(app.Pid, tab) is not { Length: > 0 } title || d.WebRootName is not { } root
+            || (root != title && PrivacyFilter.Redact(root) != title))
             return f;
-        if (_dom.TryGetValue(tab, out var page) && Match(s, page.elements, UiaCounts(e)) is { } m && Alias(r, m.Ref, m.Rule))
+        // only the document the tab showed when the UI Automation event happened
+        if (DocumentAt(tab, e.Time) is { } page && Match(s, page.Elements, UiaCounts(e)) is { } m && Alias(r, m.Ref, m.Rule))
             return Rewrite(f, m.Ref, tab);
         return Rewrite(f, null, tab);
     }
+
+    /// <summary>The document tab <paramref name="tab"/> showed at <paramref name="t"/>: started at or before it, and not
+    /// ended by then. Null when unknown (older than the spans kept, or before the first).</summary>
+    private Span? DocumentAt(string tab, DateTimeOffset t) =>
+        _dom.TryGetValue(tab, out var spans) ? spans.LastOrDefault(x => x.Start <= t && (x.End == null || t < x.End)) : null;
 
     /// <summary>The UI Automation side's own counts (W1 <c>uniqueness</c> of a click), when it has them.</summary>
     private static (int? name, int? path) UiaCounts(RawEvent e) =>
@@ -224,11 +264,10 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
             else { Conflict(other, existing.dom, dom); return false; }
         }
         var taken = AliasesOf(dom).FirstOrDefault(x => x != other);
-        if (taken != null)
-        {
-            if (rule > _canonical[taken].rule) Unalias(taken);
-            else { Conflict(taken, dom, other); return false; }
-        }
+        // the DOM ref is one DOM node (the extension's per-node key): another UI Automation ref for it, by a rule at
+        // least as strong, is Chromium re-creating its accessibility object for the same node — the newer ref replaces
+        // the older one (both stay listed); a weaker rule does not move it
+        if (taken != null && rule < _canonical[taken].rule) return false;
         if (_canonical.Count >= MaxAliases) return false; // full: no new aliases (existing ones stay)
         _canonical[other] = (dom, rule);
         if (!_aliases.TryGetValue(dom, out var list)) _aliases[dom] = list = [];
@@ -274,8 +313,8 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
     internal static DomMatch? Match(RawSubject s, IEnumerable<DomElement> dom, (int? name, int? path) uia = default)
     {
         var list = dom.Where(d => d.ControlType == s.ControlType && !string.IsNullOrEmpty(s.ControlType)).ToList();
-        if (!string.IsNullOrEmpty(s.AutomationId) && Unique(list.Where(d => d.AutomationId == s.AutomationId)) is { } byId
-            && byId.PageIdCount is null or 1)
+        // the page must have said the id is unique in the document (every element description carries the count)
+        if (!string.IsNullOrEmpty(s.AutomationId) && Unique(list.Where(d => d.AutomationId == s.AutomationId)) is { PageIdCount: 1 } byId)
             return new DomMatch(byId.Ref, Rule.AutomationId);
         if (!string.IsNullOrEmpty(s.Path) && uia.path == 1 && Unique(list.Where(d => d.Path == s.Path)) is { PagePathCount: 1 } byPath)
             return new DomMatch(byPath.Ref, Rule.Path);

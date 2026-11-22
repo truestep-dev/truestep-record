@@ -135,8 +135,13 @@ let replayFacts (t: DateTimeOffset) (uniqueness: Uniqueness option) (target: Tar
               c |> Option.map (fun c -> if c >= 2 then $"{label}=2+" else $"{label}={c}")
           let parts = [ n "id" u.automationId; n "name" u.name; n "path" u.path ] |> List.choose id
           // counted in a container only (the window was too large to walk): duplicates elsewhere are not seen
-          let scope = if u.scope = Some "container" then [ "in-container" ] else []
-          if not parts.IsEmpty then yield "uniq(" + String.Join(" ", parts @ scope) + ")"
+          let scope =
+              match u.scope with
+              | Some "container" -> [ "in-container" ]
+              | Some "skipped-large" -> [ "not-counted:in-list" ]
+              | _ -> []
+          let parts = parts @ scope
+          if not parts.IsEmpty then yield "uniq(" + String.Join(" ", parts) + ")"
       | None -> ()
       match target with
       | Some s ->

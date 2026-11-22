@@ -101,7 +101,9 @@ public class ElementIdentityTests
     [Theory]
     [InlineData("受注一覧 - 受注管理", "t1")]
     [InlineData("受注一覧 - 受注管理 - Microsoft Edge", "t1")]
-    [InlineData("受注一覧 - 受注管理 - Profile 1 - Microsoft Edge", "t1")]
+    [InlineData("受注一覧 - 受注管理 - Microsoft\u200b Edge", "t1")]  // Edge's zero-width space
+    [InlineData("受注一覧 - 受注管理 - Profile 1 - Microsoft Edge", null)] // a profile segment is not known: no mapping
+    [InlineData("受注一覧 - 受注管理 - anything", null)]               // not a browser suffix
     [InlineData("受注一覧 - 受注管理 and 2 more pages - Microsoft Edge", "t1")]
     [InlineData("受注一覧 - 受注管理、他 2 ページ - Microsoft Edge", "t1")]
     [InlineData("受注 1234567 - 受注管理 - Google Chrome", "t2")]  // compared redacted, like the recorded title
@@ -124,11 +126,11 @@ public class ElementIdentityTests
     // ---- aliasing ----
 
     private static RawEvent Dom(string verb, string elementRef = "e5", string? name = "請求書発行", string? id = "issue", string path = IssuePath,
-        string controlType = "Button", string doc = "d1", long frame = 0, JsonObject? payload = null) =>
-        new(SourceNames.Browser, T0, verb, new RawSubject("Element")
+        string controlType = "Button", string doc = "d1", long frame = 0, JsonObject? payload = null, int? idCount = 1, double at = 0) =>
+        new(SourceNames.Browser, T0.AddSeconds(at), verb, new RawSubject("Element")
         {
             Ref = elementRef, TopLevelRef = "t1", ControlType = controlType, Name = name, AutomationId = id, Path = path,
-            Url = "https://orders.example.com/orders/:id", Frame = frame, Document = doc,
+            Url = "https://orders.example.com/orders/:id", Frame = frame, Document = doc, IdCount = id == null ? null : idCount,
         })
         { App = Edge, Payload = payload ?? new JsonObject { ["kind"] = verb == "click" ? "Input" : "Element" } };
 
@@ -215,7 +217,7 @@ public class ElementIdentityTests
     [Fact]
     public void AnIdThePageCountedTwiceIsNotAnIdentity()
     {
-        var a = Learned(new Catalog().Web("e4"), Dom("click", payload: ClickWith(id: 2, name: 1, path: 1)));
+        var a = Learned(new Catalog().Web("e4"), Dom("click", payload: ClickWith(id: 2, name: 1, path: 1))); // the click's count says 2
         Assert.Equal("e4", a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
     }
 
@@ -279,13 +281,47 @@ public class ElementIdentityTests
     }
 
     [Fact]
-    public void TwoUiaElementsMatchedToOneDomElementAreBothDropped()
+    public void ARecreatedUiaElementOfTheSameDomNodeJoinsItsAliases()
     {
+        // the DOM ref is one DOM node (the extension's per-node key); Chromium re-created its accessibility object
         var a = Learned(new Catalog().Web("e4").Web("e8"), Dom("click", payload: ClickWith(id: 1)));
         Assert.Equal("e5", a.Apply(Uia("focus", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
-        Assert.Equal("e8", a.Apply(Uia("focus", "e8", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
-        Assert.Empty(a.AliasesOf("e5"));
-        Assert.Equal("e4", a.CanonicalOf("e4"));
+        Assert.Equal("e5", a.Apply(Uia("focus", "e8", "請求書発行", "issue", IssuePath, ms: 900)).Event.Subject.Ref);
+        Assert.Equal(["e4", "e8"], a.AliasesOf("e5"));
+        Assert.Equal(0, a.Conflicts);
+    }
+
+    [Fact]
+    public void AnIdIsAnIdentityOnlyWhenThePageSaidItIsUnique()
+    {
+        // every description carries the page's id count: without it (an old extension), or with 2, no alias
+        var unknown = Learned(new Catalog().Web("e4"), Dom("focus", idCount: null));
+        Assert.Equal("e4", unknown.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
+        var twice = Learned(new Catalog().Web("e4"), Dom("focus", idCount: 2));
+        Assert.Equal("e4", twice.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
+        var once = Learned(new Catalog().Web("e4"), Dom("focus", idCount: 1));
+        Assert.Equal("e5", once.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
+    }
+
+    [Fact]
+    public void OnlyTheDocumentTheTabShowedAtTheUiaEventsTimeIsConsidered()
+    {
+        // learned before applied: the next page's document is known when an earlier UIA event is written
+        var a = Learned(new Catalog().Web("e4").Web("e8"),
+            Dom("click", doc: "d1"),
+            Dom("click", "e9", doc: "d2", at: 10));                    // the same id on the next page
+        Assert.Equal("e5", a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath, ms: 50)).Event.Subject.Ref);      // during d1
+        Assert.Equal("e9", a.Apply(Uia("invoke", "e8", "請求書発行", "issue", IssuePath, ms: 11_000)).Event.Subject.Ref); // during d2
+        // before the first document the probe reported: unknown, no alias
+        var b = Learned(new Catalog().Web("e4"), Dom("click", at: 5));
+        Assert.Equal("e4", b.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath, ms: 50)).Event.Subject.Ref);
+    }
+
+    [Fact]
+    public void TheDocumentNameMustBeTheTabTitleExactly()
+    {
+        var a = Learned(new Catalog().Web("e4", root: "受注 1234567 - 受注管理 (2)"), Dom("click"));
+        Assert.Equal("e4", a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
     }
 
     [Fact]

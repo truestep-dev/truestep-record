@@ -155,7 +155,8 @@ The content script turns the event target into a small description; nothing else
   unmarked name, and the names of links, options, tree items, headings, list items, cells, rows and headers whatever
   their source (also an `aria-label` name), in the event and in the element table.
 * **tag**, **input type**, **id** — the DOM `id` only when it looks stable (no runs of 3 or more digits, no UUID / long
-  hex, not a framework-generated id such as `:r1:`, `ember123`, `mui-…`).
+  hex, not a framework-generated id such as `:r1:`, `ember123`, `mui-…`), with **idCount**: whether another element of
+  the document has the same id (1, or 2 = two or more).
 * **path** — a short stable path of at most 6 steps: the landmarks (`main`, `navigation`, `banner`, `contentinfo`,
   `complementary`, `search`, `region` and `form` with a name), dialogs, tables / grids, tab lists, menus and named
   groups (`fieldset`) above the element, then the element itself. No sibling indexes, no CSS classes.
@@ -345,28 +346,36 @@ different elements under one ref) is worse for a replaying consumer than two ref
 
 * **Paths.** UI Automation paths of web content are rebased onto the page: they start below the page's `Document`,
   the one directly under Chromium's render widget host window ([event-schema.md](event-schema.md#element-paths)).
-  Browser UI and anything not recognised this way stays window-relative and is never aliased; an element inside an
-  iframe keeps the iframe's `Document` as a step and is never aliased either.
+  Browser UI and anything not recognised this way stays window-relative and is never matched.
 * **Which tab a window shows.** From the probe's events the recorder knows each browser process's tabs and their
   (redacted) titles. A browser window shows a tab only when exactly one tab's title is the window's title, or the
-  window's title followed by one of Chromium's suffixes (`" - Google Chrome"`, `" - Profile 1 - Microsoft Edge"`,
-  `" and 2 more pages - Microsoft Edge"`, `"、他 2 ページ - Microsoft Edge"`). Two tabs with that title (in one window or
-  two), a title that is only a prefix, or a window without a title: no mapping — no tab `topLevelRef`, no aliasing.
-* **Which document.** The recorder keeps, per tab, the DOM elements the probe reported for the tab's current top-level
-  document only; a `navigate` or an event from another document forgets them; elements of iframes are not kept. A UI
-  Automation element is matched only when its page `Document`'s name is the tab's title (so DevTools, side panels and
-  other tabs' pages are not).
-* **Rules**, strongest first:
+  window's title followed by one of Chromium's literal suffixes: `" - Google Chrome"`, `" - Microsoft Edge"` (also with
+  Edge's zero-width space), optionally after `" and 2 more pages"` / `"、他 2 ページ"`. A profile segment
+  (`" - Work - Microsoft Edge"`) is not accepted (the recorder does not know profile names), nor any other tail; two
+  tabs with that title, a title that is only a prefix, or a window without a title: no mapping — no tab `topLevelRef`,
+  no matching. Only tabs on allowed sites are known to the recorder, so the next check matters too:
+* **Which page.** The UI Automation element's page `Document` must be named exactly like the tab's title (both
+  redacted alike) — DevTools, side panels and other pages are not.
+* **Which document, at which time.** Per tab the recorder keeps the DOM elements of the last 5 top-level documents
+  the probe reported, each with the time span it was shown (from its first event to the next document's or the next
+  `navigate`). A UI Automation event is compared only with the document the tab showed at the event's time — so a
+  page reported a moment later (events reach the pipeline out of order) cannot be matched with an earlier UI Automation
+  event. Elements of iframes are not kept for matching.
+* **The rules that decide**, strongest first:
   1. a click fused from the hook and the page whose descriptions agree: the same control type, and names both empty
-     or equal (the page's label-only name); never a `Document`, `Pane` or `Window`, nor an unnamed `Group`;
-  2. the same AutomationId (= the stable DOM id) and control type, unique among the tab's known elements, and — when the
-     page counted it — counted unique in the page (W1);
-  3. the same page-relative path, or the same name, with the same control type — only when the page counted that
-     locator unique **and** UI Automation counted it unique too. (Browsers are not counted on the desktop, so in
-     practice rules 1 and 2 decide.)
-* **Conflicts.** A stronger rule replaces a weaker alias. Two answers of equal strength (one UI Automation ref matched
-  to two DOM refs, or one DOM ref to two UI Automation refs) drop the alias, and those refs are never aliased again.
-  When the alias table is full (20,000), no new aliases are made.
+     or equal (the page's label-only name); never a `Document`, `Pane` or `Window`, nor an unnamed `Group`. This also
+     holds for a click inside an iframe (both sides reported the very same click);
+  2. the same AutomationId (= the stable DOM id) and control type, unique among the document's known elements, and the
+     page said the id is unique in its document: every element description carries `idCount` (1, or 2 = two or
+     more; one `querySelectorAll('[id="…"]')`), and an element without it (an older extension) is not matched by id.
+
+  A rule by the same page-relative path or name exists, but it needs UI Automation's own count of 1 as well, and
+  browsers are not counted on the desktop: **in practice only rules 1 and 2 make aliases.**
+* **Conflicts and re-creation.** A stronger rule replaces a weaker alias. One UI Automation ref matched to two DOM refs
+  by rules of equal strength drops the alias, and both refs are never aliased again. A DOM ref is one DOM node (the
+  extension numbers nodes, a `WeakMap` per document), so a second UI Automation ref for it by a rule at least as strong
+  is Chromium re-creating its accessibility object for the same node: it joins the aliases (both are listed). When the
+  alias table is full (20,000), no new aliases are made.
 * **Canonical ref.** The DOM ref wins. From the moment the match is known, events of either side carry it; the UI
   Automation ref is kept internally as an ancestor ref, so an `invoke` UI Automation reports for the clicked button is
   `causeConfidence: sameElement`, and the element table lists it under the DOM entry's `aliases` (the entry is saved

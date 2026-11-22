@@ -97,7 +97,10 @@ function element(v: unknown): ElementDesc | undefined {
   const type = str(o.type, 20);
   if (type) d.type = type;
   const id = str(o.id, 64);
-  if (id) d.id = redact(id);
+  if (id) {
+    d.id = redact(id);
+    if (o.idCount === 1 || o.idCount === 2) d.idCount = o.idCount;
+  }
   if (o.sensitive === true) d.sensitive = true;
   return d;
 }

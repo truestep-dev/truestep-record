@@ -271,7 +271,7 @@
     },
     "uniqueness": {
       "type": "object",
-      "description": "W1 replay fact: how many elements in the input's scope have the same control type and the same locator value. 1 = unique, 2 = two or more (counting stops at 2). scope: window (whole top-level window / dialog), container (a bounded ancestor subtree), page (the browser probe).",
+      "description": "W1 replay fact: how many elements in the input's scope have the same control type and the same locator value. 1 = unique, 2 = two or more (counting stops at 2). scope: window (whole top-level window / dialog), container (a bounded ancestor subtree), page (the browser probe). skipped-large: an element inside a list, tree, grid or table, not counted (no counts).",
       "properties": {
         "automationId": {
           "type": "integer",
@@ -292,7 +292,8 @@
           "enum": [
             "window",
             "container",
-            "page"
+            "page",
+            "skipped-large"
           ]
         }
       },
