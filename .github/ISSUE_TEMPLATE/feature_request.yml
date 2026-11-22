@@ -1,0 +1,15 @@
+name: Feature request
+description: An idea for something wintrail should observe, report or export.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to find out or do?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should be recorded or shown — and what must stay unrecorded (privacy).

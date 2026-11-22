@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  dotnet-linux:
+    name: .NET (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', 'Directory.Build.props', '**/*.csproj', '**/*.fsproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+      # The net10.0-windows projects build here too (EnableWindowsTargeting in Directory.Build.props);
+      # tests that need Windows are skipped ([WindowsFact] / OperatingSystem.IsWindows()).
+      - run: dotnet restore wintrail.slnx
+      - run: dotnet build wintrail.slnx --no-restore -c Release
+      - run: dotnet test wintrail.slnx --no-build -c Release
+
+  dotnet-windows:
+    name: .NET (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/cache@v4
+        with:
+          path: ~\.nuget\packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', 'Directory.Build.props', '**/*.csproj', '**/*.fsproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - run: dotnet restore wintrail.slnx
+      - run: dotnet build wintrail.slnx --no-restore -c Release
+      # Runs the Windows-only tests as well ([WindowsFact]: UI Automation, input hooks, DPAPI, COM).
+      # TODO: they have not been run on a hosted runner yet (non-interactive service session); drop
+      # continue-on-error once the job is green.
+      - run: dotnet test wintrail.slnx --no-build -c Release
+        continue-on-error: true
+
+  browser-extension:
+    name: Browser extension
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: browser-extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24        # package.json engines: >=23.6 (tests run .ts files directly)
+          cache: npm
+          cache-dependency-path: browser-extension/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
