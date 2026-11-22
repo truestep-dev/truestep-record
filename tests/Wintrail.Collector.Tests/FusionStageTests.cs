@@ -131,6 +131,13 @@ public class FusionStageTests
         f.Push(Ev(SourceNames.Session, 600, "session_lock", session));  // reported after the change that followed it
         var cut = f.FlushAll();
         Assert.Equal(RawValue.NotReadValue, cut[0].Event.After);
+
+        // nor into a pause: what was typed after the pause started is not written
+        f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500));
+        f.Push(Typed(0, "", "a"));
+        f.Push(Typed(800, "a", "ab"));
+        var kept = Assert.Single(f.FlushBefore(T0.AddMilliseconds(600), out int dropped));
+        Assert.Equal((0, RawValue.NotReadValue), (dropped, kept.Event.After));
     }
 
     [Fact]

@@ -178,9 +178,12 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     }
 
     /// <summary>Pausing: emits what happened before <paramref name="cutoff"/> and discards what is still held from that
-    /// moment on (the recorder notices a pause up to a second late). Returns the number discarded in <paramref name="dropped"/>.</summary>
+    /// moment on (the recorder notices a pause up to a second late). A typing burst that started before keeps no value
+    /// observed from the cutoff on (written as not read). Returns the number discarded in <paramref name="dropped"/>.</summary>
     public IReadOnlyList<FusedEvent> FlushBefore(DateTimeOffset cutoff, out int dropped)
     {
+        foreach (var p in _pending)
+            if (p.Burst && p.AfterTime >= cutoff && p.FirstTime < cutoff) p.AfterPastCut = true;
         var before = _pending.Where(p => p.FirstTime < cutoff).OrderBy(p => p.FirstTime).Select(ToFused).ToList();
         dropped = _pending.Count - before.Count;
         _pending.Clear();
