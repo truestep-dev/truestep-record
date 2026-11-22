@@ -215,7 +215,7 @@ Keyed hashes (`promptHash`, `conversationHash`, `nameHash`) are 32 lowercase hex
 ### Replay facts
 
 Facts that are only observable while the user is at the screen and that a tool replaying the recording needs
-(proposed by a downstream consumer as W1, W2, W5, W6, W7). wintrail records the facts; judging whether an action is
+(requested by a downstream consumer). wintrail records the facts; judging whether an action is
 safe to replay is the consumer's job. All are optional and additive within 0.2.
 
 | Field | On | Meaning |

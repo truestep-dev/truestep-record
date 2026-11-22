@@ -314,7 +314,7 @@ public class IdRedactionTests
     }
 }
 
-/// <summary>Final VM run: HRESULTs in source health details became "0x[number]".</summary>
+/// <summary>Found in a Windows recording: HRESULTs in source health details became "0x[number]".</summary>
 public class DiagnosticRedactionTests
 {
     [Fact]

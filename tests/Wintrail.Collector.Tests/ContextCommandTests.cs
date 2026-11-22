@@ -72,7 +72,7 @@ public class ContextCommandTests
     public void CaptionsAreShortDigitFreeOrEndWithAColon(string name, bool caption) =>
         Assert.Equal(caption, ForegroundCapture.IsCaptionLike(name));
 
-    /// <summary>Round-2 major 1: on a detail form (caption + value label pairs, one edit) only the edit's caption is a
+    /// <summary>on a detail form (caption + value label pairs, one edit) only the edit's caption is a
     /// label — its LabeledBy target, else the Text right before it — never the value labels.</summary>
     [Fact]
     public void OnADetailFormOnlyTheInputsCaptionIsALabel()
