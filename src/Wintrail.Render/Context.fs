@@ -615,11 +615,19 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
         let at = c.bySeq.TryFind f.seq |> Option.map (fun e -> hms e.t) |> Option.defaultValue ""
         items.Add(item "now.fg" Basis.Observed (tr c.lang $"前面のアプリ: {exe}{t}（{at} から）" $"Foreground application: {exe}{t} (since {at})") [ f.seq ] (prio c "now" 900))
     | None -> ()
-    let fgExe = snap.foreground |> Option.bind (fun f -> f.app) |> Option.map (fun a -> a.exe)
-    let fgSeq = snap.foreground |> Option.map (fun f -> f.seq) |> Option.defaultValue 0L
+    // the keyboard focus belongs to the application in front: a focus in another process (a tray overflow, a menu of
+    // the shell that took no foreground event, a stale focus from before the foreground change) is not shown
+    let inForeground (f: FocusInfo) =
+        match snap.foreground with
+        | None -> true
+        | Some g ->
+            (g.subject.ref.IsSome && f.subject.topLevelRef = g.subject.ref)
+            || (match g.app, f.app with
+                | Some fg, Some a -> a.pid = fg.pid || a.exe = fg.exe
+                | None, _ -> true
+                | Some _, None -> false)
     match snap.focus with
-    // a focus older than the foreground change, in another application, is stale
-    | Some f when f.subject.kind = SubjectKind.Element && (f.seq >= fgSeq || (f.app |> Option.map (fun a -> a.exe)) = fgExe) ->
+    | Some f when f.subject.kind = SubjectKind.Element && inForeground f ->
         let exe = f.app |> Option.map (fun a -> " (" + a.exe + ")") |> Option.defaultValue ""
         let el = elementPhrase c.els f.subject
         if el <> "" then

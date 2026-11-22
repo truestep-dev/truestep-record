@@ -359,3 +359,25 @@ let ``replay facts: dialog kind and default button, busy periods, a click on a d
     Assert.Contains("既定 \"Yes\"", pack.markdown)
     Assert.Contains("（無効な状態）", pack.markdown)
     golden "context-replay-en.md" (build { input disabled howto Lang.En "" 15 with elements = None }).markdown
+
+/// The keyboard focus shown under *Current situation* belongs to the application in front: a focus reported in
+/// another process after the last foreground change (the shell's tray overflow) is left out.
+[<Fact>]
+let ``the focus of another application is not the current focus`` () =
+    let evs = sample ()
+    let last = List.last evs
+    let at (s: float) = last.t.AddSeconds s
+    let notepad = Some { pid = 41; exe = "notepad.exe"; title = Some "Untitled - Notepad"; tech = None }
+    let fg =
+        { Event.create last.session (last.seq + 1L) (at 1.) [ Source.WinEvent ] { Subject.empty SubjectKind.Window with ref = Some "w50"; name = Some "Untitled - Notepad" } "foreground" with
+            app = notepad }
+    let focusIn seq app name top =
+        { Event.create last.session seq (at 2.) [ Source.Uia ]
+              { Subject.empty SubjectKind.Element with ref = Some $"e{seq}"; controlType = Some "Button"; name = Some name; topLevelRef = Some top } "focus" with
+            app = app }
+    let shell = Some { pid = 4; exe = "explorer.exe"; title = None; tech = None }
+    let now events =
+        (build (input events howto Lang.En "" 30)).sections |> List.find (fun s -> s.id = "now")
+    let focusItems (s: Section) = s.items |> List.filter (fun it -> it.id = "now.focus")
+    Assert.Empty(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) shell "Notification Overflow" "w51" ])))
+    Assert.Single(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) notepad "Text editor" "w50" ]))) |> ignore
