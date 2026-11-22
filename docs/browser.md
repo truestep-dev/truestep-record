@@ -414,9 +414,11 @@ different elements under one ref) is worse for a replaying consumer than two ref
   the last window of that browser process seen by the recorder is destroyed. A window keeps the profile segment it
   had when it was linked: a later title `"<tab title> - X - Microsoft Edge"` in a window linked without one is
   another page (titled `"<tab title> - X"`), not a profile, and is not linked. While the window's title does not show the
-  tab's, the mapping is not used but kept (around a page change the window's title and the probe's report of the new
-  title arrive in either order, and a desktop source may read a title late); it is used again once the title shows the
-  tab's. An AI chat tab, recorded with the site's name outside the value window, is compared with the AI tab titles in
+  tab's, the mapping is not used but kept for 5 s of event time (around a page change the window's title and the
+  probe's report of the new title arrive in either order, and a desktop source may read a title late); it is used
+  again when the title shows the tab's within that time, and dropped when the mismatch lasts longer (a `tab_leave`
+  can be missed — the extension paused, its policy changed, its service worker restarted — and a tab with the same
+  title shown later must not be taken for the linked one). An AI chat tab, recorded with the site's name outside the value window, is compared with the AI tab titles in
   the window title (and the page's root name) replaced by the site's name. The mapping is dropped when the window is
   destroyed, and on `tab_leave` for that tab: the service worker reports (tab id
   and time only, not rate-limited, never written) that a reported tab is no longer in front of its window — another

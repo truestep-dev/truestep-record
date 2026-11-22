@@ -447,6 +447,40 @@ public class ElementIdentityTests
         Assert.Equal("w9", a.Apply(Uia("invoke", "e7", "x", "x", "/Group/Button[@AutomationId='x']")).Event.Subject.TopLevelRef);
     }
 
+    /// <summary>The extension was paused (or its service worker restarted) while the user switched the window to another
+    /// tab: its tab_leave never came. The link is suspended only for a few seconds of mismatching titles, then dropped —
+    /// a tab with the same title shown later is not taken for the linked one.</summary>
+    [Fact]
+    public void ASuspendedLinkIsDroppedAfterAFewSecondsSoAMissedTabLeaveDoesNotResurrectIt()
+    {
+        var a = Learned(new Catalog().Web("e4"), Dom("click"));
+        FusedEvent At(int ms, string title)
+        {
+            var u = Uia("invoke", "e4", "請求書発行", "issue", IssuePath, ms: ms);
+            return u with { Event = u.Event with { App = EdgeWindow with { Title = title } } };
+        }
+        Assert.Equal("t1", a.Apply(At(0, EdgeWindow.Title!)).Event.Subject.TopLevelRef);
+        // another tab in front (no tab_leave): mismatching titles for longer than the suspension
+        Assert.Equal("w9", a.Apply(At(1_000, "Settings - Microsoft Edge")).Event.Subject.TopLevelRef);
+        Assert.Equal("t1", a.TabOfWindow("w9"));                                     // still suspended
+        Assert.Equal("w9", a.Apply(At(1_000 + (int)ElementAliases.SuspendFor.TotalMilliseconds + 100, "Settings - Microsoft Edge")).Event.Subject.TopLevelRef);
+        Assert.Null(a.TabOfWindow("w9"));                                            // dropped
+        // later a tab with the linked tab's title is in front: no link without new evidence
+        Assert.Equal("w9", a.Apply(At(9_000, EdgeWindow.Title!)).Event.Subject.TopLevelRef);
+        // within the suspension the link comes back (a page change reported late)
+        var b = Learned(new Catalog().Web("e4"), Dom("click"));
+        FusedEvent Bt(int ms, string title)
+        {
+            var u = Uia("invoke", "e4", "請求書発行", "issue", IssuePath, ms: ms);
+            return u with { Event = u.Event with { App = EdgeWindow with { Title = title } } };
+        }
+        b.Apply(Bt(1_000, "Settings - Microsoft Edge"));
+        Assert.Equal("t1", b.Apply(Bt(3_000, EdgeWindow.Title!)).Event.Subject.TopLevelRef);
+        // and a later mismatch starts a new suspension
+        b.Apply(Bt(10_000, "Settings - Microsoft Edge"));
+        Assert.Equal("t1", b.TabOfWindow("w9"));
+    }
+
     [Fact]
     public void AnEdgeWindowWithMorePagesStaysLinkedThroughANavigationAndAnAiTabRecordedAsTheSitesName()
     {
