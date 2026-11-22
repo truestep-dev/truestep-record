@@ -105,18 +105,22 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
         var ai = Sources.Lineage.ToolCatalog.Of(exe) is { Role: "ai_chat" } tool ? tool : null;
         var name = ai != null ? PrivacyFilter.AiAppName(d.ControlType, d.Name) : d.Name;
         bool browser = Sources.Desktop.ValuePolicy.IsBrowser(exe);
+        // a browser: titles the extension has not reported are the browser's name (as in events)
+        if (browser) name = privacy.TableTitle(exe, name, d.ControlType == "TabItem");
         var title = ai != null ? ai.Name
             : browser && privacy.AiSiteOfTitle(exe, d.TopLevelTitle) is { } site ? site // an AI chat page's window
+            : browser ? privacy.TableTitle(exe, d.TopLevelTitle)
             : d.TopLevelTitle;
         // a browser: AI chat tab titles in its names are replaced by the site's name (the table is not time-boxed)
-        var aiScrub = browser ? exe : null;
+        var aiScrub = browser ? exe : PrivacyFilter.IsShell(exe) ? Sources.Lineage.AiTabTitles.AnyBrowser : null;
         // the address-bar dropdown (history, open tabs, suggestions): no names at or below it
         int popup = d.Path?.ToList().FindIndex(p => PrivacyFilter.IsOmniboxPopup(exe, p.ClassName)) ?? -1;
         if (popup >= 0 || PrivacyFilter.IsOmniboxPopup(exe, d.ClassName)) name = null;
         var descriptor = new ElementDescriptor(
             Opt(privacy.Text(PrivacyFilter.DomId(exe, d.AutomationId))), Opt(privacy.Text(name, aiScrub)), Opt(d.ControlType), Opt(privacy.Text(d.ClassName)), Opt(d.FrameworkId),
             d.Path == null ? FSharpOption<FSharpList<PathStep>>.None
-                : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select((p, i) => privacy.RedactAiStep(popup >= 0 && i >= popup ? p with { Name = null } : p, exe).ToSchema()))),
+                : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select((p, i) => privacy.RedactAiStep(popup >= 0 && i >= popup ? p with { Name = null }
+                    : browser ? p with { Name = privacy.TableTitle(exe, p.Name, p.ControlType == "TabItem") } : p, exe).ToSchema()))),
             new TopLevel(exe, Opt(d.TopLevelClassName), Opt(privacy.Text(title, aiScrub))));
         var others = aliases?.AliasesOf(r) is { Count: > 0 } a
             ? FSharpOption<FSharpList<string>>.Some(ListModule.OfSeq(a))

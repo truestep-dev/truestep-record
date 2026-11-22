@@ -128,6 +128,10 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         }
     }
 
+    /// <summary>The text is a browser window title: it ends with a browser's name (" - Microsoft Edge", " - Google
+    /// Chrome", …).</summary>
+    public static bool HasBrowserSuffix(string? text) => text != null && BrowserSuffix().IsMatch(Collapse(text).Trim());
+
     /// <summary>The canonical strict readings of a window title (cached, bounded). Caller holds the lock.</summary>
     private string[] HeadsOf(string exe, string windowTitle)
     {
@@ -262,6 +266,13 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     public string Scrub(string? browserExe, string label)
     {
         if (browserExe == null || string.IsNullOrEmpty(label)) return label;
+        if (browserExe == AnyBrowser)
+        {
+            string[] exes;
+            lock (_lock) exes = [.. _byBrowser.Keys];
+            foreach (var b in exes) { var r = Scrub(b, label); if (r != label) return r; }
+            return label;
+        }
         var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
         var text = Collapse(label).Trim();
         lock (_lock)
@@ -279,6 +290,10 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         }
         return label;
     }
+
+    /// <summary><see cref="Scrub"/> with this "executable": the titles of every browser (names the shell shows of other
+    /// applications' windows: the taskbar, the Alt+Tab switcher).</summary>
+    public const string AnyBrowser = "*";
 
     /// <summary>Maximum length compared (the label cap of the extension and the recorder).</summary>
     public const int MaxCompared = 200;

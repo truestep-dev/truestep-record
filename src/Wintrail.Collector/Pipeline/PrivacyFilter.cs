@@ -49,6 +49,20 @@ public sealed class PrivacyOptions
     /// recorded with the site's name outside the value window. Null = only the title markers.</summary>
     public Sources.Lineage.AiTabTitles? AiTabTitles { get; init; }
 
+    /// <summary>Whether the browser extension is connected for this browser (executable, pid; 0 = any), or its last
+    /// connection dropped at most the given time ago. While it is, a browser window title (or tab-strip item) that shows
+    /// a page title the extension has not reported is recorded as the browser's name (<see cref="PrivacyFilter.BrowserTitles"/>).
+    /// Null = never (titles as read).</summary>
+    public Func<string, int, TimeSpan, bool>? BrowserConnected { get; init; }
+
+    /// <summary>Events: how long after the extension's last connection dropped it still counts as connected (the
+    /// events held then: ordering hold and title wait, at most 6 s).</summary>
+    public static readonly TimeSpan EventGrace = TimeSpan.FromSeconds(10);
+
+    /// <summary>The element table: how long after the extension's last connection dropped it still counts as connected
+    /// (the table is saved every minute).</summary>
+    public static readonly TimeSpan TableGrace = TimeSpan.FromMinutes(3);
+
     /// <summary>Applications whose values are never kept, even in the value window (OUTLOOK.EXE by default; also
     /// browsers: a browser here gets no page text from the probe).</summary>
     public HashSet<string> ValueDenyApps { get; init; } = new(StringComparer.OrdinalIgnoreCase) { "OUTLOOK.EXE" };
@@ -110,6 +124,14 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         }
         if (e.Subject.Kind == "File" && !IsFileAllowed(e)) { Dropped++; return null; }
 
+        // a desktop event of a browser window while the extension is connected: a title it has not reported is recorded
+        // as the browser's name (also a title the catalog filled into the path after fusion)
+        if (!browser && app != null && Sources.Desktop.ValuePolicy.IsBrowser(app.Exe)
+            && Options.BrowserConnected?.Invoke(app.Exe, app.Pid, PrivacyOptions.EventGrace) == true)
+        {
+            e = BrowserTitles(e, app.Exe);
+            app = app with { Title = e.App!.Title };
+        }
         bool valueApp = app != null && Options.ValueApps.Contains(app.Exe);
         // a browser's values come from the browser probe only: a desktop source's value in a browser window (the
         // address bar, web content seen through UI Automation) is never kept as text, not even in the window
@@ -135,7 +157,9 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         bool gateAiNames = aiTool != null && !browser && !browserWindow && !aiWindow;
         // a desktop event in a browser outside the value window: the titles of AI chat tabs the extension reported are
         // replaced by the site's name in every name and title (tab strip, root pane, other windows), not only the window's
-        string? aiScrub = browserWindow && !aiWindow && Options.AiTabTitles != null ? app!.Exe : null;
+        string? aiScrub = browserWindow && !aiWindow && Options.AiTabTitles != null ? app!.Exe
+            // the shell names other applications' windows (taskbar buttons, the Alt+Tab switcher): every browser's AI tab titles
+            : !browser && !aiWindow && Options.AiTabTitles != null && IsShell(app?.Exe) ? Sources.Lineage.AiTabTitles.AnyBrowser : null;
         if (aiScrub != null && aiTool == null) app = app! with { Title = Text(e.App!.Title, aiScrub) };
         // an item of the browser's address-bar dropdown: history, open tabs and search suggestions (what was typed)
         bool omnibox = !browser && s.Kind == "Element" && IsOmniboxPopup(app?.Exe, s.ClassName);
@@ -183,6 +207,67 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
               || (browserWindow && aiTool != null && aiWindow) // an AI chat tab's title kept in the window
               || (browserWindow && aiWindow && (HasAiTabTitle(app!.Exe, filtered.App?.Title) || HasAiTabTitle(app.Exe, filtered.Subject.Name) || PathHasAiTabTitle(app.Exe, filtered.Subject.Path)));
         return f with { Event = filtered };
+    }
+
+    /// <summary>
+    /// A desktop event of a browser window (<paramref name="exe"/>) with every window title the browser extension has not
+    /// reported replaced by the browser's name: the application's title, a window's or dialog's name, a title change,
+    /// tab-strip items (<c>TabItem</c>) and path steps named like a browser window ("… - Microsoft Edge") or like a tab.
+    /// Only texts that look like page titles are touched (a title ending in the browser's name, a tab-strip item): a
+    /// "Save As" dialog keeps its title. A reported title stays (an AI chat's is then replaced by the site's name as
+    /// before). Raw texts are compared (before redaction).
+    /// </summary>
+    internal RawEvent BrowserTitles(RawEvent e, string exe)
+    {
+        if (Options.AiTabTitles is not { } ai) return e;
+        var neutral = FusionStage.BrowserName(exe);
+        bool Unreported(string? t, bool tab) =>
+            !string.IsNullOrWhiteSpace(t) && t != neutral && (tab || Sources.Lineage.AiTabTitles.HasBrowserSuffix(t)) && !ai.IsReported(exe, t);
+        string? N(string? t, bool tab = false) => Unreported(t, tab) ? neutral : t;
+        var s = e.Subject;
+        bool tabItem = s.ControlType == "TabItem";
+        s = s with { Name = s.Kind is "Window" or "Dialog" || tabItem ? N(s.Name, tabItem) : s.Name };
+        if (s.Path != null && ElementPath.tryParse(s.Path) is { } parsed)
+        {
+            bool changed = false;
+            var steps = parsed.Value.Select(st =>
+            {
+                var name = st.name?.Value;
+                var n = N(name, st.controlType == "TabItem");
+                if (n == name) return st;
+                changed = true;
+                return new PathStep(st.controlType, st.automationId, FSharpOption<string>.Some(n!), st.className, st.index);
+            }).ToList();
+            if (changed) s = s with { Path = ElementPath.render(ListModule.OfSeq(steps)) };
+        }
+        RawValue? V(RawValue? v) => e.Verb == "title_change" && v is RawValue.Label l && Unreported(l.Text, false) ? new RawValue.Label(neutral) : v;
+        return e with
+        {
+            App = e.App is { } a ? a with { Title = N(a.Title) } : null,
+            Subject = s,
+            Before = V(e.Before),
+            After = V(e.After),
+        };
+    }
+
+    /// <summary>The Windows shell (explorer.exe): its taskbar and task switcher name other applications' windows.</summary>
+    internal static bool IsShell(string? exe) => string.Equals(exe, "explorer.exe", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The title of a window an on-demand capture reads: a browser window showing an AI chat (a tab title the
+    /// recorder knows, or a product named in the title) is the site's name; AI tab titles elsewhere in it are replaced
+    /// (<see cref="Text"/>).</summary>
+    internal string CaptureTitle(string exe, string title) =>
+        Sources.Desktop.ValuePolicy.IsBrowser(exe) && AiSiteOfTitle(exe, title) is { } site ? site
+        : Text(title, Sources.Desktop.ValuePolicy.IsBrowser(exe) ? exe : null)!;
+
+    /// <summary>A browser window title or tab-strip item of the element table (<paramref name="tab"/>): the browser's
+    /// name when the extension is (or was a few minutes ago) connected and has not reported it (<see cref="BrowserTitles"/>).</summary>
+    internal string? TableTitle(string exe, string? text, bool tab = false)
+    {
+        if (string.IsNullOrWhiteSpace(text) || Options.AiTabTitles is not { } ai
+            || Options.BrowserConnected?.Invoke(exe, 0, PrivacyOptions.TableGrace) != true) return text;
+        var neutral = FusionStage.BrowserName(exe);
+        return text != neutral && (tab || Sources.Lineage.AiTabTitles.HasBrowserSuffix(text)) && !ai.IsReported(exe, text) ? neutral : text;
     }
 
     /// <summary>The site's name when a browser window title shows an AI chat: a tab title the extension reported
@@ -301,7 +386,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     internal PathStepInfo RedactAiStep(PathStepInfo s, string exe) =>
         Sources.Lineage.ToolCatalog.IsAiChatApp(exe) ? RedactStep(s with { Name = AiAppName(s.ControlType, s.Name) }, exe)
         // a browser: AI chat tab titles in names are replaced (the element table is not time-boxed)
-        : RedactStep(s, exe, Sources.Desktop.ValuePolicy.IsBrowser(exe) ? exe : null);
+        : RedactStep(s, exe, Sources.Desktop.ValuePolicy.IsBrowser(exe) ? exe : IsShell(exe) ? Sources.Lineage.AiTabTitles.AnyBrowser : null);
 
     internal PathStepInfo RedactStep(PathStepInfo s, string? exe = null, string? aiScrub = null) =>
         s with { Name = Text(s.Name, aiScrub), AutomationId = Text(DomId(exe, s.AutomationId)), ClassName = Text(s.ClassName) };

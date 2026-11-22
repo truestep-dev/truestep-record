@@ -57,6 +57,10 @@ public sealed class Recorder : IDisposable
     public string Id { get; }
     public RecordingStore Store { get; }
     public IReadOnlyList<ISource> Sources { get; }
+    /// <summary>The AI chat tab titles the browser extension reported to this recording (in memory only): an on-demand
+    /// capture in the same process replaces them like the recorder does.</summary>
+    public Sources.Lineage.AiTabTitles? AiTitles { get; private set; }
+
     /// <summary>Events committed to the store by this recording.</summary>
     public long Written => _sink.Written;
 
@@ -82,6 +86,7 @@ public sealed class Recorder : IDisposable
             IValuePermission permission = config.ValuePermission ?? store.Values;
             var denyValues = new HashSet<string>(["OUTLOOK.EXE", .. config.ValueDenyApps], StringComparer.OrdinalIgnoreCase);
             var aiTitles = new Sources.Lineage.AiTabTitles(); // in memory only (docs/lineage.md)
+            BrowserSource? browserRef = null;
             var privacy = new PrivacyOptions
             {
                 ValueDenyApps = denyValues,
@@ -92,6 +97,8 @@ public sealed class Recorder : IDisposable
                 AllowedDomains = new DomainList(config.AllowedDomains),
                 ValuePermission = permission,
                 AiTabTitles = aiTitles,
+                // set once the browser source exists (below): titles the extension has not reported are the browser's name
+                BrowserConnected = (exe, pid, grace) => browserRef?.ConnectedWithin(pid, exe, grace) == true,
             };
             var id = RecordingStore.NewRecordingId(DateTimeOffset.Now);
             var privacyFilter = new PrivacyFilter(privacy); // the keyed HMAC for clipboard text
@@ -138,6 +145,7 @@ public sealed class Recorder : IDisposable
                 Log = log,
             });
             sources.Add(browser);
+            browserRef = browser;
 
             store.Log ??= log;
             // the lists captures for context packs follow (docs/context.md): the same as this recording's
@@ -167,12 +175,8 @@ public sealed class Recorder : IDisposable
                 // a desktop event in a browser window waits (up to 3 s) for the page's title: an AI chat's title is
                 // recognised before the event is written (docs/lineage.md#ai-chat-titles)
                 WaitForTitle = e => e.App is { Title: { } title } a && Wintrail.Collector.Sources.Desktop.ValuePolicy.IsBrowser(a.Exe)
-                    && browser.HasConnection(a.Pid, a.Exe)
+                    && browser.ConnectedWithin(a.Pid, a.Exe, PrivacyOptions.EventGrace)
                     && aiTitles.AwaitsTitle(a.Exe, e.Subject.Kind is "Window" or "Dialog" ? e.Subject.Ref : e.Subject.TopLevelRef, title, TimeSpan.FromSeconds(3)),
-                // after the wait (ran out, or the window's cooldown): a title still not reported is written as the
-                // browser's name, never raw (it may be an AI chat's that the extension reports later)
-                UnreportedTitle = e => e.App is { Title: { } title } a && Wintrail.Collector.Sources.Desktop.ValuePolicy.IsBrowser(a.Exe)
-                    && browser.HasConnection(a.Pid, a.Exe) && !aiTitles.IsReported(a.Exe, title),
                 // replay facts: where the recording is made, and each application's version (docs/event-schema.md#replay-facts)
                 Environment = OperatingSystem.IsWindows() ? Wintrail.Collector.Sources.Desktop.Os.ReplayOs.Environment : null,
                 AppVersion = OperatingSystem.IsWindows() ? Wintrail.Collector.Sources.Desktop.Os.ReplayOs.AppVersion : null,
@@ -180,6 +184,7 @@ public sealed class Recorder : IDisposable
                 Monotonic = System.Diagnostics.Stopwatch.StartNew() is var sw ? () => sw.Elapsed : null,
             };
             var recorder = new Recorder(@lock, () => store.OpenWriter(id, new StoreWriterOptions { Retention = config.Retention with { AllowValuesApps = string.Join(",", config.ValueApps) }, Log = log }), Options, id, store, sources);
+            recorder.AiTitles = aiTitles;
             @lock = null; // owned by the recorder
             return recorder;
         }

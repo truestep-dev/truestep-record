@@ -44,13 +44,13 @@ internal abstract class TrayDialog : Form
 /// <summary>First run: what is and is not recorded. Yes = agreed; anything else = nothing is recorded.</summary>
 internal sealed class ConsentForm : TrayDialog
 {
-    public ConsentForm(TrayText t, IReadOnlyList<string> allowedApps) : base(t.ConsentTitle)
+    public ConsentForm(TrayText t, IReadOnlyList<string> allowedApps, bool readValues, IReadOnlyList<string> valueApps) : base(t.ConsentTitle)
     {
         ClientSize = new Size(640, 470);
         var body = new TextBox
         {
             Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, TabStop = false,
-            Text = t.ConsentBody(allowedApps), BackColor = SystemColors.Window,
+            Text = t.ConsentBody(allowedApps, readValues, valueApps), BackColor = SystemColors.Window,
         };
         var agree = new Button { Text = t.ConsentAgree, DialogResult = DialogResult.Yes };
         var decline = new Button { Text = t.ConsentDecline, DialogResult = DialogResult.No };

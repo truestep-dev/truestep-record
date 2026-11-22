@@ -30,8 +30,6 @@ public sealed class PipelineOptions
     public Func<RawEvent, bool>? WaitForPageCopy { get; init; }
     /// <summary>Desktop events whose browser window title the browser probe has not reported yet (see <see cref="FusionStage.WaitForTitle"/>).</summary>
     public Func<RawEvent, bool>? WaitForTitle { get; init; }
-    /// <summary>Desktop events whose browser window title the browser probe has not reported (see <see cref="FusionStage.UnreportedTitle"/>).</summary>
-    public Func<RawEvent, bool>? UnreportedTitle { get; init; }
     /// <summary>Element descriptors for the element table (null = no element table).</summary>
     public IElementCatalog? Elements { get; init; }
     /// <summary>Saves element-table entries that changed since the last save (every health interval, early when
@@ -87,7 +85,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         var channel = Channel.CreateBounded<RawEvent>(
             new BoundedChannelOptions(options.ChannelCapacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true },
             _ => Interlocked.Increment(ref _channelDropped));
-        var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy, WaitForTitle = options.WaitForTitle, UnreportedTitle = options.UnreportedTitle };
+        var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy, WaitForTitle = options.WaitForTitle };
         var privacy = new PrivacyFilter(options.Privacy);
         var linker = new LineageLinker();
         // a browser profile learned from a fused click: AI tab titles read " - <profile> - Microsoft Edge" as a profile

@@ -185,7 +185,7 @@ public static class ForegroundCapture
         var file = Path.GetFileName(exe.Replace('\\', '/'));
         var filter = new PrivacyFilter(privacy ?? new PrivacyOptions());
         var title = filter.Options.DeniedApps.Contains(file) ? "" : Win.Text((nint)hwnd);
-        return new CaptureTarget(hwnd, pid, file, title.Length == 0 ? null : filter.Text(title));
+        return new CaptureTarget(hwnd, pid, file, title.Length == 0 ? null : filter.CaptureTitle(file, title));
     }
 
     private static unsafe bool IsCloaked(nint hwnd)
@@ -230,12 +230,14 @@ public static class ForegroundCapture
         var all = c.Auto.CreateTrueCondition();
         bool Out() => nodes.Count >= o.MaxNodes || clock.Elapsed > o.Budget;
 
+        // a browser: AI chat tab titles the recorder knows (tray: the running recording's) are the site's name
+        var aiScrub = ValuePolicy.IsBrowser(target.Exe) ? target.Exe : null;
         string? Name(ElementInfo info, bool insideDocument, bool inputLabel) =>
             // the browser's address-bar dropdown: history, open tabs and suggestions (PrivacyFilter.IsOmniboxPopup)
             PrivacyFilter.IsOmniboxPopup(target.Exe, info.ClassName) ? null :
             NameRule(info.ControlTypeId, info.HasValue, insideDocument, inputLabel, info.Name, values && !info.IsPassword) switch
             {
-                NameShown.Label => filter.Text(info.Name),
+                NameShown.Label => filter.Text(info.Name, aiScrub),
                 NameShown.Value => filter.ValueText(info.Name),
                 _ => null,
             };

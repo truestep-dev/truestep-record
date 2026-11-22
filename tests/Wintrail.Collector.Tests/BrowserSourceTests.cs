@@ -489,6 +489,53 @@ public sealed class BrowserSourcePipeTests
         await run.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
+    /// <summary>The extension disconnects while desktop events of its windows are still held: what it reported stays
+    /// known for the recording (in memory), and the browser still counts as connected for the grace time, so those
+    /// events (and the element table saved soon after) are still recognised and neutralised.</summary>
+    [Fact]
+    public async Task ADisconnectKeepsTheReportedTitlesAndCountsAsConnectedForTheGraceTime()
+    {
+        var name = "wintrail-test-" + Guid.NewGuid().ToString("N")[..12];
+        var now = BrowserEventMapTests.Now;
+        var titles = new Sources.Lineage.AiTabTitles(() => now);
+        var source = new BrowserSource(new BrowserSourceOptions
+        {
+            Domains = new DomainList(["orders.example.com", "chatgpt.com"]),
+            Refs = new RefRegistry(),
+            Listener = new PipeBrowserListener(name),
+            Clock = () => now,
+            AiTitles = titles,
+        });
+        var channel = Channel.CreateUnbounded<RawEvent>();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var run = source.RunAsync(channel.Writer, cts.Token);
+        Stream? host = null;
+        for (int i = 0; i < 50 && host == null; i++)
+            host = await BrowserPipe.TryConnectAsync(name, TimeSpan.FromMilliseconds(200), cts.Token);
+        Assert.NotNull(host);
+        await using (host)
+        {
+            await Framing.WriteAsync(host!, new JsonObject { ["type"] = "hello", ["browser"] = "msedge.exe", ["pid"] = 4242 });
+            await Framing.ReadAsync(host!).WaitAsync(TimeSpan.FromSeconds(10)); // the policy
+            var nav = BrowserEventMapTests.Click("navigate", url: "https://chatgpt.com/c/abc");
+            nav["title"] = "秘密の相談";
+            nav.Remove("el");
+            await Framing.WriteAsync(host!, new JsonObject { ["type"] = "events", ["events"] = new JsonArray(nav) });
+            await channel.Reader.ReadAsync(cts.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(source.ConnectedWithin(4242, "msedge.exe", TimeSpan.Zero));
+        }
+        await Wait.UntilAsync(() => !source.HasConnection(4242));
+        // the titles are kept; connected for the grace time after the drop, not after it
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "秘密の相談 - Microsoft Edge"));
+        Assert.True(source.ConnectedWithin(4242, "msedge.exe", PrivacyOptions.EventGrace));
+        now = now.AddSeconds(11);
+        Assert.False(source.ConnectedWithin(4242, "msedge.exe", PrivacyOptions.EventGrace));
+        Assert.True(source.ConnectedWithin(4242, "msedge.exe", PrivacyOptions.TableGrace));
+        Assert.False(source.ConnectedWithin(4242, "chrome.exe", PrivacyOptions.TableGrace));
+        await cts.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
     [Fact]
     public async Task ASecondRecorderCannotShareThePipeAndTheNameNeverLapses()
     {

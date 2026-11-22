@@ -246,8 +246,14 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
         }
         finally
         {
-            if (c != null) _connections.TryRemove(c, out _);
-            if (_connections.IsEmpty) options.AiTitles?.Clear(); // the extension is gone: nothing it reported is kept
+            if (c != null)
+            {
+                _connections.TryRemove(c, out _);
+                // what the extension reported stays known for the whole recording (in memory: events still held, and the
+                // element table saved later, are recognised by it); a browser it was connected to counts as connected a
+                // while longer (ConnectedWithin)
+                _dropped[c.Client.Exe] = options.Clock();
+            }
             await s.DisposeAsync().ConfigureAwait(false);
             UpdateHealth();
         }
@@ -263,6 +269,18 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
 
     /// <summary>A browser host of this browser process is connected (its page reports can still arrive).</summary>
     public bool HasConnection(int pid) => pid > 0 && _connections.Keys.Any(c => c.Client.Pid == pid);
+
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _dropped = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A connection for this browser process (<see cref="HasConnection(int, string)"/>), or the last connection
+    /// of a browser <paramref name="exe"/> dropped at most <paramref name="grace"/> ago: events held while it dropped,
+    /// and what is saved soon after, are still treated as seen with the extension.</summary>
+    public bool ConnectedWithin(int pid, string exe, TimeSpan grace)
+    {
+        if (HasConnection(pid, exe)) return true;
+        var name = Path.GetFileName(exe.Replace('\\', '/'));
+        return _dropped.TryGetValue(name, out var at) && options.Clock() - at <= grace;
+    }
 
     /// <summary>As <see cref="HasConnection(int)"/>, or a connection of a browser <paramref name="exe"/> whose host did not
     /// tell its pid (0): it may be that process.</summary>

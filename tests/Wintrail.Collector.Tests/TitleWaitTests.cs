@@ -56,39 +56,98 @@ public class TitleWaitTests
         Assert.Equal(new RawValue.Label("Microsoft Edge"), Assert.Single(t.FlushAll()).Event.After);
     }
 
+    private sealed class Catalog(Dictionary<string, ElementDescription> map) : IElementCatalog
+    {
+        public ElementDescription? Describe(string localRef) => map.GetValueOrDefault(localRef);
+    }
+
+    /// <summary>Runs the pipeline over <paramref name="events"/> with the extension connected, the titles it reported in
+    /// <paramref name="titles"/>, until the source is written and then stopped (the stop flushes what is held and saves the
+    /// element table). Returns the written lines and the saved element entries.</summary>
+    private static async Task<(string text, List<JsonObject> lines, List<Wintrail.Schema.ElementEntry> table)> Run(
+        List<RawEvent> events, Sources.Lineage.AiTabTitles titles, Func<DateTimeOffset> clock, IElementCatalog? catalog = null,
+        Func<RawEvent, bool>? waitForTitle = null, Func<Task, WatchedSink, Task>? until = null)
+    {
+        var saved = new List<Wintrail.Schema.ElementEntry>();
+        var sw = new StringWriter();
+        var src = new ScriptedSource(events);
+        using (var jsonl = new JsonlWriter(sw))
+        {
+            var watched = new WatchedSink(jsonl);
+            await new RecordingPipeline([src], new PipelineOptions
+            {
+                RecordingId = "rec-test",
+                Privacy = new PrivacyOptions
+                {
+                    AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, HashKey = new byte[32], AiTabTitles = titles,
+                    BrowserConnected = (exe, _, _) => exe == "msedge.exe",
+                },
+                Elements = catalog,
+                SaveElements = catalog == null ? null : t => saved.AddRange(t.elements),
+                WaitForTitle = waitForTitle,
+                Clock = clock,
+                Tick = ValueSettleTests.FastTick,
+            }, watched).RunUntilAsync(until?.Invoke(src.Written, watched) ?? src.Written);
+        }
+        var text = sw.ToString();
+        return (text, text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList(), saved);
+    }
+
+    private static RawEvent Fg(double s, string title) =>
+        new(SourceNames.WinEvent, T0.AddSeconds(s), "foreground", new RawSubject("Window") { Ref = "w1", Name = title, ClassName = "Chrome_WidgetWin_1" })
+        { App = Edge with { Title = title }, Payload = new JsonObject { ["kind"] = "Window", ["hwnd"] = "0x17C05B4" } };
+
     /// <summary>A window whose wait ran out (a page the extension never reports) does not wait again for 60 s: an AI
     /// chat opened in it meanwhile is written with the browser's name, never its raw title; a reported title is kept.</summary>
     [Fact]
-    public void DuringAWindowsCooldownAnUnreportedTitleIsWrittenAsTheBrowsersName()
+    public async Task DuringAWindowsCooldownAnUnreportedTitleIsWrittenAsTheBrowsersName()
     {
-        var clock = T0;
-        var titles = new Sources.Lineage.AiTabTitles(() => clock);
+        var now = T0;
+        var titles = new Sources.Lineage.AiTabTitles(() => now);
         titles.NotePage("msedge.exe", "Dashboard");
-        var f = new FusionStage(hold: TimeSpan.FromMilliseconds(1500))
-        {
-            WaitForTitle = e => e.App is { Title: { } t } a && titles.AwaitsTitle(a.Exe, e.Subject.Ref ?? e.Subject.TopLevelRef, t, TimeSpan.FromSeconds(3)),
-            UnreportedTitle = e => e.App is { Title: { } t } a && !titles.IsReported(a.Exe, t),
-        };
-        RawEvent Fg(double s, string title) =>
-            new(SourceNames.WinEvent, T0.AddSeconds(s), "foreground", new RawSubject("Window") { Ref = "w1", Name = title }) { App = Edge with { Title = title } };
-        List<FusedEvent> At(double s) { clock = T0.AddSeconds(s); return [.. f.FlushExpired(clock)]; }
+        DateTimeOffset Clock() { now = now.AddMilliseconds(100); return now; }
+        var (text, lines, _) = await Run(
+            [Fg(0, "New tab - Microsoft Edge"), Fg(5, Secret + " - Microsoft Edge"), Fg(10, "Dashboard - Microsoft Edge")], titles, Clock,
+            waitForTitle: e => e.App is { Title: { } t } a && titles.AwaitsTitle(a.Exe, e.Subject.Ref, t, TimeSpan.FromSeconds(3)),
+            until: (_, w) => w.WhenWritten(o => (string?)o["verb"] == "foreground" && ((string?)o["app"]!["title"])!.StartsWith("Dashboard", StringComparison.Ordinal)));
+        Assert.DoesNotContain(Secret, text);
+        Assert.Equal(["Microsoft Edge", "Microsoft Edge", "Dashboard - Microsoft Edge"],
+            lines.Where(o => (string?)o["verb"] == "foreground").Select(o => (string?)o["app"]!["title"]));
+    }
 
-        // a page the extension never reports: waits 3 s from when the wait was first asked (past the hold, at 2 s),
-        // then is written as the browser's name; the window's cooldown starts
-        f.Push(Fg(0, "New tab - Microsoft Edge"));
-        Assert.Empty(At(1.0));
-        Assert.Empty(At(2.0));
-        Assert.Empty(At(4.9));
-        var first = Assert.Single(At(5.1));
-        Assert.Equal("Microsoft Edge", first.Event.App!.Title);
-        // within the cooldown an AI chat opens: no wait, and its unreported title is not written
-        f.Push(Fg(6, Secret + " - Microsoft Edge"));
-        var chat = Assert.Single(At(7.6));
-        Assert.Equal("Microsoft Edge", chat.Event.App!.Title);
-        Assert.Equal("Microsoft Edge", chat.Event.Subject.Name);
-        // a reported title is written as it is, also within the cooldown
-        f.Push(Fg(10, "Dashboard - Microsoft Edge"));
-        Assert.Equal("Dashboard - Microsoft Edge", Assert.Single(At(11.6)).Event.App!.Title);
+    /// <summary>An event without a path gets its path from the catalog after fusion (WithKnownPath): the browser's root
+    /// pane named after an unreported page is the browser's name there too, and in the element table — the window's
+    /// title and the path steps; a reported title stays (an AI chat's is the site's name).</summary>
+    [Fact]
+    public async Task TheCatalogsPathAndTheElementTableNameNoUnreportedTitle()
+    {
+        var now = T0;
+        var titles = new Sources.Lineage.AiTabTitles(() => now);
+        titles.NotePage("msedge.exe", "受注一覧");
+        titles.Add("msedge.exe", "請求書の読み取り", "ChatGPT");
+        DateTimeOffset Clock() { now = now.AddMilliseconds(100); return now; }
+        ElementDescription Web(string page) => new(null, null, "Edit", null, "Chrome",
+            [new PathStepInfo("Pane", Name: page + " - Microsoft Edge"), new PathStepInfo("TabItem", Name: page), new PathStepInfo("Edit")],
+            "msedge.exe", "Chrome_WidgetWin_1", page + " and 1 more page - Profile 1 - Microsoft\u200b Edge");
+        var catalog = new Catalog(new() { ["e5"] = Web(Secret), ["e6"] = Web("受注一覧"), ["e7"] = Web("請求書の読み取り") });
+        RawEvent Focus(string r, double s) =>
+            new(SourceNames.Uia, T0.AddSeconds(s), "focus", new RawSubject("Element") { Ref = r, TopLevelRef = "w1", ControlType = "Edit" })
+            { App = Edge with { Title = "受注一覧 - Microsoft Edge" }, Payload = new JsonObject { ["kind"] = "Element", ["frameworkId"] = "Chrome" } };
+        var (text, lines, table) = await Run([Focus("e5", 0.1), Focus("e6", 0.2), Focus("e7", 0.3)], titles, Clock, catalog);
+        Assert.DoesNotContain(Secret, text);
+        Assert.DoesNotContain("請求書の読み取り", text);
+        var paths = lines.Where(o => (string?)o["verb"] == "focus").Select(o => (string?)o["subject"]!["path"]).ToList();
+        Assert.Equal("/Pane[@Name='Microsoft Edge']/TabItem[@Name='Microsoft Edge']/Edit", paths[0]);
+        Assert.Equal("/Pane[@Name='受注一覧 - Microsoft Edge']/TabItem[@Name='受注一覧']/Edit", paths[1]);
+        Assert.Equal("/Pane[@Name='ChatGPT - Microsoft Edge']/TabItem[@Name='ChatGPT']/Edit", paths[2]);
+        var json = string.Join("\n", table.Select(e => Wintrail.Schema.Json.serialize(e)));
+        Assert.DoesNotContain(Secret, json);
+        Assert.DoesNotContain("請求書の読み取り", json);
+        var e5 = table.Single(e => e.@ref == "e5");
+        Assert.Equal("Microsoft Edge", e5.descriptor.topLevel.title.Value);
+        Assert.Equal("Microsoft Edge", e5.descriptor.path.Value.Head.name.Value);
+        Assert.Equal("受注一覧 and 1 more page - Profile 1 - Microsoft\u200b Edge", table.Single(e => e.@ref == "e6").descriptor.topLevel.title.Value);
+        Assert.StartsWith("ChatGPT", table.Single(e => e.@ref == "e7").descriptor.topLevel.title.Value);
     }
 
     public enum Path { Stop, ValuesOn, ValuesOff, Pause }
