@@ -373,6 +373,40 @@ public class PrivacyFilterTests
     }
 
     [Fact]
+    public void AiTabTitlesReadProfilesConservativelyAndKnowTabStates()
+    {
+        var titles = new Sources.Lineage.AiTabTitles();
+        titles.Add("msedge.exe", "受注管理", "ChatGPT");
+        // a segment after the title is a profile only when it is one Chromium makes, or one learned for the browser
+        Assert.Equal("ChatGPT - Profile 1 - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - Profile 1 - Microsoft Edge"));
+        Assert.Equal("受注管理 - 受注一覧 - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - 受注一覧 - Microsoft Edge"));
+        Assert.Null(titles.SiteOf("msedge.exe", "受注管理 - 受注一覧 - Microsoft Edge"));
+        Assert.Equal("受注管理 - Sato - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - Sato - Microsoft Edge"));
+        titles.NoteProfile("msedge.exe", "Sato");
+        Assert.Equal("ChatGPT - Sato - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - Sato - Microsoft Edge"));
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "受注管理 - Sato - Microsoft Edge"));
+        Assert.Equal("受注管理 - Sato - Google Chrome", titles.Scrub("chrome.exe", "受注管理 - Sato - Google Chrome")); // per browser
+        // the tab strip's states after the title
+        Assert.Equal("ChatGPT - Audio playing", titles.Scrub("msedge.exe", "受注管理 - Audio playing"));
+        Assert.Equal("ChatGPT - Part of group 経理 - Memory usage - 120 MB", titles.Scrub("msedge.exe", "受注管理 - Part of group 経理 - Memory usage - 120 MB"));
+        Assert.Equal("受注管理 - 一覧 - Audio playing", titles.Scrub("msedge.exe", "受注管理 - 一覧 - Audio playing"));
+    }
+
+    [Fact]
+    public void AiTabTitlesLongerThanTheCompareLimitAreReplacedToo()
+    {
+        var titles = new Sources.Lineage.AiTabTitles();
+        var longTitle = "請求書の読み取りと集計 " + new string('長', 400);
+        // the extension capped it (300, "…"); the desktop shows it whole
+        titles.Add("msedge.exe", longTitle[..300] + "\u2026", "ChatGPT");
+        Assert.Equal("ChatGPT", titles.Scrub("msedge.exe", longTitle));
+        Assert.Equal("ChatGPT - Microsoft Edge", titles.Scrub("msedge.exe", longTitle + " - Microsoft Edge"));
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", longTitle + " and 1 more page - Profile 1 - Microsoft Edge"));
+        // the label cap (200 + "…") on the desktop side
+        Assert.Equal("ChatGPT", titles.Scrub("msedge.exe", PrivacyFilter.Redact(longTitle)[..200] + "\u2026"));
+    }
+
+    [Fact]
     public void CanonicalTitlesOfTheExtensionAndTheWindowAgree()
     {
         // the extension redacted, then capped at 300 ("…"); the window shows the raw title

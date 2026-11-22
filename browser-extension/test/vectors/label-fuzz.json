@@ -1,0 +1,2002 @@
+[
+  {"in":"xn--ftp://README.mdC:\\Users\\taroand 1 more page..Node.jsxn-->","out":"xn--ftp://readme.mdc:/Users/:name 1 more page..Node.jsxn-->"},
+  {"in":"https://K\nKテスト","out":"https://K\nKテスト"},
+  {"in":" – about:sato@example.com受注­","out":" – about:sato@example.com受注­"},
+  {"in":"%23/a b管理😀","out":"%23/a b管理😀"},
+  {"in":"\nsato@example.comq=sato taroZx9kQ2mNpL\r\n受注Node.js%23Profile 1@10.0.0.1//K","out":"\nsato@example.comq=sato taroZx9kQ2mNpL\r\n受注Node.js%23Profile 10.0.0.1//K"},
+  {"in":"Profile 1http:/…user:pw@admin:p@ss@.example","out":"Profile 1http:/…user:pw@admin:p@ss@.example"},
+  {"in":"3/4#、١٢","out":"3/4#、١٢"},
+  {"in":"xn--Profile 1HTTPS://v1.2\t😀","out":"xn--Profile 1HTTPS://v1.2\t😀"},
+  {"in":"%3D）>admin:p@ss@）http://about:view-source:­>　受注/","out":"%3D）>admin:p@ss@）http://about:view-source:­>　受注/"},
+  {"in":"javascript:\r\n١٢=token=SECRETedge://bit.lylocalhostNode.js١٢%3Dא","out":"javascript:\r\n١٢=token=SECRETedge://bit.lylocalhostNode.js١٢%3Dא"},
+  {"in":"10.0.0.1-ｃｏｍ","out":"10.0.0.1-ｃｏｍ"},
+  {"in":"/javascript:main.py | ?́​）[::1]x.com。<東京.大阪é","out":"/javascript: | ?́​）[::1]x.com。<東京.大阪é"},
+  {"in":"xn-- | file:///C:/view-source::8080ｈｔｔｐｓ：／／localhost<ｈｔｔｐｓ：／／","out":"xn-- | file:///C:/:id//localhost<ｈｔｔｐｓ：／／"},
+  {"in":"Node.js例え\tMicrosoft Edge\"א例えK受注́about: ..","out":"Node.js例え\tMicrosoft Edge\"א例えK受注́about: .."},
+  {"in":"\nxn--user:pw@file:///C:/_#/mailto:","out":"\nxn--user:pw@file:///C:/_#/:name"},
+  {"in":"%zz。data:image/png;base64,token=SECRET株式会社<\r\n10.0.0.1@","out":"%zz。data:image/png\r\n10.0.0.1@"},
+  {"in":"report final v2.pdfhttp:/about:file:///C:/sato@example.com株式会社example.co.jp","out":"report final v2.pdfhttp:/about:file:///C:/:email株式会社example.co.jp"},
+  {"in":"%23 ­ｈｔｔｐｓ：／／ｈｔｔｐｓ：／／%zz | ١٢‍","out":"%23 ­https://https://:name | ١٢‍"},
+  {"in":"-）[::1](﻿","out":"-）[::1](﻿"},
+  {"in":"%3Dß%23data:image/png;base64, — mailto:١٢abcdef0123456789abcdef","out":"%3Dß%23data:image/png;base64, — mailto:١٢abcdef0123456789abcdef"},
+  {"in":":8080」@　東京.大阪","out":":8080」@　東京.大阪"},
+  {"in":"%23[::1]main.py  .data:image/png;base64,‍","out":"%23[::1]main.py  .data:image/png;base64,‍"},
+  {"in":".jp東京.大阪(.examplé管理テスト𠮷野家v1.2。‍ftp://é","out":".jp東京.大阪(.examplé管理テスト𠮷野家v1.2。‍ftp://é"},
+  {"in":"'管理file:///C:/𠮷野家ｈｔｔｐｓ：／／","out":"'管理file:///C:/:name//"},
+  {"in":"<管理admin:p@ss@#/\t","out":"<管理admin:p@ss@#/\t"},
+  {"in":"⁠192.168.1.0main.pyß⁠blob:Microsoft Edge‍v1.2株式会社 – ","out":"⁠192.168.1.0main.pyß⁠blob:Microsoft Edge‍v1.2株式会社 – "},
+  {"in":"ｃｏｍ)/orders","out":"ｃｏｍ)/orders"},
+  {"in":"😀C:\\Users\\tarouser:pw@10.0.0.1:8080</\r\n%E3%81%3Dhttp:/..token=SECRET/orders","out":"😀C:\\Users\\tarouser:pw@10.0.0.1:8080</\r\n%E3%81%3Dhttp:/..token=SECRET/orders"},
+  {"in":"東京.大阪","out":"東京.大阪"},
+  {"in":")Zx9kQ2mNpL）?HTTPS:// Microsoft Edge株式会社 | ","out":")Zx9kQ2mNpL）?HTTPS:// Microsoft Edge株式会社 | "},
+  {"in":"éjavascript:例え<about:report final v2.pdfjavascript:v1.2abcdef0123456789abcdef;?」 | #","out":"éjavascript: | #"},
+  {"in":"株式会社//'?́>file:///C:/bit.lyZx9kQ2mNpL","out":"株式会社//'?́>file:///C:/bit.lyZx9kQ2mNpL"},
+  {"in":"%E3%81main.pyhttp:\\\\/a b受注例え́token=SECRET́'\r\nmain.py-LOCALHOST","out":"%E3%81main.pyhttp:\\\\/a b受注例え́token=SECRET́'\r\nmain.py-LOCALHOST"},
+  {"in":"-管理😀%3D:8080view-source:blob:﻿_）﻿","out":"-管理😀%3D:8080view-source:blob:﻿_）﻿"},
+  {"in":"… - /a b…>","out":"… - /a b…>"},
+  {"in":"Kftp://管理:8080.jp( ","out":"Kftp://管理:8080.jp( "},
+  {"in":"#view-source:́","out":"#view-source:́"},
+  {"in":"10.0.0.1? | ｃｏｍxn--http:// //­́  」­","out":"10.0.0.1? | ｃｏｍxn--http:// //­́  」­"},
+  {"in":"user:pw@%3F。https://","out":"user:pw@%3F。https://"},
+  {"in":" - ","out":" - "},
+  {"in":"😀10.0.0.1 <:8080","out":"😀10.0.0.1 <:8080"},
+  {"in":"ftp://テスト - HTTPS://HTTPS://(","out":"ftp://テスト - https://https://:name"},
+  {"in":"管理</a blocalhostテスト(…(..","out":"管理</a blocalhostテスト(…(.."},
+  {"in":"about:例え ١٢","out":"about:例え ١٢"},
+  {"in":"İ","out":"İ"},
+  {"in":"HTTPS://.jp例え","out":"HTTPS://.jp例え"},
+  {"in":"、テスト","out":"、テスト"},
+  {"in":".jp)v1.2#/。.example","out":".jp)v1.2#/。.example"},
+  {"in":"#/管理LOCALHOST// - /a breport final v2.pdf）/a bMicrosoft Edge","out":"#/管理LOCALHOST// - /a breport final v2.pdf）/a bMicrosoft Edge"},
+  {"in":"token=SECRET10.0.0.1%zz | https://http:///ordersabout:」ｈｔｔｐｓ：／／","out":"token=SECRET10.0.0.1%zz | https://http:///ordersabout:」ｈｔｔｐｓ：／／"},
+  {"in":"sato@example.com","out":"sato@example.com"},
+  {"in":"abcdef0123456789abcdefNode.jsProfile 1%23\\[::1]","out":"abcdef0123456789abcdefNode.jsProfile 1%23\\[::1]"},
+  {"in":"?&abcdef0123456789abcdef…192.168.1.0_東京.大阪=東京.大阪","out":"?&abcdef0123456789abcdef…192.168.1.0_東京.大阪=東京.大阪"},
+  {"in":"data:image/png;base64,）xn--edge://main.pyテスト」 – http:\\\\http:/[::1]","out":"data:image/png – http://http:/:name]"},
+  {"in":"İ<'(xn--abcdef0123456789abcdefZx9kQ2mNpL - 東京.大阪東京.大阪","out":"İ<'(xn--abcdef0123456789abcdefZx9kQ2mNpL - 東京.大阪東京.大阪"},
+  {"in":"𠮷野家token=SECRET —   10.0.0.1Microsoft Edge#İ‍>mailto:­","out":"𠮷野家token=SECRET —   10.0.0.1Microsoft Edge#İ‍>mailto:­"},
+  {"in":";Zx9kQ2mNpL","out":";Zx9kQ2mNpL"},
+  {"in":"😀\"）q=sato taroabout:data:image/png;base64,。%zzlocalhost//ftp://","out":"😀\"）q=sato taroabout:data:image/png"},
+  {"in":"テスト<\\K","out":"テスト<\\K"},
+  {"in":")C:\\Users\\taro）%3F\nxn--<","out":")C:\\Users\\taro）%3F\nxn--<"},
+  {"in":" — C:\\Users\\taro）é例えhttp://K😀:8080","out":" — C:\\Users\\taro）é例えhttp://K😀:8080"},
+  {"in":"\r\nNode.js%3Fmain.py data:image/png;base64,","out":"\r\nNode.js%3Fmain.py data:image/png"},
+  {"in":"。Profile 1localhostview-source:テスト","out":"。Profile 1localhostview-source:テスト"},
+  {"in":"%23例えlocalhost","out":"%23例えlocalhost"},
+  {"in":"\r\n – 受注admin:p@ss@mailto:LOCALHOSTabcdef0123456789abcdef\n%3D[::1]/  sato@example.com","out":"\r\n – 受注admin:p@ss@mailto:LOCALHOSTabcdef0123456789abcdef\n%3D[::1]/  sato@example.com"},
+  {"in":"http:\\\\mailto:%3Dexample.co.jpq=sato taro – ßdata:image/png;base64, ","out":"http://mailto:%3dexample.co.jpq=sato taro – ßdata:image/png "},
+  {"in":"ftp://","out":"ftp://"},
+  {"in":"'","out":"'"},
+  {"in":"example.co.jp管理https://#and 1 more pageZx9kQ2mNpL株式会社sato@example.comProfile 1́abcdef0123456789abcdefZx9kQ2mNpL","out":"example.co.jp管理https://#and 1 more pageZx9kQ2mNpL株式会社sato@example.comProfile 1́abcdef0123456789abcdefZx9kQ2mNpL"},
+  {"in":"/48213/","out":"/48213/"},
+  {"in":"abcdef0123456789abcdef\t⁠⁠）","out":"abcdef0123456789abcdef\t⁠⁠）"},
+  {"in":"KZx9kQ2mNpLbit.ly@K例えexample.co.jp%E3%81  例え","out":"KZx9kQ2mNpLbit.ly@K例えexample.co.jp%E3%81  例え"},
+  {"in":" q=sato taro#）/users/ß­%3D&","out":" q=sato taro#）/users/ß­%3D&"},
+  {"in":"株式会社١٢.jp' view-source:Microsoft Edgelocalhost́、HTTPS://view-source:%23","out":"株式会社١٢.jp' view-source:Microsoft Edgelocalhost́、HTTPS://view-source:%23"},
+  {"in":"C:\\Users\\taroMicrosoft EdgeProfile 1abcdef0123456789abcdef。","out":"C:\\Users\\taroMicrosoft EdgeProfile 1abcdef0123456789abcdef。"},
+  {"in":"\n😀//","out":"\n😀//"},
+  {"in":"ｈｔｔｐｓ：／／株式会社10.0.0.1Khttp:/Microsoft Edgeftp://)xn--","out":"ｈｔｔｐｓ：／／株式会社10.0.0.1Khttp:/Microsoft Edgeftp://)xn--"},
+  {"in":"abcdef0123456789abcdef/48213","out":"abcdef0123456789abcdef/48213"},
+  {"in":"<\" 」 | 𠮷野家3/4report final v2.pdf<」","out":"<\" 」 | 𠮷野家3/4report final v2.pdf<」"},
+  {"in":"= .examplehttps://­́　abcdef0123456789abcdefC:\\Users\\taro — '':8080 ","out":"= .examplehttps://­́　abcdef0123456789abcdefC:\\Users\\taro — '':8080 "},
+  {"in":" | ","out":" | "},
+  {"in":"C:\\Users\\taro例え…İ\"192.168.1.0","out":"C:\\Users\\taro例え…İ\"192.168.1.0"},
+  {"in":"­\t%E3%81ｈｔｔｐｓ：／／Profile 1\t","out":"­\t%E3%81ｈｔｔｐｓ：／／Profile 1\t"},
+  {"in":"192.168.1.0 – [::1]١٢éabout:\r\n例えhttp://;","out":"192.168.1.0 – [::1]١٢éabout:\r\n例えhttp://;"},
+  {"in":"10.0.0.1  Profile 1éx.com","out":"10.0.0.1  Profile 1éx.com"},
+  {"in":"admin:p@ss@ｃｏｍｈｔｔｐｓ：／／LOCALHOST ","out":"admin:p@ss@ｃｏｍｈｔｔｐｓ：／／LOCALHOST "},
+  {"in":"\\éREADME.mdtoken=SECRET#x.com\t","out":"\\éREADME.mdtoken=SECRET#x.com\t"},
+  {"in":"、 | ","out":"、 | "},
+  {"in":"&⁠#%3D:8080/48213%zzbit.ly3/4'token=SECRET'﻿","out":"&⁠#%3D:8080/48213%zzbit.ly3/4'token=SECRET'﻿"},
+  {"in":"#/⁠3/4:8080http:\\\\report final v2.pdfmailto:","out":"#/⁠3/4:8080http:\\\\report final v2.pdfmailto:"},
+  {"in":"‍éx.com3/4­file:///C://48213","out":"‍éx.com3/4­file:///C://:id"},
+  {"in":"%23/users/blob:","out":"%23/users/blob:"},
+  {"in":"edge://.jp&⁠éuser:pw@… | [::1]/users/%E3%81","out":"edge://… | [::1]/users/:name"},
+  {"in":"(%3Dfile:///C:/ß%23192.168.1.0.example>Profile 1東京.大阪Microsoft EdgeZx9kQ2mNpL&v1.2","out":"(%3Dfile:///C:/ß%23192.168.1.0.example>Profile 1東京.大阪Microsoft EdgeZx9kQ2mNpL&v1.2"},
+  {"in":"q=sato taro​","out":"q=sato taro​"},
+  {"in":"%23​😀%zzKlocalhostｃｏｍ@'‍","out":"%23​😀%zzKlocalhostｃｏｍ@'‍"},
+  {"in":" 。\r\n管理mailto:q=sato taroREADME.md é","out":" 。\r\n管理mailto:q=sato taroREADME.md é"},
+  {"in":"）/and 1 more page","out":"）/and 1 more page"},
+  {"in":"http:/file:///C:/@10.0.0.1́é)…𠮷野家edge://東京.大阪","out":"http://file:///:name/:email́é)…𠮷野家edge://東京.大阪"},
+  {"in":"­[::1]​file:///C:/ \r\ndata:image/png;base64,  /users/localhost/users/İmailto:mailto:","out":"­[::1]​file:///C:/ \r\ndata:image/png  /users/localhost/users/İmailto:mailto:"},
+  {"in":" &。ß//﻿Profile 1/ -   #…\"」","out":" &。ß//﻿Profile 1/ -   #…\"」"},
+  {"in":"10.0.0.1/users/Microsoft Edge𠮷野家%3Dhttp:/http://token=SECRETK(　?","out":"10.0.0.1/users/:name Edge𠮷野家%3Dhttp:/http://token=SECRETK(　?"},
+  {"in":"‍管理","out":"‍管理"},
+  {"in":"admin:p@ss@\n_:8080blob:","out":"admin:p@ss@\n_:8080blob:"},
+  {"in":"\nadmin:p@ss@=\"edge:// %3Fabout:","out":"\nadmin:p@ss@=\"edge:// %3Fabout:"},
+  {"in":"、)file:///C:/","out":"、)file:///C:/"},
+  {"in":" - /a b受注v1.2%3F)","out":" - /a b受注v1.2%3F)"},
+  {"in":"́<é\n  ///javascript:ｈｔｔｐｓ：／／xn--😀﻿⁠","out":"́<é\n  ///javascript:"},
+  {"in":"‍株式会社3/4 - ","out":"‍株式会社3/4 - "},
+  {"in":"&Profile 1Microsoft Edge‍//orders","out":"&Profile 1Microsoft Edge‍//orders"},
+  {"in":"mailto:⁠​","out":"mailto:⁠​"},
+  {"in":"@…、","out":"@…、"},
+  {"in":"x.com","out":"x.com"},
+  {"in":"[::1]#/main.pyadmin:p@ss@x.com%zz/users/​sato@example.com\\)data:image/png;base64, | ","out":"[example.com/:name/png, | "},
+  {"in":"blob:株式会社edge://受注","out":"blob:株式会社edge://受注"},
+  {"in":"abcdef0123456789abcdef<file:///C:/﻿file:///C:/. — %23、(token=SECRET.","out":"abcdef0123456789abcdef<file:///C:/﻿file:///C:/. — %23、(token=SECRET."},
+  {"in":"edge://http://HTTPS://file:///C:/http:/","out":"edge://http://:name//:name///:name/:name/"},
+  {"in":"…\"」\r\nİé..C:\\Users\\taro192.168.1.0about:user:pw@ｈｔｔｐｓ：／／","out":"…\"」\r\nİé..C:\\Users\\taro192.168.1.0about:user:pw@ｈｔｔｐｓ：／／"},
+  {"in":"blob:/users/）\"mailto:ｈｔｔｐｓ：／／́xn--𠮷野家/users/xn--","out":"blob:/users/）\"mailto:ｈｔｔｐｓ：／／́xn--𠮷野家/users/xn--"},
+  {"in":">…user:pw@README.mdZx9kQ2mNpL'#main.pylocalhostmailto:","out":">…user:pw@README.mdZx9kQ2mNpL'#main.pylocalhostmailto:"},
+  {"in":"192.168.1.0KK)http:\\\\ – token=SECRET/48213","out":"192.168.1.0KK)http:\\\\ – token=SECRET/48213"},
+  {"in":" ","out":" "},
+  {"in":"… – x.com…..3/4Zx9kQ2mNpL  ","out":"… – x.com…..3/4Zx9kQ2mNpL  "},
+  {"in":" — 東京.大阪/users/é…javascript:😀(́.jp/orders受注LOCALHOST ","out":" — 東京.大阪/users/é…javascript:"},
+  {"in":"\nlocalhostאxn--","out":"\nlocalhostאxn--"},
+  {"in":"K𠮷野家テスト\r\n/users/受注.😀éreport final v2.pdfxn--́","out":"K𠮷野家テスト\r\n/users/受注.😀éreport final v2.pdfxn--́"},
+  {"in":"⁠javascript:😀受注⁠http:/(%E3%81main.py/48213","out":"⁠javascript:"},
+  {"in":"http://%zz.= - @","out":"http://%zz.= - @"},
+  {"in":"\nuser:pw@README.md#x.comProfile 1%E3%81ßdata:image/png;base64,192.168.1.0","out":"\nuser:pw@README.md#x.comProfile 1%E3%81ßdata:image/png"},
+  {"in":"受注…x.comx.com","out":"受注…x.comx.com"},
+  {"in":"Kmailto:10.0.0.1view-source:[::1]」x.comq=sato taro&","out":"Kmailto:10.0.0.1view-source:[::1]」x.comq=sato taro&"},
+  {"in":"report final v2.pdf١٢ — \"token=SECRET\r\n\t","out":"report final v2.pdf١٢ — \"token=SECRET\r\n\t"},
+  {"in":"http:\\\\\"/\"?token=SECRET","out":"http:\\\\\"/\""},
+  {"in":"管理\nテスト-K","out":"管理\nテスト-K"},
+  {"in":"株式会社 sato@example.com١٢localhostProfile 1LOCALHOST&and 1 more page。data:image/png;base64,","out":"株式会社 sato@example.com١٢localhostProfile 1LOCALHOST&and 1 more page。data:image/png"},
+  {"in":".._Microsoft EdgeLOCALHOSThttp:/http:/_:8080İC:\\Users\\taroא - edge://","out":".._Microsoft EdgeLOCALHOSThttp:/http:/_:8080İC:\\Users\\taroא - edge://"},
+  {"in":"#localhost192.168.1.0","out":"#localhost192.168.1.0"},
+  {"in":";:8080C:\\Users\\taroREADME.mdblob:­>mailto:KK）受注/a b","out":";:8080C:\\Users\\taroREADME.mdblob:­>mailto:KK）受注/a b"},
+  {"in":"、‍>ftp://‍README.md\"Microsoft Edge | /a bLOCALHOST\t","out":"、‍>ftp://‍README.md\"Microsoft Edge | /a bLOCALHOST\t"},
+  {"in":"http:\\\\%3Dq=sato taro'‍sato@example.comadmin:p@ss@\t.jp","out":"http://%3dq=sato taro'‍sato@example.comadmin:p@ss@\t.jp"},
+  {"in":"main.pyexample.co.jp'ｈｔｔｐｓ：／／​.jp","out":"main.pyexample.co.jp'ｈｔｔｐｓ：／／​.jp"},
+  {"in":"http:/(3/4Node.js𠮷野家","out":"http://(3/4Node.js𠮷野家"},
+  {"in":"é。v1.2&%E3%81/a b​","out":"é。v1.2&%E3%81/a b​"},
+  {"in":"受注","out":"受注"},
+  {"in":"%E3%81İfile:///C:/…","out":"%E3%81İfile:///C:/:name"},
+  {"in":"ftp://%zzİ//<、//=main.py/users/%3D)README.md(","out":"ftp://%zzİ//<、//=main.py/users/%3D)README.md("},
+  {"in":"=)）view-source:%3F、http:/K_𠮷野家#/","out":"=)）view-source:%3F、http:/K_𠮷野家#/"},
+  {"in":"localhost）","out":"localhost）"},
+  {"in":"[::1]admin:p@ss@)/ordersfile:///C:/blob: | C:\\Users\\taroİ","out":"[::1]admin:p@ss@)/ordersfile:///C:/blob: | C:\\Users\\taroİ"},
+  {"in":" | Kand 1 more pagejavascript:http:// – 192.168.1.0　?","out":" | Kand 1 more pagejavascript:http:// – 192.168.1.0　?"},
+  {"in":"ßNode.js​İ | ","out":"ßNode.js​İ | "},
+  {"in":"token=SECRET%zzhttp:/ftp://)/a b>ß","out":"token=SECRET%zzhttp:/ftp://)/a b>ß"},
+  {"in":"Microsoft Edge\t;token=SECRET#C:\\Users\\taro) %3F192.168.1.0&","out":"Microsoft Edge\t;token=SECRET#C:\\Users\\taro) %3F192.168.1.0&"},
+  {"in":"\\..-view-source:token=SECRET –  ‍and 1 more page","out":"\\..-view-source:token=SECRET –  ‍and 1 more page"},
+  {"in":"example.co.jp」é）edge://","out":"example.co.jp」é）edge://"},
+  {"in":"and 1 more pageｃｏｍ/48213about:x.com#","out":"and 1 more pageｃｏｍ/48213about:x.com#"},
+  {"in":"/users/token=SECRETZx9kQ2mNpL-user:pw@  javascript:\"東京.大阪\r\n","out":"/users/token=SECRETZx9kQ2mNpL-user:pw@  javascript:\r\n"},
+  {"in":"Microsoft Edgehttp:\\\\//­管理 %E3%81&ｃｏｍ株式会社　","out":"Microsoft Edgehttp:\\\\//­管理 %E3%81&ｃｏｍ株式会社　"},
+  {"in":"192.168.1.0)[::1]ｃｏｍ/﻿user:pw@⁠","out":"192.168.1.0)[::1]ｃｏｍ/﻿user:pw@⁠"},
+  {"in":"、<受注𠮷野家​\r\n","out":"、<受注𠮷野家​\r\n"},
+  {"in":"́","out":"́"},
+  {"in":"אאMicrosoft Edge\\","out":"אאMicrosoft Edge\\"},
+  {"in":"user:pw@𠮷野家例え😀﻿év1.2view-source:?:8080http:\\\\abcdef0123456789abcdef）","out":"user:pw@𠮷野家例え😀﻿év1.2view-source:?:8080http:\\\\abcdef0123456789abcdef）"},
+  {"in":"\r\n」%E3%813/4\njavascript:\n)javascript:.exampleview-source:[::1]ｈｔｔｐｓ：／／」","out":"\r\n」%E3%813/4\njavascript:\n)javascript:"},
+  {"in":".","out":"."},
+  {"in":"\"HTTPS://א\r\n..blob:א  /orders…abcdef0123456789abcdefZx9kQ2mNpL","out":"\"HTTPS://א\r\n..blob:א  /orders…abcdef0123456789abcdefZx9kQ2mNpL"},
+  {"in":"%3F - sato@example.comC:\\Users\\taroadmin:p@ss@Profile 1q=sato taro%3F(東京.大阪/view-source:\"","out":"%3F - sato@example.comC:\\Users\\taroadmin:p@ss@Profile 1q=sato taro%3F(東京.大阪/view-source:\""},
+  {"in":";=。/orders.example）token=SECRET#//İ","out":";=。/orders.example）token=SECRET#//İ"},
+  {"in":">?.İftp:// ?%3D /48213","out":">?.İftp:// "},
+  {"in":"…mailto:例え;😀́\n","out":"…mailto:例え;😀́\n"},
+  {"in":"%23mailto:v1.2テストC:\\Users\\tarohttps://Zx9kQ2mNpL%23sato@example.com","out":"%23mailto:v1.2テストC:\\Users\\tarohttps://example.com"},
+  {"in":"token=SECRETsato@example.com😀'mailto:)","out":"token=SECRETsato@example.com😀'mailto:)"},
+  {"in":"/ /48213 | 。http:/ xn--","out":"/ /48213 | 。http:/ xn--"},
+  {"in":"=bit.lyview-source:﻿","out":"=bit.lyview-source:﻿"},
+  {"in":"אｈｔｔｐｓ：／／\\。#/） %zzNode.js10.0.0.1abcdef0123456789abcdef例えhttp:\\\\(","out":"אｈｔｔｐｓ：／／\\。#/） %zzNode.js10.0.0.1abcdef0123456789abcdef例えhttp://("},
+  {"in":"/orders\\abcdef0123456789abcdef%E3%813/4/:8080token=SECRETtoken=SECRETHTTPS:// — Zx9kQ2mNpL","out":"/orders\\abcdef0123456789abcdef%E3%813/4/:8080token=SECRETtoken=SECRETHTTPS:// — Zx9kQ2mNpL"},
+  {"in":"http:\\\\Kv1.2HTTPS://­&main.py","out":"http://kv1.2HTTPS://­&main.py"},
+  {"in":"&","out":"&"},
+  {"in":"@\n..) - v1.2\t192.168.1.0Microsoft Edge​http://、","out":"@\n..) - v1.2\t192.168.1.0Microsoft Edge​http://、"},
+  {"in":"/48213　　[::1] 。<","out":"/48213　　[::1] 。<"},
+  {"in":"\\…http://.​<)","out":"\\…http://.​<)"},
+  {"in":"、.example/a babout:[::1]edge://","out":"、.example/a babout:[::1]edge://"},
+  {"in":"admin:p@ss@http:\\\\Zx9kQ2mNpL株式会社main.pymain.py/orders　 Zx9kQ2mNpL.jpLOCALHOSTlocalhost","out":"admin:p@ss@http:\\\\Zx9kQ2mNpL株式会社main.pymain.py/orders　 Zx9kQ2mNpL.jpLOCALHOSTlocalhost"},
+  {"in":"管理edge://:8080 - user:pw@token=SECRETMicrosoft Edge。管理/","out":"管理edge://:8080 - user:pw@token=SECRETMicrosoft Edge。管理/"},
+  {"in":"report final v2.pdf/a bhttp://ß;。)́https://LOCALHOST.Profile 1","out":"report final v2.pdf/a bhttp://ß;。)́https://LOCALHOST.Profile 1"},
+  {"in":"%E3%81;LOCALHOST%3Fbit.ly%3F/orders\nmain.py<）report final v2.pdfv1.2%zz","out":"%E3%81;LOCALHOST%3Fbit.ly%3F/orders\nmain.py<）report final v2.pdfv1.2%zz"},
+  {"in":"​ｃｏｍ@\"data:image/png;base64,//.jp𠮷野家","out":"​ｃｏｍ@\"data:image/png"},
+  {"in":"'file:///C:/about:ftp://株式会社管理Zx9kQ2mNpL","out":"'file:///C:/:name//:name"},
+  {"in":"q=sato taroabout:​blob:\t'\r\n_","out":"q=sato taroabout:​blob:\t'\r\n_"},
+  {"in":"q=sato taroq=sato taro.jp東京.大阪blob:/48213data:image/png;base64,テストmain.py​token=SECRET3/4。","out":"q=sato taroq=sato taro.jp東京.大阪blob:/48213data:image/png"},
+  {"in":"http:///\r\n","out":"http:///\r\n"},
+  {"in":"\t(⁠ｈｔｔｐｓ：／／ \" - \n http:\\\\%zz","out":"\t(⁠ｈｔｔｐｓ：／／ \" - \n http://%zz"},
+  {"in":"́﻿10.0.0.1/ordersabout:ｈｔｔｐｓ：／／.éé⁠","out":"́﻿10.0.0.1/:name//.éé⁠"},
+  {"in":"%3D、١٢\n..report final v2.pdf/١٢K  – </a b","out":"%3D、١٢\n..report final v2.pdf/١٢K  – </a b"},
+  {"in":"管理?( — README.md192.168.1.0 – %zzand 1 more page","out":"管理?( — README.md192.168.1.0 – %zzand 1 more page"},
+  {"in":"管理","out":"管理"},
+  {"in":"/users/%zzLOCALHOST%3D́bit.ly - 」株式会社-","out":"/users/%zzLOCALHOST%3D́bit.ly - 」株式会社-"},
+  {"in":"/users/\r\n..אsato@example.com","out":"/users/\r\n..אsato@example.com"},
+  {"in":"ßview-source:","out":"ßview-source:"},
+  {"in":" – /ordersblob:\\\nİ」١٢","out":" – /ordersblob:\\\nİ」١٢"},
+  {"in":"受注README.mdxn--user:pw@10.0.0.1http:/\tsato@example.com;株式会社http://10.0.0.1","out":"受注README.mdxn--user:pw@10.0.0.1http:/\tsato@example.com;株式会社http://10.0.0.1"},
+  {"in":"受注\n#/192.168.1.0","out":"受注\n#/192.168.1.0"},
+  {"in":"about:blob:ｈｔｔｐｓ：／／ | …テストabcdef0123456789abcdef","out":"about:blob:ｈｔｔｐｓ：／／ | …テストabcdef0123456789abcdef"},
+  {"in":"view-source:mailto:K — LOCALHOSTtoken=SECRETxn--ｈｔｔｐｓ：／／","out":"view-source:mailto:K — LOCALHOSTtoken=SECRETxn--ｈｔｔｐｓ：／／"},
+  {"in":"😀HTTPS://١٢report final v2.pdf","out":"😀HTTPS://١٢report final v2.pdf"},
+  {"in":"%23;/users/#","out":"%23;/users/#"},
+  {"in":"%3D192.168.1.0q=sato taroxn--/users/⁠","out":"%3D192.168.1.0q=sato taroxn--/users/⁠"},
+  {"in":"example.co.jpreport final v2.pdfabcdef0123456789abcdefedge://>//..%E3%81/a bhttps://README.md>","out":"example.co.jpreport final v2.pdfabcdef0123456789abcdefedge://>//..%E3%81/a bhttps://README.md>"},
+  {"in":"Node.js%3D=株式会社@Profile 1、3/4C:\\Users\\tarobit.ly😀א","out":"Node.js%3D=株式会社@Profile 1、3/4C:\\Users\\tarobit.ly😀א"},
+  {"in":"\némain.py。ß/users/😀3/4  \r\n%3FC:\\Users\\taroabout:","out":"\némain.py。ß/users/😀3/4  \r\n%3FC:\\Users\\taroabout:"},
+  {"in":"%zz'sato@example.com%3Fx.combit.ly","out":"%zz'sato@example.com%3Fx.combit.ly"},
+  {"in":"#/a bhttp:\\\\é%3F%E3%81xn--_/orders）\n","out":"#/a bhttp:\\\\é%3F%E3%81xn--_/orders）\n"},
+  {"in":" – ","out":" – "},
+  {"in":"#/about:​","out":"#/about:​"},
+  {"in":"README.mdmain.pymailto:>admin:p@ss@","out":"README.mdmain.pymailto:>admin:p@ss@"},
+  {"in":"#sato@example.com","out":"#sato@example.com"},
+  {"in":"ß‍‍、\n'3/4?edge://\r\n#/Zx9kQ2mNpLé%3D","out":"ß‍‍、\n'3/4?edge://\r\n"},
+  {"in":"﻿、:8080 — ","out":"﻿、:8080 — "},
+  {"in":"http://","out":"http://"},
+  {"in":"main.py。-\r\n﻿file:///C:/İ­C:\\Users\\tarojavascript:.example -","out":"main.py。-\r\n﻿file:///C:/:name/Users/:name -"},
+  {"in":">edge://%zzテスト株式会社ｃｏｍ","out":">edge://%zzテスト株式会社ｃｏｍ"},
+  {"in":"Zx9kQ2mNpLhttp://(Node.jshttp://README.md）Node.js:8080K\n​","out":"Zx9kQ2mNpLhttp://(Node.jshttp://README.md）Node.js:8080K\n​"},
+  {"in":".examplehttp://:8080q=sato taro%23","out":".examplehttp://:8080q=sato taro%23"},
+  {"in":"）=Microsoft Edgemailto:‍@;..192.168.1.0/users/http://","out":"）=Microsoft Edgemailto:‍@;..192.168.1.0/users/http://"},
+  {"in":"HTTPS://%E3%81株式会社%23and 1 more page　Node.js\n%23;token=SECRET","out":"HTTPS://%E3%81株式会社%23and 1 more page　Node.js\n"},
+  {"in":"localhostv1.2%3F/users/","out":"localhostv1.2%3F/users/"},
+  {"in":"about: | ｃｏｍftp://admin:p@ss@example.co.jp\\sato@example.com\"?、𠮷野家\tREADME.md","out":"about: | comftp://example.co.jp/:email\"?、𠮷野家\tREADME.md"},
+  {"in":"Zx9kQ2mNpL:8080.管理3/4","out":"Zx9kQ2mNpL:8080.管理3/4"},
+  {"in":"/users//48213//q=sato tarox.comx.comx.com","out":"/users//48213//q=sato tarox.comx.comx.com"},
+  {"in":"%23_view-source:%E3%81","out":"%23_view-source:%E3%81"},
+  {"in":"́:8080 //）","out":"́:8080 //）"},
+  {"in":"q=sato taro」user:pw@C:\\Users\\taro​」","out":"q=sato taro」user:pw@C:\\Users\\taro​」"},
+  {"in":" - ｈｔｔｐｓ：／／/ordersREADME.md","out":" - ｈｔｔｐｓ：／／/ordersREADME.md"},
+  {"in":"𠮷野家.example/48213Microsoft Edge\té株式会社例え>","out":"𠮷野家.example/48213Microsoft Edge\té株式会社例え>"},
+  {"in":"data:image/png;base64, | view-source:","out":"data:image/png | view-source:"},
+  {"in":"/users/about: q=sato taro'ｈｔｔｐｓ：／／א'3/4&","out":"/users/about: q=sato taro'ｈｔｔｐｓ：／／א'3/4&"},
+  {"in":"README.mdｃｏｍview-source:」","out":"README.mdｃｏｍview-source:」"},
+  {"in":"report final v2.pdfdata:image/png;base64,data:image/png;base64,sato@example.com>\\localhostreport final v2.pdf","out":"report final v2.pdfdata:image/png;base64,data:image/png final v2.pdf"},
+  {"in":">」https://","out":">」https://"},
+  {"in":"　‍?⁠管理edge://%3F%zz%zz","out":"　‍?⁠管理edge://%3F%zz%zz"},
+  {"in":"[::1]。Profile 1http:\\\\)١٢/[::1]\"'sato@example.comfile:///C:/)」","out":"[::1]。Profile 1http:\\\\)١٢/[::1]\"'sato@example.comfile:///C:/)」"},
+  {"in":"١٢[::1])http:\\\\ – HTTPS://- 例え﻿","out":"١٢[::1])http:\\\\ – HTTPS://- 例え﻿"},
+  {"in":"\"view-source:view-source:𠮷野家>_\tview-source:","out":"\"view-source:view-source:𠮷野家>_\tview-source:"},
+  {"in":"ｃｏｍ_  Kuser:pw@[::1]、http://テスト受注>LOCALHOSTProfile 1/users/","out":"ｃｏｍ_  Kuser:pw@[::1]、http://テスト受注>LOCALHOSTProfile 1/users/"},
+  {"in":"  -  /users/..@bit.ly\t/48213😀/users/😀","out":"  -  /users/..@bit.ly\t/48213😀/users/😀"},
+  {"in":"Microsoft Edge__","out":"Microsoft Edge__"},
+  {"in":"(mailto:受注","out":"(mailto:受注"},
+  {"in":"3/4///a b","out":"3/4///a b"},
+  {"in":".例え","out":".例え"},
+  {"in":"data:image/png;base64,\\and 1 more page、例えHTTPS://","out":"data:image/png 1 more page、例えHTTPS://"},
+  {"in":"）é%3Fblob:ftp://\\","out":"）é%3Fblob:ftp://\\"},
+  {"in":"%3Fbit.ly","out":"%3Fbit.ly"},
+  {"in":"\\3/4C:\\Users\\taroｈｔｔｐｓ：／／","out":"\\3/4C:\\Users\\taroｈｔｔｐｓ：／／"},
+  {"in":"/report final v2.pdf","out":"/report final v2.pdf"},
+  {"in":"abcdef0123456789abcdef-﻿­‍/48213\\","out":"abcdef0123456789abcdef-﻿­‍/48213\\"},
+  {"in":"&.example\"","out":"&.example\""},
+  {"in":"=&192.168.1.0","out":"=&192.168.1.0"},
+  {"in":"/users/abcdef0123456789abcdefexample.co.jp例えtoken=SECRETéß","out":"/users/abcdef0123456789abcdefexample.co.jp例えtoken=SECRETéß"},
+  {"in":"data:image/png;base64,。ßreport final v2.pdfhttp://Profile 1」and 1 more page.","out":"data:image/png final v2.pdfhttp://Profile 1」and 1 more page."},
+  {"in":"view-source:localhost_/users/xn--C:\\Users\\taro","out":"view-source:localhost_/users/xn--C:\\Users\\taro"},
+  {"in":" http:/ß\\/orderséİfile:///C:/\r\nexample.co.jp","out":" http:/ß\\/orderséİfile:///C:/\r\nexample.co.jp"},
+  {"in":"#）株式会社file:///C:/about: — blob:。'?ß」http:/","out":"#）株式会社file:///C:/about: — blob:。'?ß」http:/"},
+  {"in":"Zx9kQ2mNpL﻿10.0.0.1javascript:;abcdef0123456789abcdefLOCALHOSTé","out":"Zx9kQ2mNpL﻿10.0.0.1javascript:;abcdef0123456789abcdefLOCALHOSTé"},
+  {"in":"'­bit.lyK - ）","out":"'­bit.lyK - ）"},
+  {"in":"管理192.168.1.0&」","out":"管理192.168.1.0&」"},
+  {"in":"http:/%E3%81report final v2.pdf//」data:image/png;base64,ｃｏｍtoken=SECRET/48213","out":"http://%e3%81report final v2.pdf//」data:image/png"},
+  {"in":"/orders>HTTPS://","out":"/orders>HTTPS://"},
+  {"in":"mailto:)…）","out":"mailto:)…）"},
+  {"in":")é&。localhostand 1 more pagesato@example.com）x.com//user:pw@","out":")é&。localhostand 1 more pagesato@example.com）x.com//:email"},
+  {"in":"‍😀 %E3%81例えblob:…http:/javascript:abcdef0123456789abcdef — ","out":"‍😀 %E3%81例えblob:…http://javascript:abcdef0123456789abcdef — "},
+  {"in":"́LOCALHOSTuser:pw@、 \"\\/48213x.com ）Profile 1","out":"́LOCALHOSTuser:pw@、 \"\\/48213x.com ）Profile 1"},
+  {"in":"and 1 more page — main.pyZx9kQ2mNpL）mailto:mailto:_.jp𠮷野家C:\\Users\\taro[::1]","out":"and 1 more page — main.pyZx9kQ2mNpL）mailto:mailto:_.jp𠮷野家C:\\Users\\taro[::1]"},
+  {"in":"view-source:.example/orders# example.co.jpdata:image/png;base64,١٢テスト","out":"view-source:.example/orders# example.co.jpdata:image/png;base64,١٢テスト"},
+  {"in":"[::1]\"<example.co.jpREADME.md⁠%3D管理>and 1 more pageｃｏｍ","out":"[::1]\"<example.co.jpREADME.md⁠%3D管理>and 1 more pageｃｏｍ"},
+  {"in":"、。","out":"、。"},
+  {"in":"/ordersé%3Fuser:pw@README.mdsato@example.commailto:。ｈｔｔｐｓ：／／\r\n","out":"/ordersé%3Fuser:pw@README.mdsato@example.commailto:。ｈｔｔｐｓ：／／\r\n"},
+  {"in":"about:%E3%81main.py%23x.comand 1 more page","out":"about:%E3%81main.py%23x.comand 1 more page"},
+  {"in":"é\n@Profile 110.0.0.1⁠#ftp://","out":"é\n@Profile 110.0.0.1⁠#ftp://"},
+  {"in":":8080株式会社\"README.md10.0.0.1例え — q=sato taro@%23mailto:example.co.jp","out":":8080株式会社\"README.md10.0.0.1例え — q=sato taro@%23mailto:example.co.jp"},
+  {"in":"_LOCALHOST」..","out":"_LOCALHOST」.."},
+  {"in":"blob:http:\\\\。10.0.0.1http:\\\\","out":"blob:http:\\\\。10.0.0.1http:\\\\"},
+  {"in":"𠮷野家v1.2localhost/48213、ｃｏｍéProfile 1\\  http:\\\\[::1]‍data:image/png;base64,","out":"𠮷野家v1.2localhost/48213、ｃｏｍéProfile 1\\  http:\\\\[::1]‍data:image/png;base64,"},
+  {"in":"https:// #\"view-source:javascript:main.py>bit.lyß","out":"https:// #\"view-source:javascript:"},
+  {"in":"例え//、）例えadmin:p@ss@xn--user:pw@.jpMicrosoft Edgehttps://<​","out":"例え//、）例えadmin:p@ss@xn--user:pw@.jpMicrosoft Edgehttps://<​"},
+  {"in":"javascript:  admin:p@ss@//edge://about:token=SECRET#/_C:\\Users\\taro","out":"javascript:"},
+  {"in":"README.md١٢﻿K𠮷野家q=sato taro、⁠LOCALHOST　́ ","out":"README.md١٢﻿K𠮷野家q=sato taro、⁠LOCALHOST　́ "},
+  {"in":"ß:8080?​","out":"ß:8080?​"},
+  {"in":"mailto:Zx9kQ2mNpLZx9kQ2mNpLabout:localhost;","out":"mailto:Zx9kQ2mNpLZx9kQ2mNpLabout:localhost;"},
+  {"in":"HTTPS://abcdef0123456789abcdef\n;sato@example.com<;%zz\"admin:p@ss@Zx9kQ2mNpL‍view-source:","out":"HTTPS://abcdef0123456789abcdef\n;sato@example.com<;%zz\"admin:p@ss@Zx9kQ2mNpL‍view-source:"},
+  {"in":"テスト@?𠮷野家­C:\\Users\\taro | 管理  株式会社。","out":"テスト@?𠮷野家­C:\\Users\\taro | 管理  株式会社。"},
+  {"in":"'data:image/png;base64,blob:v1.2","out":"'data:image/png"},
+  {"in":"data:image/png;base64, 株式会社­ｈｔｔｐｓ：／／é  𠮷野家","out":"data:image/png 株式会社­ｈｔｔｐｓ：／／é  𠮷野家"},
+  {"in":"192.168.1.0%zzlocalhost 、","out":"192.168.1.0%zzlocalhost 、"},
+  {"in":"\"mailto:data:image/png;base64,%E3%8110.0.0.1","out":"\"mailto:data:image/png"},
+  {"in":"%E3%81HTTPS:// - İ","out":"%E3%81HTTPS:// - İ"},
+  {"in":"about:&","out":"about:&"},
+  {"in":"'）192.168.1.0localhost%3Fblob:）‍/users/ – /48213́user:pw@…","out":"'）192.168.1.0localhost%3Fblob:）‍/users/ – /48213́user:pw@…"},
+  {"in":"/a b-Profile 1admin:p@ss@","out":"/a b-Profile 1admin:p@ss@"},
+  {"in":"192.168.1.0İbit.ly­http://#/Profile 1⁠%E3%81192.168.1.0","out":"192.168.1.0İbit.ly­http://#/Profile 1⁠%E3%81192.168.1.0"},
+  {"in":"Profile 1ｈｔｔｐｓ：／／　ß…","out":"Profile 1ｈｔｔｐｓ：／／　ß…"},
+  {"in":"main.py%23Node.js​\tC:\\Users\\taro株式会社","out":"main.py%23Node.js​\tC:\\Users\\taro株式会社"},
+  {"in":"10.0.0.1/orders - bit.ly","out":"10.0.0.1/orders - bit.ly"},
+  {"in":"HTTPS://","out":"HTTPS://"},
+  {"in":"C:\\Users\\taro﻿?١٢blob:​/orders\"١٢%3Fblob:","out":"C:\\Users\\taro﻿?١٢blob:​/orders\"١٢%3Fblob:"},
+  {"in":"⁠ — ..ｈｔｔｐｓ：／／sato@example.com.example」.jplocalhost","out":"⁠ — ..ｈｔｔｐｓ：／／sato@example.com.example」.jplocalhost"},
+  {"in":"。𠮷野家user:pw@​管理%23x.comabcdef0123456789abcdefhttps://‍\"","out":"。𠮷野家user:pw@​管理%23x.comabcdef0123456789abcdefhttps://‍\""},
+  {"in":" - http:// — Microsoft Edge⁠%3D\"́ - =","out":" - http:// — Microsoft Edge⁠%3D\"́ - ="},
+  {"in":"テストé/48213)%zz-éabout:­/48213..","out":"テストé/48213)%zz-éabout:­/48213.."},
+  {"in":"\nuser:pw@","out":"\nuser:pw@"},
+  {"in":"/users/­Node.js%3F%3D﻿3/4(LOCALHOST","out":"/users/­Node.js"},
+  {"in":"管理テスト/users/١٢　東京.大阪C:\\Users\\tarosato@example.com","out":"管理テスト/users/١٢　東京.大阪C:\\Users\\tarosato@example.com"},
+  {"in":"\\and 1 more page受注 \r\n　テストLOCALHOSTq=sato taro","out":"\\and 1 more page受注 \r\n　テストLOCALHOSTq=sato taro"},
+  {"in":"example.co.jp[::1]/users/­  …main.py/a bHTTPS:// - mailto:é、admin:p@ss@","out":"example.co.jp[::1]/users/­  …main.py/a bHTTPS:// - mailto:é、admin:p@ss@"},
+  {"in":"data:image/png;base64,x.coḿ-/48213 https://admin:p@ss@?'\\Zx9kQ2mNpLblob:%23","out":"data:image/png https://?'\\Zx9kQ2mNpLblob:%23"},
+  {"in":"https://&﻿管理","out":"https://&﻿管理"},
+  {"in":"é\\/ordersq=sato taro/users/3/4mailto:192.168.1.0​abcdef0123456789abcdefabcdef0123456789abcdefİ%E3%81<","out":"é\\/ordersq=sato taro/users/3/4mailto:192.168.1.0​abcdef0123456789abcdefabcdef0123456789abcdefİ%E3%81<"},
+  {"in":".abcdef0123456789abcdef%3D=Node.js١٢mailto:example.co.jp\"","out":".abcdef0123456789abcdef%3D=Node.js١٢mailto:example.co.jp\""},
+  {"in":" /48213","out":" /48213"},
+  {"in":"‍(<localhost  data:image/png;base64,=）Zx9kQ2mNpL例え","out":"‍(<localhost  data:image/png"},
+  {"in":"-K  ?//example.co.jp?\t#/(","out":"-K  ?//example.co.jp"},
+  {"in":"token=SECRET","out":"token=SECRET"},
+  {"in":"https:///48213😀sato@example.comhttp:\\\\é株式会社","out":"https:///48213😀sato@example.comhttp:\\\\é株式会社"},
+  {"in":"。受注/48213İ>[::1]blob:éadmin:p@ss@admin:p@ss@管理&","out":"。受注/48213İ>[::1]blob:éadmin:p@ss@admin:p@ss@管理&"},
+  {"in":"example.co.jp\t'%zz/48213javascript:bit.ly>data:image/png;base64, ","out":"example.co.jp\t'%zz/48213javascript:bit.ly>data:image/png "},
+  {"in":".example\"/ordershttps://:8080/orders=​xn--","out":".example\"/ordershttps://:8080/:q​xn--"},
+  {"in":".exampleREADME.md#/İZx9kQ2mNpLx.com管理İhttps://","out":".exampleREADME.md#/İZx9kQ2mNpLx.com管理İhttps://"},
+  {"in":"\"blob:http:/user:pw@𠮷野家","out":"\"blob:http:/𠮷野家"},
+  {"in":"..Profile 1report final v2.pdf⁠","out":"..Profile 1report final v2.pdf⁠"},
+  {"in":"_>:8080x.com[::1]א(​HTTPS://","out":"_>:8080x.com[::1]א(​HTTPS://"},
+  {"in":" - edge://abcdef0123456789abcdef https://xn--😀file:///C:/  -  bit.ly","out":" - edge://abcdef0123456789abcdef https://xn--😀file:///C:/  -  bit.ly"},
+  {"in":"\\Zx9kQ2mNpL[::1]token=SECRET>%23","out":"\\Zx9kQ2mNpL[::1]token=SECRET>%23"},
+  {"in":"‍file:///C:/xn--。 | data:image/png;base64,mailto:_ README.md管理bit.lyHTTPS://東京.大阪","out":"‍file:///C:/xn--。 | data:image/png README.md管理bit.lyHTTPS://東京.大阪"},
+  {"in":"́sato@example.com﻿テスト株式会社view-source://mailto:..data:image/png;base64,😀 - \"=","out":"́sato@example.com﻿テスト株式会社view-source://mailto:..data:image/png,😀 - \"="},
+  {"in":"\nview-source:/users/main.pyreport final v2.pdf? /README.mdテストdata:image/png;base64,ｃｏｍ…10.0.0.1","out":"\nview-source:/users/main.pyreport final v2.pdf? /README.mdテストdata:image/png"},
+  {"in":"\t\thttp:\\\\example.co.jp@//ｃｏｍREADME.md　>","out":"\t\thttp:\\\\//ｃｏｍREADME.md　>"},
+  {"in":"#/例えview-source:Node.js-=/users/; – ","out":"#/例えview-source:Node.js-=/users/; – "},
+  {"in":"😀","out":"😀"},
+  {"in":"->token=SECRETC:\\Users\\taro/users/http:/ — ​","out":"->token=SECRETC:\\Users\\taro/users/http:/ — ​"},
+  {"in":"data:image/png;base64,mailto:é­?.jp?」…","out":"data:image/png"},
+  {"in":":8080192.168.1.0%3D。­C:\\Users\\taro😀。","out":":8080192.168.1.0%3D。­C:\\Users\\taro😀。"},
+  {"in":"﻿q=sato taro.jphttp:\\\\.example | example.co.jpProfile 1 ","out":"﻿q=sato taro.jphttp:\\\\.example | example.co.jpProfile 1 "},
+  {"in":"-受注  q=sato taro」\\","out":"-受注  q=sato taro」\\"},
+  {"in":"C:\\Users\\taro(edge://.jp%3Ftoken=SECRET","out":"C:\\Users\\taro(edge://.jp%3Ftoken=SECRET"},
+  {"in":"user:pw@-‍https://192.168.1.0 @","out":"user:pw@-‍https://192.168.1.0 @"},
+  {"in":"http://#\r\n","out":"http://#\r\n"},
+  {"in":"Profile 1","out":"Profile 1"},
+  {"in":"3/4Zx9kQ2mNpLhttps://株式会社","out":"3/4Zx9kQ2mNpLhttps://株式会社"},
+  {"in":"sato@example.com","out":"sato@example.com"},
+  {"in":"é\n'..Node.js東京.大阪株式会社blob:token=SECRET例えKadmin:p@ss@","out":"é\n'..Node.js東京.大阪株式会社blob:token=SECRET例えKadmin:p@ss@"},
+  {"in":"é.._","out":"é.._"},
+  {"in":"report final v2.pdf#q=sato taro — blob:#/","out":"report final v2.pdf — blob:#/"},
+  {"in":" – /users/受注١٢=/https://ｈｔｔｐｓ：／／_Microsoft Edgeadmin:p@ss@İ　","out":" – /users/受注١٢=/https://ｈｔｔｐｓ：／／_Microsoft Edgeadmin:p@ss@İ　"},
+  {"in":"́.exampleabcdef0123456789abcdefabout:﻿/orders192.168.1.0","out":"́.exampleabcdef0123456789abcdefabout:﻿/orders192.168.1.0"},
+  {"in":"HTTPS://README.md\\管理/a b﻿/48213」C:\\Users\\tarobit.lyhttps://&C:\\Users\\taro﻿","out":"https://readme.md/:name/a b﻿/48213」C:\\Users\\tarobit.lyhttps://&c:/Users/:name﻿"},
+  {"in":"edge://\tlocalhost﻿­テスト%zzmailto:-😀","out":"edge://\tlocalhost﻿­テスト%zzmailto:-😀"},
+  {"in":"\n","out":"\n"},
+  {"in":"10.0.0.1 例え。report final v2.pdf/orders","out":"10.0.0.1 例え。report final v2.pdf/orders"},
+  {"in":"mailto:README.md(ftp://192.168.1.0Microsoft Edge%3Ftoken=SECRETlocalhost","out":"mailto:README.md(ftp://192.168.1.0Microsoft Edge"},
+  {"in":"/users/view-source:Microsoft Edge10.0.0.1edge://README.mdhttps://","out":"/users/view-source:Microsoft Edge10.0.0.1edge://README.mdhttps://"},
+  {"in":"abcdef0123456789abcdef.exampleview-source:\r\n١٢?","out":"abcdef0123456789abcdef.exampleview-source:\r\n١٢?"},
+  {"in":"東京.大阪.exampleK…mailto:  >README.mdmailto:株式会社data:image/png;base64,管理&","out":"東京.大阪.exampleK…mailto:  >README.mdmailto:株式会社data:image/png"},
+  {"in":"東京.大阪- %E3%81é(.example%E3%81.example – 受注.x.com","out":"東京.大阪- %E3%81é(.example%E3%81.example – 受注.x.com"},
+  {"in":"」:8080//%E3%81Profile 1report final v2.pdf 株式会社/48213;Zx9kQ2mNpL","out":"」:8080//%E3%81Profile 1report final v2.pdf 株式会社/48213;Zx9kQ2mNpL"},
+  {"in":"admin:p@ss@>->Microsoft Edge%3D​́😀　\r\nß」\\","out":"admin:p@ss@>->Microsoft Edge%3D​́😀　\r\nß」\\"},
+  {"in":"HTTPS://⁠","out":"HTTPS://⁠"},
+  {"in":"#///#/😀and 1 more page","out":"#///#/😀and 1 more page"},
+  {"in":"א.jp…Profile 110.0.0.1http:\\\\","out":"א.jp…Profile 110.0.0.1http:\\\\"},
+  {"in":"http://\"　Node.jsテストdata:image/png;base64,ßuser:pw@%23sato@example.comhttp://\"..","out":"http://\"　Node.jsテストdata:image/png"},
+  {"in":"Profile 1HTTPS://=file:///C:/ 3/4.jpabout:;ftp://、éq=sato taro）","out":"Profile 1HTTPS://=file:///C:/ 3/4.jpabout:）"},
+  {"in":"%3Fhttp:\\\\%E3%81   ","out":"%3Fhttp:\\\\%E3%81   "},
+  {"in":"İfile:///C:/README.mdsato@example.comtoken=SECRET= | https://管理192.168.1.0//%3Fｈｔｔｐｓ：／／١٢","out":"İfile:///C:/:q | https://管理192.168.1.0//%3Fｈｔｔｐｓ：／／١٢"},
+  {"in":"テストxn--Zx9kQ2mNpL//sato@example.comProfile 1Node.js'","out":"テストxn--Zx9kQ2mNpL//sato@example.comProfile 1Node.js'"},
+  {"in":"管理é | HTTPS://  ?javascript:LOCALHOSTZx9kQ2mNpLabcdef0123456789abcdef　.example例え – ","out":"管理é | HTTPS://  ?javascript: – "},
+  {"in":"//例えéé\\é192.168.1.0١٢ <javascript:","out":"//例えéé\\é192.168.1.0١٢ <javascript:"},
+  {"in":"edge://管理%3FMicrosoft Edge","out":"edge://管理%3FMicrosoft Edge"},
+  {"in":"é?/orders\r\n管理","out":"é?/orders\r\n管理"},
+  {"in":"Zx9kQ2mNpLjavascript:éLOCALHOST3/4」sato@example.comx.com","out":"Zx9kQ2mNpLjavascript:éLOCALHOST3/4」sato@example.comx.com"},
+  {"in":"%3Fview-source:‍token=SECRET","out":"%3Fview-source:‍token=SECRET"},
+  {"in":"١٢́README.mdMicrosoft Edge受注.example=xn--3/4[::1]view-source:","out":"١٢́README.mdMicrosoft Edge受注.example=xn--3/4[::1]view-source:"},
+  {"in":"report final v2.pdf192.168.1.0HTTPS://admin:p@ss@http://😀_localhost例え","out":"report final v2.pdf192.168.1.0https://http://:name"},
+  {"in":"%23<)","out":"%23<)"},
+  {"in":"192.168.1.0١٢_﻿HTTPS://","out":"192.168.1.0١٢_﻿HTTPS://"},
+  {"in":"README.md%E3%81","out":"README.md%E3%81"},
+  {"in":"[::1]","out":"[::1]"},
+  {"in":" – user:pw@.jp\\(受注","out":" – user:pw@.jp\\(受注"},
+  {"in":"#\n10.0.0.1(.Microsoft Edge_‍#/\r\n١٢#HTTPS://","out":"#\n10.0.0.1(.Microsoft Edge_‍#/\r\n١٢#HTTPS://"},
+  {"in":":8080-[::1]localhost.jp","out":":8080-[::1]localhost.jp"},
+  {"in":"受注3/4ｈｔｔｐｓ：／／","out":"受注3/4ｈｔｔｐｓ：／／"},
+  {"in":"data:image/png;base64,xn--example.co.jpjavascript:","out":"data:image/png"},
+  {"in":"http:\\\\:8080 main.py東京.大阪LOCALHOST","out":"http://:8080 main.py東京.大阪LOCALHOST"},
+  {"in":"受注#blob:%3D\" |   ​http:\\\\HTTPS:///ordersx.comhttp:/","out":"受注#blob:%3D\" |   ​http://https:///:name/"},
+  {"in":"﻿%3D","out":"﻿%3D"},
+  {"in":"main.py​xn--ftp://http:\\\\v1.2é\"","out":"main.py​xn--ftp://http://v1.2é\""},
+  {"in":"é\r\n、東京.大阪LOCALHOSThttp:/İ١٢%zz","out":"é\r\n、東京.大阪LOCALHOSThttp:/İ١٢%zz"},
+  {"in":"株式会社ｃｏｍ","out":"株式会社ｃｏｍ"},
+  {"in":"localhost","out":"localhost"},
+  {"in":"q=sato taro..%3F10.0.0.1́-10.0.0.1/a bxn--v1.2main.py。","out":"q=sato taro..%3F10.0.0.1́-10.0.0.1/a bxn--v1.2main.py。"},
+  {"in":"view-source:ｈｔｔｐｓ：／／例え//../éｃｏｍblob:=@admin:p@ss@١٢10.0.0.1","out":"view-source:ｈｔｔｐｓ：／／例え//../éｃｏｍblob:=@admin:p@ss@١٢10.0.0.1"},
+  {"in":"LOCALHOSTbit.lymain.py","out":"LOCALHOSTbit.lymain.py"},
+  {"in":"user:pw@","out":"user:pw@"},
+  {"in":"/users/。?abcdef0123456789abcdefİhttp:/https://テスト.example","out":"/users/。?abcdef0123456789abcdefİhttp://https://:name"},
+  {"in":"﻿report final v2.pdf%3Fé'」%3D//） - 株式会社","out":"﻿report final v2.pdf'」%3D//） - 株式会社"},
+  {"in":"edge://bit.lyテストedge://C:\\Users\\taro - ","out":"edge://bit.lyテストedge://C:\\Users\\taro - "},
+  {"in":"user:pw@.. v1.2Microsoft Edge 10.0.0.1&","out":"user:pw@.. v1.2Microsoft Edge 10.0.0.1&"},
+  {"in":"株式会社Zx9kQ2mNpLftp:///users/\r\nİsato@example.com – é","out":"株式会社Zx9kQ2mNpLftp:///users/\r\nİsato@example.com – é"},
+  {"in":"KMicrosoft Edgeｃｏｍsato@example.com#/x.com..?́%3D?﻿","out":"KMicrosoft Edgeｃｏｍsato@example.com"},
+  {"in":"ｃｏｍmailto:é","out":"ｃｏｍmailto:é"},
+  {"in":"東京.大阪。README.md#/Node.jsテストtoken=SECRET","out":"東京.大阪。README.md"},
+  {"in":"3/4","out":"3/4"},
+  {"in":"）管理localhost株式会社%E3%81about:","out":"）管理localhost株式会社%E3%81about:"},
+  {"in":"=about:.examplejavascript:example.co.jp\t。 abcdef0123456789abcdefLOCALHOST」C:\\Users\\taro//orders","out":"=about:.examplejavascript:example.co.jp\t。 abcdef0123456789abcdefLOCALHOST」C:\\Users\\taro//orders"},
+  {"in":"report final v2.pdf.jp😀受注Node.jsß192.168.1.0/users/edge://","out":"report final v2.pdf.jp😀受注Node.jsß192.168.1.0/users/:name//"},
+  {"in":"mailto: - Zx9kQ2mNpLNode.js-'­Microsoft Edge.example-edge:// - ","out":"mailto: - Zx9kQ2mNpLNode.js-'­Microsoft Edge.example-edge:// - "},
+  {"in":"@bit.ly:8080%zz'","out":"@bit.ly:8080%zz'"},
+  {"in":" — view-source:é%3Fexample.co.jpdata:image/png;base64,/48213 – 😀%E3%81and 1 more page..http://","out":" — view-source:é%3Fexample.co.jpdata:image/png;base64,/48213 – 😀%E3%81and 1 more page..http://"},
+  {"in":"-","out":"-"},
+  {"in":" admin:p@ss@abcdef0123456789abcdef[::1]…?https://3/4受注LOCALHOSTｃｏｍ­example.co.jpא","out":" admin:p@ss@abcdef0123456789abcdef[::1]…?https://3/:id受注LOCALHOSTｃｏｍ­example.co.jpא"},
+  {"in":"﻿/users/ - ⁠x.com//192.168.1.0‍İ[::1]C:\\Users\\tarohttp:\\\\<ftp://","out":"﻿/users/ - ⁠x.com//:id‍İ[::1]C:\\Users\\tarohttp:\\\\<ftp://"},
+  {"in":"。and 1 more pagefile:///C:/%3F — ","out":"。and 1 more pagefile:///C:/%3F — "},
+  {"in":"、\"\r\nｈｔｔｐｓ：／／  10.0.0.1 | 受注テスト\t","out":"、\"\r\nｈｔｔｐｓ：／／  10.0.0.1 | 受注テスト\t"},
+  {"in":" v1.2HTTPS://","out":" v1.2HTTPS://"},
+  {"in":"…main.py  ","out":"…main.py  "},
+  {"in":"\r\n　>","out":"\r\n　>"},
+  {"in":"）😀","out":"）😀"},
+  {"in":"example.co.jp」http:/%23?","out":"example.co.jp」http://%23"},
+  {"in":"token=SECRET#ftp://","out":"token=SECRET#ftp://"},
+  {"in":" ⁠/a b","out":" ⁠/a b"},
+  {"in":"https:///48213/́%3D…","out":"https:///48213/́%3D…"},
+  {"in":"/users/ –  – admin:p@ss@LOCALHOST%zz_(user:pw@?","out":"/users/ –  – admin:p@ss@LOCALHOST%zz_(user:pw@?"},
+  {"in":":8080=admin:p@ss@#//users/.examplesato@example.com\r\n","out":":8080=admin:p@ss@#//users/.examplesato@example.com\r\n"},
+  {"in":";10.0.0.1&[::1]…⁠́#%3DMicrosoft Edge東京.大阪[::1]受注&","out":";10.0.0.1"},
+  {"in":"א​受注 — report final v2.pdf́\nhttp://﻿　","out":"א​受注 — report final v2.pdf́\nhttp://﻿　"},
+  {"in":"/users/[::1]3/4%3DZx9kQ2mNpLhttp:/١٢ | 𠮷野家","out":"/users/[::1]3/4%3DZx9kQ2mNpLhttp:/١٢ | 𠮷野家"},
+  {"in":"#/edge://http://）\r\né' — テスト","out":"#/edge://http://）\r\né' — テスト"},
+  {"in":"3/4>、אabout:HTTPS://&bit.lyexample.co.jp𠮷野家‍.example","out":"3/4>、אabout:HTTPS://&bit.lyexample.co.jp𠮷野家‍.example"},
+  {"in":"-#/.user:pw@#、́」(","out":"-#/.user:pw@#、́」("},
+  {"in":"README.md\r\n?Ké  ）\\　","out":"README.md\r\n?Ké  ）\\　"},
+  {"in":"𠮷野家.jp.jp'<blob:C:\\Users\\taroZx9kQ2mNpLİ😀\t受注株式会社","out":"𠮷野家.jp.jp'<blob:C:\\Users\\taroZx9kQ2mNpLİ😀\t受注株式会社"},
+  {"in":"Node.jsK","out":"Node.jsK"},
+  {"in":"javascript:١٢","out":"javascript:"},
+  {"in":"テスト","out":"テスト"},
+  {"in":"\t。𠮷野家>_ data:image/png;base64,example.co.jpbit.ly.example10.0.0.1受注report final v2.pdf ","out":"\t。𠮷野家>_ data:image/png final v2.pdf "},
+  {"in":"q=sato taro例えuser:pw@abcdef0123456789abcdef\\ Microsoft Edge","out":"q=sato taro例えuser:pw@abcdef0123456789abcdef\\ Microsoft Edge"},
+  {"in":"10.0.0.1localhosthttps://#/.例え> – Zx9kQ2mNpLé","out":"10.0.0.1localhosthttps://#/.例え> – Zx9kQ2mNpLé"},
+  {"in":"ß）­א>report final v2.pdf - ","out":"ß）­א>report final v2.pdf - "},
+  {"in":"and 1 more page%E3%81）edge://sato@example.com﻿//İß >192.168.1.0。","out":"and 1 more page%E3%81）edge://example.com﻿//İß >192.168.1.0。"},
+  {"in":":8080受注𠮷野家​","out":":8080受注𠮷野家​"},
+  {"in":"/users/‍」管理 | ‍","out":"/users/‍」管理 | ‍"},
+  {"in":"x.commailto::8080。受注192.168.1.0user:pw@⁠  token=SECRETjavascript:HTTPS://","out":"x.commailto::8080。受注192.168.1.0user:pw@⁠  token=SECRETjavascript:HTTPS://"},
+  {"in":" ­https://_>‍v1.2","out":" ­https://_>‍v1.2"},
+  {"in":"） ​\t — mailto:/Microsoft EdgeLOCALHOSTmain.pyblob:\n","out":"） ​\t — mailto:/Microsoft EdgeLOCALHOSTmain.pyblob:\n"},
+  {"in":"token=SECRET」/a b%3Dｃｏｍ%3D","out":"token=SECRET」/a b%3Dｃｏｍ%3D"},
+  {"in":"/users/😀é[::1]","out":"/users/😀é[::1]"},
+  {"in":"Node.jsand 1 more page𠮷野家..）ｃｏｍ\"http:\\\\%E3%81受注.jp_、","out":"Node.jsand 1 more page𠮷野家..）ｃｏｍ\"http:\\\\%E3%81受注.jp_、"},
+  {"in":"）10.0.0.1javascript:?/orders","out":"）10.0.0.1javascript:?/orders"},
+  {"in":"'\n","out":"'\n"},
+  {"in":"report final v2.pdf受注ß[::1]>%23view-source:","out":"report final v2.pdf受注ß[::1]>%23view-source:"},
+  {"in":"view-source:HTTPS://https://١٢and 1 more page/ordersv1.2report final v2.pdfC:\\Users\\taroİ=","out":"view-source:https://https://:name 1 more page/ordersv1.2report final v2.pdfC:\\Users\\taroİ="},
+  {"in":"localhostlocalhosté﻿view-source:テストhttps://管理","out":"localhostlocalhosté﻿view-source:テストhttps://管理"},
+  {"in":"%zzC:\\Users\\tarohttp://\"例えmain.py&​","out":"%zzC:\\Users\\tarohttp://\"例えmain.py&​"},
+  {"in":"株式会社q=sato taro­ – http:/ '","out":"株式会社q=sato taro­ – http:/ '"},
+  {"in":"main.pý>admin:p@ss@http:\\\\>","out":"main.pý>admin:p@ss@http:\\\\>"},
+  {"in":"%3Dabcdef0123456789abcdef　main.pyhttp:\\\\Profile 1report final v2.pdfNode.jsexample.co.jp | ","out":"%3Dabcdef0123456789abcdef　main.pyhttp:\\\\Profile 1report final v2.pdfNode.jsexample.co.jp | "},
+  {"in":"blob:<例え10.0.0.1C:\\Users\\taro","out":"blob:<例え10.0.0.1C:\\Users\\taro"},
+  {"in":"𠮷野家","out":"𠮷野家"},
+  {"in":"file:///C:/","out":"file:///C:/"},
+  {"in":"Profile 1  ​/users/","out":"Profile 1  ​/users/"},
+  {"in":" — ","out":" — "},
+  {"in":"。xn--.jp​bit.lyテスト - main.py\n[::1]https://10.0.0.1mailto:","out":"。xn--.jp​bit.lyテスト - main.py\n[::1]https://10.0.0.1mailto:"},
+  {"in":"株式会社受注١٢report final v2.pdfא١٢&」and 1 more pageé⁠","out":"株式会社受注١٢report final v2.pdfא١٢&」and 1 more pageé⁠"},
+  {"in":"管理\t blob:Node.jshttps://@管理…‍bit.ly3/4","out":"管理\t blob:Node.jshttps://管理…‍bit.ly3/4"},
+  {"in":"/orders١٢mailto:­user:pw@éK%3D١٢<‍","out":"/orders١٢mailto:­user:pw@éK%3D١٢<‍"},
+  {"in":"user:pw@Microsoft Edge - &x.commailto:abcdef0123456789abcdef","out":"user:pw@Microsoft Edge - &x.commailto:abcdef0123456789abcdef"},
+  {"in":"admin:p@ss@😀ｈｔｔｐｓ：／／😀/」ßé。١٢Profile 1K","out":"admin:p@ss@😀ｈｔｔｐｓ：／／😀/」ßé。١٢Profile 1K"},
+  {"in":"ｈｔｔｐｓ：／／́_。","out":"ｈｔｔｐｓ：／／́_。"},
+  {"in":"テストabout:é\"README.md=blob:? - =and 1 more page","out":"テストabout:é\"README.md=blob:? - =and 1 more page"},
+  {"in":"\n%23https://@(file:///C:/report final v2.pdfabcdef0123456789abcdef3/4<́>‍K","out":"\n%23https://@(file:///C:/report final v2.pdfabcdef0123456789abcdef3/4<́>‍K"},
+  {"in":"ｈｔｔｐｓ：／／about:","out":"ｈｔｔｐｓ：／／about:"},
+  {"in":" – v1.2view-source:=/a bmain.pyreport final v2.pdf\"","out":" – v1.2view-source:=/a bmain.pyreport final v2.pdf\""},
+  {"in":"́、view-source:😀.examplehttps://.jpjavascript:","out":"́、view-source:😀.examplehttps://.jpjavascript:"},
+  {"in":" — edge:////﻿http://%3Dabout:ｈｔｔｐｓ：／／bit.lyｈｔｔｐｓ：／／ｈｔｔｐｓ：／／ｃｏｍuser:pw@","out":" — edge:////﻿http://%3dabout:https://:name//:name//:email"},
+  {"in":"株式会社","out":"株式会社"},
+  {"in":"report final v2.pdf‍?10.0.0.1\r\n","out":"report final v2.pdf‍?10.0.0.1\r\n"},
+  {"in":"%zz LOCALHOST","out":"%zz LOCALHOST"},
+  {"in":"http:///」́ — ﻿/a bmain.pyabout:report final v2.pdf受注Zx9kQ2mNpLC:\\Users\\taroé","out":"http:///」́ — ﻿/a bmain.pyabout:report final v2.pdf受注Zx9kQ2mNpLC:\\Users\\taroé"},
+  {"in":"token=SECRETProfile 1data:image/png;base64,Microsoft Edge'​[::1]\t","out":"token=SECRETProfile 1data:image/png;base64,Microsoft Edge'​[::1]\t"},
+  {"in":"[::1]:8080#xn--main.py","out":"[::1]:8080#xn--main.py"},
+  {"in":">@\"http:/ view-source:","out":">@\"http:/ view-source:"},
+  {"in":"émailto:","out":"émailto:"},
+  {"in":"。 – Profile 1/orders.exampleftp://。Profile 1管理10.0.0.1éadmin:p@ss@#","out":"。 – Profile 1/orders.exampleftp://。Profile 1管理10.0.0.1éadmin:p@ss@#"},
+  {"in":"(/48213」%23v1.2例えテストabout:ßNode.jsmain.pytoken=SECRETadmin:p@ss@","out":"(/48213」"},
+  {"in":"=­>́/ordersK","out":"=­>́/ordersK"},
+  {"in":"Profile 1)'","out":"Profile 1)'"},
+  {"in":"​","out":"​"},
+  {"in":"　<http:\\\\x.comｃｏｍ3/4192.168.1.0javascript:%E3%81x.com受注😀、/a b","out":"　<http://x.comcom3/:id受注😀、/a b"},
+  {"in":"⁠<١٢\n#/。­","out":"⁠<١٢\n#/。­"},
+  {"in":"Profile 1.jpKjavascript: — localhost;","out":"Profile 1.jpKjavascript: — localhost;"},
+  {"in":" &","out":" &"},
+  {"in":")élocalhosthttp:/..#/README.md[::1]","out":")élocalhosthttp:/..#/README.md[::1]"},
+  {"in":"́_mailto:%23http://sato@example.com","out":"́_mailto:%23http://sato@example.com"},
+  {"in":"\"& - ","out":"\"& - "},
+  {"in":"token=SECRETMicrosoft Edgejavascript:and 1 more page )abcdef0123456789abcdef ","out":"token=SECRETMicrosoft Edgejavascript:and 1 more page )abcdef0123456789abcdef "},
+  {"in":"﻿sato@example.com3/4; - HTTPS://README.md_abcdef0123456789abcdef","out":"﻿sato@example.com3/4; - HTTPS://README.md_abcdef0123456789abcdef"},
+  {"in":"  ‍-%E3%81","out":"  ‍-%E3%81"},
+  {"in":"管理","out":"管理"},
+  {"in":"10.0.0.1 ‍\\ admin:p@ss@_","out":"10.0.0.1 ‍\\ admin:p@ss@_"},
+  {"in":"/48213́」  C:\\Users\\tarolocalhostK3/4javascript:)%3Dİ","out":"/48213́」  C:\\Users\\tarolocalhostK3/4javascript:)%3Dİ"},
+  {"in":"é.jp&https://@LOCALHOSThttp://éİand 1 more page/例えjavascript:","out":"é.jp&https://localhosthttp://éİand 1 more page/例えjavascript:"},
+  {"in":"Node.jsand 1 more page/ordersedge://3/4","out":"Node.jsand 1 more page/ordersedge://3/:id"},
+  {"in":" - -…LOCALHOST","out":" - -…LOCALHOST"},
+  {"in":"localhost?192.168.1.0abcdef0123456789abcdef\tHTTPS://Microsoft Edge…","out":"localhost?192.168.1.0abcdef0123456789abcdef\tHTTPS://Microsoft Edge…"},
+  {"in":"ｃｏｍ//README.md東京.大阪_\tlocalhost","out":"ｃｏｍ//README.md東京.大阪_\tlocalhost"},
+  {"in":"﻿user:pw@report final v2.pdf<ftp://bit.lyabout:@/orders/ordersand 1 more pagereport final v2.pdf","out":"﻿user:pw@report final v2.pdf<ftp:///orders/ordersand 1 more pagereport final v2.pdf"},
+  {"in":"ｃｏｍProfile 1‍­\"","out":"ｃｏｍProfile 1‍­\""},
+  {"in":"東京.大阪 _𠮷野家  」­ -  10.0.0.1","out":"東京.大阪 _𠮷野家  」­ -  10.0.0.1"},
+  {"in":"　 //","out":"　 //"},
+  {"in":"3/4token=SECRETabcdef0123456789abcdef\r\nhttps://­%zzZx9kQ2mNpL","out":"3/4token=SECRETabcdef0123456789abcdef\r\nhttps://­%zzZx9kQ2mNpL"},
+  {"in":";#éhttp:/é |   …and 1 more pagesato@example.com../orders","out":";#éhttp:/é |   …and 1 more pagesato@example.com../orders"},
+  {"in":"example.co.jp<http://…xn--_token=SECRETテスト́","out":"example.co.jp<http://…xn--_token=SECRETテスト́"},
+  {"in":"about:受注http:\\\\/orders – ","out":"about:受注http:\\\\/orders – "},
+  {"in":"/orders%zzא…","out":"/orders%zzא…"},
+  {"in":"x.com=","out":"x.com="},
+  {"in":"view-source:mailto:about:ｈｔｔｐｓ：／／/users/example.co.jṕ","out":"view-source:mailto:about:ｈｔｔｐｓ：／／/users/example.co.jṕ"},
+  {"in":"\thttps://%3D v1.2\"edge://\r\n=","out":"\thttps://%3D v1.2\"edge://\r\n="},
+  {"in":"\r\n/ordersא[::1]","out":"\r\n/ordersא[::1]"},
+  {"in":"、x.com","out":"、x.com"},
+  {"in":"localhost‍­\\abcdef0123456789abcdef","out":"localhost‍­\\abcdef0123456789abcdef"},
+  {"in":"…. - #/","out":"…. - #/"},
+  {"in":"http:/-%3FMicrosoft Edge/48213( é\nK…C:\\Users\\taroblob:3/4","out":"http://-%3fmicrosoft Edge/48213( é\nK…C:\\Users\\taroblob:3/4"},
+  {"in":"blob:report final v2.pdf%3F","out":"blob:report final v2.pdf%3F"},
+  {"in":"http:// - .example","out":"http:// - .example"},
+  {"in":"%3F%3F株式会社/a b-","out":"%3F%3F株式会社/a b-"},
+  {"in":"%3F@user:pw@?3/4%3D192.168.1.0","out":"%3F@user:pw@"},
+  {"in":"README.mdHTTPS://token=SECRET.exampleabcdef0123456789abcdefテスト。例え","out":"README.mdHTTPS://token=SECRET.exampleabcdef0123456789abcdefテスト。例え"},
+  {"in":"é⁠%E3%81 | xn--bit.lyテスト","out":"é⁠%E3%81 | xn--bit.lyテスト"},
+  {"in":">x.comfile:///C:/main.pyProfile 1q=sato taro","out":">x.comfile:///C:/main.pyProfile 1q=sato taro"},
+  {"in":"token=SECRETNode.js.jp…mailto:http:\\\\","out":"token=SECRETNode.js.jp…mailto:http:\\\\"},
+  {"in":"<K – ","out":"<K – "},
+  {"in":"）受注http://[::1]é'3/4http://\\́א/users/edge://","out":"）受注http://[::1]é'3/4http://\\́א/users/edge://"},
+  {"in":"//…ｈｔｔｐｓ：／／file:///C:/","out":"//…https://file:///:name/"},
+  {"in":"​ß管理 - #/>admin:p@ss@\r\n%E3%81","out":"​ß管理 - #/>admin:p@ss@\r\n%E3%81"},
+  {"in":"  %23株式会社/𠮷野家192.168.1.0#/report final v2.pdf'","out":"  %23株式会社/𠮷野家192.168.1.0#/report final v2.pdf'"},
+  {"in":"  Zx9kQ2mNpL.. - ßhttp://","out":"  Zx9kQ2mNpL.. - ßhttp://"},
+  {"in":" – user:pw@ — 例え例え́javascript:xn--𠮷野家<Profile 1192.168.1.0","out":" – user:pw@ — 例え例え́javascript:"},
+  {"in":"\r\n192.168.1.0.jp%23HTTPS://","out":"\r\n192.168.1.0.jp%23HTTPS://"},
+  {"in":"v1.2...١٢C:\\Users\\taroadmin:p@ss@テストview-source:","out":"v1.2...١٢C:\\Users\\taroadmin:p@ss@テストview-source:"},
+  {"in":"bit.ly%23株式会社管理","out":"bit.ly%23株式会社管理"},
+  {"in":"𠮷野家.example192.168.1.0受注javascript:about:3/4bit.ly、","out":"𠮷野家.example192.168.1.0受注javascript:"},
+  {"in":"http://@א.jpxn--v1.2Profile 1edge://","out":"http://א.jpxn--v1.2Profile 1edge://"},
+  {"in":"http:///é/>","out":"http:///é/>"},
+  {"in":"́­%E3%81%E3%81東京.大阪İmailto:","out":"́­%E3%81%E3%81東京.大阪İmailto:"},
+  {"in":"file:///C:/;?localhost","out":"file:///C:/"},
+  {"in":"#/a bv1.2LOCALHOST.example_","out":"#/a bv1.2LOCALHOST.example_"},
+  {"in":"\t管理file:///C:/%23例え/@v1.2//","out":"\t管理file:///C:/:name例え/@v1.2//"},
+  {"in":"\n%3F」192.168.1.0 — ​。3/4Profile 1mailto:​\n","out":"\n%3F」192.168.1.0 — ​。3/4Profile 1mailto:​\n"},
+  {"in":"/a bhttp:\\\\Microsoft Edge – x.comtoken=SECRET/view-source:_","out":"/a bhttp:\\\\Microsoft Edge – x.comtoken=SECRET/view-source:_"},
+  {"in":"́<","out":"́<"},
+  {"in":"abcdef0123456789abcdef﻿管理abcdef0123456789abcdef","out":"abcdef0123456789abcdef﻿管理abcdef0123456789abcdef"},
+  {"in":"bit.lyand 1 more page…受注user:pw@q=sato taro","out":"bit.lyand 1 more page…受注user:pw@q=sato taro"},
+  {"in":"example.co.jp  .jpblob:edge://<192.168.1.0","out":"example.co.jp  .jpblob:edge://<192.168.1.0"},
+  {"in":"𠮷野家mailto:javascript:/orders) ","out":"𠮷野家mailto:javascript:"},
+  {"in":"mailto:user:pw@‍about:⁠?' - token=SECRET","out":"mailto:user:pw@‍about:⁠?' - token=SECRET"},
+  {"in":"admin:p@ss@(/48213(=﻿user:pw@ ١٢#  ?main.py","out":"admin:p@ss@(/48213(=﻿user:pw@ ١٢#  ?main.py"},
+  {"in":")%3FאK=192.168.1.0x.com — ","out":")%3FאK=192.168.1.0x.com — "},
+  {"in":"א𠮷野家javascript:LOCALHOST_株式会社/?@ｃｏｍ管理// — ","out":"א𠮷野家javascript: — "},
+  {"in":"#/;x.comé%23」א\"?","out":"#/;x.comé%23」א\"?"},
+  {"in":")Profile 1<","out":")Profile 1<"},
+  {"in":"\tאabout:Node.jsfile:///C:/","out":"\tאabout:Node.jsfile:///C:/"},
+  {"in":"/48213﻿é@","out":"/48213﻿é@"},
+  {"in":"😀>","out":"😀>"},
+  {"in":"192.168.1.0…","out":"192.168.1.0…"},
+  {"in":"אmain.pyC:\\Users\\taroadmin:p@ss@<xn--」user:pw@ésato@example.com例え","out":"אmain.pyC:\\Users\\taroadmin:p@ss@<xn--」user:pw@ésato@example.com例え"},
+  {"in":"😀https://.jp |  — ​)HTTPS://..<","out":"😀https://.jp |  — ​)HTTPS://..<"},
+  {"in":"\nNode.jshttps://‍bit.ly　","out":"\nNode.jshttps://‍bit.ly　"},
+  {"in":"%E3%81éｃｏｍMicrosoft Edgex.comİ'","out":"%E3%81éｃｏｍMicrosoft Edgex.comİ'"},
+  {"in":"//例え%zz/orders😀abcdef0123456789abcdefv1.2http://LOCALHOST\t(and 1 more pagehttp://","out":"//例え%zz/orders😀abcdef0123456789abcdefv1.2http://LOCALHOST\t(and 1 more pagehttp://"},
+  {"in":"'#-　 — ","out":"'#-　 — "},
+  {"in":"(東京.大阪10.0.0.1? | http:/ xn--  ­。","out":"(東京.大阪10.0.0.1? | http:/ xn--  ­。"},
+  {"in":"=𠮷野家 - ;//and 1 more page​10.0.0.1admin:p@ss@א。","out":"=𠮷野家 - ;//and 1 more page​10.0.0.1admin:p@ss@א。"},
+  {"in":"=#file:///C:/v1.210.0.0.1mailto:LOCALHOST/48213","out":"=#file:///C:/:id/:id"},
+  {"in":"@ ?﻿view-source:ｈｔｔｐｓ：／／/users/about:blob:file:///C:/>http:/","out":"@ ?﻿view-source:ｈｔｔｐｓ：／／/users/about:blob:file:///C:/>http:/"},
+  {"in":"𠮷野家abcdef0123456789abcdef⁠\n3/4x.comsato@example.com﻿localhost","out":"𠮷野家abcdef0123456789abcdef⁠\n3/4x.comsato@example.com﻿localhost"},
+  {"in":".?…xn--）","out":".?…xn--）"},
+  {"in":"localhost","out":"localhost"},
+  {"in":"\r\n//ｈｔｔｐｓ：／／\t(%E3%81http:///users/sato@example.com)sato@example.com例え>data:image/png;base64,","out":"\r\n//ｈｔｔｐｓ：／／\t(%E3%81http:///users/sato@example.com)sato@example.com例え>data:image/png"},
+  {"in":">東京.大阪K&…x.com","out":">東京.大阪K&…x.com"},
+  {"in":"v1.2sato@example.comß/48213ｈｔｔｐｓ：／／K — Profile 1東京.大阪\n&README.md","out":"v1.2sato@example.comß/48213ｈｔｔｐｓ：／／K — Profile 1東京.大阪\n&README.md"},
+  {"in":"mailto:#%E3%81١٢?blob:‍.jp","out":"mailto:#%E3%81١٢?blob:‍.jp"},
+  {"in":"sato@example.comC:\\Users\\tarosato@example.commain.py.example١٢\tq=sato taromain.pyhttps://😀é\n/","out":"sato@example.comC:\\Users\\tarosato@example.commain.py.example١٢\tq=sato taromain.pyhttps://😀é\n/"},
+  {"in":"）/a b١٢[::1]xn--","out":"）/a b١٢[::1]xn--"},
+  {"in":"/users/LOCALHOSTｃｏｍ'…テストא)","out":"/users/LOCALHOSTｃｏｍ'…テストא)"},
+  {"in":"?Microsoft EdgeProfile 1;  ｈｔｔｐｓ：／／%3DC:\\Users\\tarosato@example.com）。","out":"?Microsoft EdgeProfile 1;  https://%3dc:/Users/:email）。"},
+  {"in":"。K ","out":"。K "},
+  {"in":"; — [::1]< – ","out":"; — [::1]< – "},
+  {"in":"İ﻿K","out":"İ﻿K"},
+  {"in":"/48213テスト株式会社&例えview-source: — é/","out":"/48213テスト株式会社&例えview-source: — é/"},
+  {"in":"­ http:/́、 - Zx9kQ2mNpL例えé\t","out":"­ http:/́、 - Zx9kQ2mNpL例えé\t"},
+  {"in":"README.mdftp:// /a b?テスト##/about:管理。 ","out":"README.mdftp:// /a b?テスト##/about:管理。 "},
+  {"in":"javascript:xn--Zx9kQ2mNpL­","out":"javascript:"},
+  {"in":"/受注README.md3/4 /48213x.com#//%zz­/ordersé=","out":"/受注README.md3/4 /48213x.com"},
+  {"in":"­[::1]","out":"­[::1]"},
+  {"in":")​","out":")​"},
+  {"in":" token=SECRET  א","out":" token=SECRET  א"},
+  {"in":"\nhttps://éjavascript:<例え例え/管理Zx9kQ2mNpL/48213","out":"\nhttps://éjavascript:<例え例え/管理Zx9kQ2mNpL/48213"},
+  {"in":"\nC:\\Users\\taroxn--README.mdlocalhostbit.lyv1.2%E3%81main.py","out":"\nC:\\Users\\taroxn--README.mdlocalhostbit.lyv1.2%E3%81main.py"},
+  {"in":"%23。/a bhttp:\\\\main.py例えテストview-source:about:about:192.168.1.0","out":"%23。/a bhttp:\\\\main.py例えテストview-source:about:about:192.168.1.0"},
+  {"in":":8080[::1]_3/43/4admin:p@ss@javascript:file:///C:/İ١٢","out":":8080[::1]_3/43/4admin:p@ss@javascript:"},
+  {"in":"javascript:%23&́C:\\Users\\tarohttp:\\\\..192.168.1.0ｃｏｍ(","out":"javascript:"},
+  {"in":"and 1 more pagehttp:/data:image/png;base64,","out":"and 1 more pagehttp:/data:image/png"},
+  {"in":"bit.ly😀テストview-source:\tC:\\Users\\taro — %23&⁠sato@example.com","out":"bit.ly😀テストview-source:\tC:\\Users\\taro — %23&⁠sato@example.com"},
+  {"in":"𠮷野家\nProfile 1main.py﻿10.0.0.1LOCALHOST:8080\t​%E3%81data:image/png;base64,","out":"𠮷野家\nProfile 1main.py﻿10.0.0.1LOCALHOST:8080\t​%E3%81data:image/png;base64,"},
+  {"in":"#/é/q=sato taroｈｔｔｐｓ：／／sato@example.com(K/）)受注sato@example.com ","out":"#/é/q=sato tarohttps://example.com(k/）)受注sato@example.com "},
+  {"in":":8080%3F' Zx9kQ2mNpL​é\n – \"%23http:/main.pyjavascript:","out":":8080%3F' Zx9kQ2mNpL​é\n – \"%23http:/main.pyjavascript:"},
+  {"in":"株式会社… HTTPS://LOCALHOSTאabout:localhostｈｔｔｐｓ：／／」","out":"株式会社… HTTPS://LOCALHOSTאabout:localhostｈｔｔｐｓ：／／」"},
+  {"in":"﻿…(\r\n","out":"﻿…(\r\n"},
+  {"in":"and 1 more page/orderssato@example.com）10.0.0.1x.comabcdef0123456789abcdef𠮷野家","out":"and 1 more page/orderssato@example.com）10.0.0.1x.comabcdef0123456789abcdef𠮷野家"},
+  {"in":"İ<%E3%81_ — 」ßedge://10.0.0.1","out":"İ<%E3%81_ — 」ßedge://10.0.0.1"},
+  {"in":"mailto:x.comK..","out":"mailto:x.comK.."},
+  {"in":"Microsoft Edge'3/4­Node.js","out":"Microsoft Edge'3/4­Node.js"},
+  {"in":"受注Profile 1/orders | #/=⁠","out":"受注Profile 1/orders | #/=⁠"},
+  {"in":".⁠）","out":".⁠）"},
+  {"in":"١٢/a bNode.js/ordersv1.2about:","out":"١٢/a bNode.js/ordersv1.2about:"},
+  {"in":"main.py受注v1.2 — /orders-bit.ly//𠮷野家　#/　","out":"main.py受注v1.2 — /orders-bit.ly//𠮷野家　#/　"},
+  {"in":"C:\\Users\\taro/a b…README.mdMicrosoft Edge%zzmailto:","out":"C:\\Users\\taro/a b…README.mdMicrosoft Edge%zzmailto:"},
+  {"in":"א[::1] - 、\n' - view-source:LOCALHOST­ <192.168.1.0C:\\Users\\taro","out":"א[::1] - 、\n' - view-source:LOCALHOST­ <192.168.1.0C:\\Users\\taro"},
+  {"in":" ﻿main.pyｃｏｍ","out":" ﻿main.pyｃｏｍ"},
+  {"in":"、abcdef0123456789abcdef\nLOCALHOSTand 1 more page­/48213.jpｈｔｔｐｓ：／／","out":"、abcdef0123456789abcdef\nLOCALHOSTand 1 more page­/48213.jpｈｔｔｐｓ：／／"},
+  {"in":"'example.co.jp）http:\\\\x.combit.ly ","out":"'example.co.jp）http://x.combit.ly "},
+  {"in":"q=sato taro token=SECRET[::1]Microsoft Edgeéｃｏｍテスト%3F%23","out":"q=sato taro token=SECRET[::1]Microsoft Edgeéｃｏｍテスト%3F%23"},
+  {"in":" | ","out":" | "},
+  {"in":"\"http://ßedge://10.0.0.1192.168.1.0192.168.1.0sato@example.com😀/48213","out":"\"http://ßedge://10.0.0.1192.168.1.0192.168.1.0sato@example.com😀/48213"},
+  {"in":"﻿K about:sato@example.comテストｃｏｍ東京.大阪/users/）­ 、>","out":"﻿K about:sato@example.comテストｃｏｍ東京.大阪/users/）­ 、>"},
+  {"in":"/a bREADME.mdlocalhost例え","out":"/a bREADME.mdlocalhost例え"},
+  {"in":"bit.lyhttp:\\\\","out":"bit.lyhttp:\\\\"},
+  {"in":"例えß - /users/K。 – Profile 1/bit.ly[::1]admin:p@ss@=xn--","out":"例えß - /users/K。 – Profile 1/bit.ly[::1]admin:p@ss@=xn--"},
+  {"in":"%3D.\"example.co.jp) - 3/4edge://ß%3F","out":"%3D.\"example.co.jp) - 3/4edge://ß%3F"},
+  {"in":"́  sato@example.com­http:\\\\/users/אadmin:p@ss@","out":"́  sato@example.com­http:\\\\/users/אadmin:p@ss@"},
+  {"in":"\"https://[::1]東京.大阪  ‍管理  -#/é\"user:pw@𠮷野家","out":"\"https://[::1]東京.大阪  ‍管理  -#/é\"user:pw@𠮷野家"},
+  {"in":"\\admin:p@ss@","out":"\\admin:p@ss@"},
+  {"in":"192.168.1.0v1.2%23?١٢","out":"192.168.1.0v1.2%23?١٢"},
+  {"in":"user:pw@.exampleuser:pw@%3D192.168.1.0report final v2.pdfא株式会社xn--sato@example.com%3Ddata:image/png;base64,/users/é","out":"user:pw@.exampleuser:pw@%3D192.168.1.0report final v2.pdfא株式会社xn--sato@example.com%3Ddata:image/png;base64,/users/é"},
+  {"in":"、é – LOCALHOST‍abcdef0123456789abcdef‍","out":"、é – LOCALHOST‍abcdef0123456789abcdef‍"},
+  {"in":"é.example/a b","out":"é.example/a b"},
+  {"in":".example‍abcdef0123456789abcdef́)\\","out":".example‍abcdef0123456789abcdef́)\\"},
+  {"in":"[::1]q=sato taro%E3%81 | Microsoft Edge | K>%23.example/users/","out":"[::1]q=sato taro%E3%81 | Microsoft Edge | K>%23.example/users/"},
+  {"in":"\\example.co.jpbit.ly192.168.1.0","out":"\\example.co.jpbit.ly192.168.1.0"},
+  {"in":"https://\\Microsoft Edge10.0.0.1edge://","out":"https://\\Microsoft Edge10.0.0.1edge://"},
+  {"in":"q=sato taroand 1 more pageNode.js%3F\nNode.jsmailto:…","out":"q=sato taroand 1 more pageNode.js%3F\nNode.jsmailto:…"},
+  {"in":"İ - é」C:\\Users\\taro­/ ","out":"İ - é」C:\\Users\\taro­/ "},
+  {"in":" – …=about:\"report final v2.pdfmain.py#:8080","out":" – …=about:\"report final v2.pdfmain.py#:8080"},
+  {"in":" éreport final v2.pdf//data:image/png;base64,","out":" éreport final v2.pdf//data:image/png"},
+  {"in":"éKKsato@example.comhttp:\\\\","out":"éKKsato@example.comhttp:\\\\"},
+  {"in":"(.jp受注http:/http:/ｃｏｍ:8080javascript:/users/xn--README.md — )","out":"(.jp受注http://http:/:id/users/:name — )"},
+  {"in":"Node.jsadmin:p@ss@%E3%81/users/Zx9kQ2mNpL ","out":"Node.jsadmin:p@ss@%E3%81/users/Zx9kQ2mNpL "},
+  {"in":"\nhttp://;admin:p@ss@report final v2.pdf(/\\Profile 1","out":"\nhttp://report final v2.pdf(/\\Profile 1"},
+  {"in":"%E3%81例えé%3D","out":"%E3%81例えé%3D"},
+  {"in":"\n10.0.0.1﻿ftp://user:pw@HTTPS://𠮷野家ftp://𠮷野家 — 」https://sato@example.com","out":"\n10.0.0.1﻿ftp://https://:name//:name — 」https://example.com"},
+  {"in":".example(」&/a b","out":".example(」&/a b"},
+  {"in":"LOCALHOSTMicrosoft Edge<","out":"LOCALHOSTMicrosoft Edge<"},
+  {"in":"/a b株式会社http://%3D>İ\n[::1]and 1 more page(@管理","out":"/a b株式会社http://%3D>İ\n[::1]and 1 more page(@管理"},
+  {"in":"edge://株式会社admin:p@ss@;.exampleProfile 1İ\thttp:\\\\%zzLOCALHOST、 – ","out":"edge://;.exampleprofile 1İ\thttp://%zzlocalhost、 – "},
+  {"in":"/48213%E3%81v1.2192.168.1.0main.py(株式会社file:///C:/3/4","out":"/48213%E3%81v1.2192.168.1.0main.py(株式会社file:///C:/:id/:id"},
+  {"in":"Node.jshttps://é xn--)","out":"Node.jshttps://é xn--)"},
+  {"in":"example.co.jp/48213\r\nｃｏｍ","out":"example.co.jp/:id\r\nｃｏｍ"},
+  {"in":")sato@example.comxn--例え#/𠮷野家Microsoft Edge","out":")sato@example.comxn--例え#/𠮷野家Microsoft Edge"},
+  {"in":"Kjavascript:%E3%81?LOCALHOSTfile:///C:/ ﻿","out":"Kjavascript:%E3%81?LOCALHOSTfile:///C:/ ﻿"},
+  {"in":"é」.http:\\\\ｈｔｔｐｓ：／／http://// | (<.jp éREADME.md","out":"é」.http:\\\\ｈｔｔｐｓ：／／http://// | (<.jp éREADME.md"},
+  {"in":"K — ","out":"K — "},
+  {"in":":8080admin:p@ss@http:\\\\ report final v2.pdf/orders  ́😀.jp-","out":":8080admin:p@ss@http:\\\\ report final v2.pdf/orders  ́😀.jp-"},
+  {"in":"xn--\r\nC:\\Users\\taro\\.jpßmailto:受注 — ","out":"xn--\r\nC:\\Users\\taro\\.jpßmailto:受注 — "},
+  {"in":"192.168.1.0[::1].main.py 例え%E3%81","out":"192.168.1.0[::1].main.py 例え%E3%81"},
+  {"in":"株式会社\\","out":"株式会社\\"},
+  {"in":"HTTPS://?example.co.jpxn---.x.com)テスト","out":"HTTPS://?example.co.jpxn---.x.com)テスト"},
+  {"in":"ftp://README.mdéexample.co.jp3/4） edge://xn--./orders.exampleNode.js\t","out":"ftp://README.mdéexample.co.jp3/4） edge://xn--./orders.exampleNode.js\t"},
+  {"in":"テスト‍Zx9kQ2mNpL ）​javascript:","out":"テスト‍Zx9kQ2mNpL ）​javascript:"},
+  {"in":"http:\\\\10.0.0.1%23main.py…'bit.ly%3DREADME.md/48213例え","out":"http:\\\\10.0.0.1%23main.py…'bit.ly%3DREADME.md/48213例え"},
+  {"in":"ftp://管理/\\\"data:image/png;base64,​xn--、­/example.co.jp","out":"ftp://管理/\\\"data:image/png"},
+  {"in":"管理受注<admin:p@ss@テストMicrosoft Edge%3D%23テスト﻿","out":"管理受注<admin:p@ss@テストMicrosoft Edge%3D%23テスト﻿"},
+  {"in":"東京.大阪Profile 1<）http:/Profile 1","out":"東京.大阪Profile 1<）http://profile 1"},
+  {"in":"ｃｏｍview-source:10.0.0.1%zz/a b//view-source:>%23","out":"ｃｏｍview-source:10.0.0.1%zz/a b//view-source:>%23"},
+  {"in":"..# >ftp://é#","out":"..# >ftp://é#"},
+  {"in":";　受注","out":";　受注"},
+  {"in":"xn--view-source: http://README.md@管理view-source:","out":"xn--view-source: http://管理view-source:"},
+  {"in":";mailto: - 受注sato@example.comview-source:example.co.jp — 3/4%23%3F - ","out":";mailto: - 受注sato@example.comview-source:example.co.jp — 3/4%23%3F - "},
+  {"in":" – ","out":" – "},
+  {"in":"192.168.1.0example.co.jp=C:\\Users\\tarouser:pw@ß\r\n\n。and 1 more pageLOCALHOST_א\"","out":"192.168.1.0example.co.jp=C:\\Users\\tarouser:pw@ß\r\n\n。and 1 more pageLOCALHOST_א\""},
+  {"in":"_管理、?/東京.大阪[::1]/orders」%23%23  ","out":"_管理、?/東京.大阪[::1]/orders」%23%23  "},
+  {"in":"%3F..。\r\n例え \\README.md.jp%zz。受注","out":"%3F..。\r\n例え \\README.md.jp%zz。受注"},
+  {"in":"管理)テストmailto:>́&=C:\\Users\\taro ébit.lyC:\\Users\\taro","out":"管理)テストmailto:>́ ébit.lyC:\\Users\\taro"},
+  {"in":")Zx9kQ2mNpL株式会社10.0.0.1Node.js%3D","out":")Zx9kQ2mNpL株式会社10.0.0.1Node.js%3D"},
+  {"in":"　LOCALHOSTsato@example.comdata:image/png;base64,ｈｔｔｐｓ：／／ftp://file:///C:/v1.2..𠮷野家192.168.1.0=report final v2.pdfß","out":"　LOCALHOSTsato@example.comdata:image/png"},
+  {"in":"user:pw@javascript:א株式会社javascript:mailto::8080192.168.1.0\r\nHTTPS://ｈｔｔｐｓ：／／q=sato taro","out":"user:pw@javascript:\r\nhttps://https://:q taro"},
+  {"in":"Profile 1v1.2about:xn--Zx9kQ2mNpL_ß⁠javascript:.jpfile:///C:/テスト管理admin:p@ss@","out":"Profile 1v1.2about:xn--Zx9kQ2mNpL_ß⁠javascript:"},
+  {"in":"http:\\\\⁠é﻿http://Zx9kQ2mNpL\t​‍é;%23/","out":"http:\\\\⁠é﻿http://Zx9kQ2mNpL\t​‍é;%23/"},
+  {"in":":8080­　管理東京.大阪İlocalhost/users/ｃｏｍ、#/","out":":8080­　管理東京.大阪İlocalhost/users/:name、#/"},
+  {"in":"。","out":"。"},
+  {"in":"‍http:\\\\@\"","out":"‍http:\\\\\""},
+  {"in":"[::1]%3F%zzdata:image/png;base64,","out":"[::1]%3F%zzdata:image/png;base64,"},
+  {"in":"。'data:image/png;base64,user:pw@ｈｔｔｐｓ：／／١٢bit.ly////ｈｔｔｐｓ：／／","out":"。'data:image/png"},
+  {"in":"株式会社_\"https://","out":"株式会社_\"https://"},
+  {"in":"é受注user:pw@'例えHTTPS://Microsoft Edge","out":"é受注user:pw@'例えHTTPS://Microsoft Edge"},
+  {"in":"Zx9kQ2mNpL例え//﻿user:pw@）token=SECRET%23data:image/png;base64,@","out":"Zx9kQ2mNpL例え//﻿user:pw@）token=SECRET%23data:image/png;base64,@"},
+  {"in":"）Profile 1..ftp://;","out":"）Profile 1..ftp://;"},
+  {"in":"/3/4_///orders","out":"/3/4_///orders"},
+  {"in":"192.168.1.0[::1]%E3%81https://Node.js、𠮷野家<; - .examplehttp://","out":"192.168.1.0[::1]%E3%81https://Node.js、𠮷野家<; - .examplehttp://"},
+  {"in":"…","out":"…"},
+  {"in":"Kfile:///C:/","out":"Kfile:///C:/"},
+  {"in":"א́javascript:/orders）…? javascript:\r\n.[::1].example","out":"א́javascript: javascript:\r\n.[::1].example"},
+  {"in":"C:\\Users\\taro‍株式会社?","out":"C:\\Users\\taro‍株式会社?"},
+  {"in":":8080","out":":8080"},
+  {"in":"192.168.1.0　=mailto:%E3%81/ordersé́\\#","out":"192.168.1.0　=mailto:%E3%81/ordersé́\\#"},
+  {"in":"report final v2.pdfß́mailto:","out":"report final v2.pdfß́mailto:"},
+  {"in":"localhostand 1 more page | 😀Node.js..192.168.1.0\\K);>","out":"localhostand 1 more page | 😀Node.js..192.168.1.0\\K);>"},
+  {"in":".jp%3F","out":".jp%3F"},
+  {"in":" ｃｏｍ١٢","out":" ｃｏｍ١٢"},
+  {"in":"　\\­ßProfile 110.0.0.1about:token=SECRETK  HTTPS://","out":"　\\­ßProfile 110.0.0.1about:token=SECRETK  HTTPS://"},
+  {"in":"edge://%3D\t | /482133/4𠮷野家 ","out":"edge://%3D\t | /482133/4𠮷野家 "},
+  {"in":"user:pw@README.md%E3%81管理#<https://、%3F","out":"user:pw@README.md%E3%81管理#<https://、%3F"},
+  {"in":"　abcdef0123456789abcdef bit.ly – ","out":"　abcdef0123456789abcdef bit.ly – "},
+  {"in":"東京.大阪abcdef0123456789abcdef/[::1] example.co.jpß.example - ́3/4about:>>","out":"東京.大阪abcdef0123456789abcdef/[::1] example.co.jpß.example - ́3/4about:>>"},
+  {"in":").exampleMicrosoft Edgetoken=SECRET=/ordersREADME.md[::1]user:pw@ßbit.ly/orders_sato@example.com","out":").exampleMicrosoft Edgetoken=SECRET=/ordersREADME.md[::1]user:pw@ßbit.ly/:email"},
+  {"in":"Zx9kQ2mNpL<bit.ly%3Dhttp:/.jp – 東京.大阪","out":"Zx9kQ2mNpL<bit.ly%3Dhttp:/.jp – 東京.大阪"},
+  {"in":"http://\nKview-source:and 1 more pageLOCALHOST\\mailto:","out":"http://\nKview-source:and 1 more pageLOCALHOST\\mailto:"},
+  {"in":"bit.ly𠮷野家é東京.大阪=https://[::1]\"　例え","out":"bit.ly𠮷野家é東京.大阪=https://[::1]\"　例え"},
+  {"in":"%E3%81株式会社","out":"%E3%81株式会社"},
+  {"in":"v1.2）http:/受注admin:p@ss@東京.大阪/","out":"v1.2）http:/東京.大阪/"},
+  {"in":">株式会社/48213file:///C://48213\" –  >","out":">株式会社/48213file:///C://48213\" –  >"},
+  {"in":"mailto:token=SECRETadmin:p@ss@..-q=sato taroexample.co.jp<;view-source:","out":"mailto:token=SECRETadmin:p@ss@..-q=sato taroexample.co.jp<;view-source:"},
+  {"in":"株式会社­%3Dexample.co.jp#;>","out":"株式会社­%3Dexample.co.jp#;>"},
+  {"in":"v1.2LOCALHOST例え.https://<v1.2sato@example.comREADME.mdhttp:\\\\ .","out":"v1.2LOCALHOST例え.https://<v1.2sato@example.comREADME.mdhttp:\\\\ ."},
+  {"in":"  #​-?http:/&example.co.jp","out":"  #​-?http://&example.co.jp"},
+  {"in":"​ - )﻿v1.2é/orders」」%E3%81","out":"​ - )﻿v1.2é/orders」」%E3%81"},
+  {"in":"admin:p@ss@\tHTTPS://report final v2.pdf","out":"admin:p@ss@\tHTTPS://report final v2.pdf"},
+  {"in":"受注=%E3%81.example­mailto:/48213mailto:","out":"受注=%E3%81.example­mailto:/48213mailto:"},
+  {"in":"ß、README.mdtoken=SECRET́and 1 more page﻿.\\file:///C:/株式会社and 1 more page\r\n","out":"ß、README.mdtoken=SECRET́and 1 more page﻿.\\file:///C:/:name 1 more page\r\n"},
+  {"in":"http:/user:pw@…<%zz[::1]...","out":"http:/…<%zz[::1]..."},
+  {"in":"אא%zz=HTTPS://テスト | %E3%81abcdef0123456789abcdef","out":"אא%zz=HTTPS://テスト | %E3%81abcdef0123456789abcdef"},
+  {"in":"﻿?テスト","out":"﻿?テスト"},
+  {"in":"İ.?%3D/𠮷野家　main.pyview-source:。\r\néHTTPS://%zz","out":"İ.\r\néHTTPS://%zz"},
+  {"in":"<­C:\\Users\\taro.jpC:\\Users\\taro%3D…q=sato taro\r\n.jpexample.co.jp","out":"<­C:\\Users\\taro.jpC:\\Users\\taro%3D…q=sato taro\r\n.jpexample.co.jp"},
+  {"in":"%3Dadmin:p@ss@README.mduser:pw@sato@example.comv1.2","out":"%3Dadmin:p@ss@README.mduser:pw@sato@example.comv1.2"},
+  {"in":" | ","out":" | "},
+  {"in":"管理 report final v2.pdf.ｈｔｔｐｓ：／／.abcdef0123456789abcdef/48213data:image/png;base64,Zx9kQ2mNpLK","out":"管理 report final v2.pdf.https://.abcdef0123456789abcdef/:id/png"},
+  {"in":"İK","out":"İK"},
+  {"in":" — /é管理」١٢_","out":" — /é管理」١٢_"},
+  {"in":"about:bit.ly#/)","out":"about:bit.ly#/)"},
+  {"in":"?́@user:pw@","out":"?́@user:pw@"},
+  {"in":"3/4İ­file:///C:/﻿sato@example.comhttp:\\\\token=SECRET#/about:","out":"3/4İ­file:///C:/﻿sato@example.comhttp:\\\\token=SECRET#/about:"},
+  {"in":"about:%23data:image/png;base64,q=sato taroｈｔｔｐｓ：／／'\t | İ:8080管理main.pyq=sato taro","out":"about:'\t | İ:8080管理main.pyq=sato taro"},
+  {"in":"javascript:ftp://javascript:é","out":"javascript:"},
+  {"in":"例えmain.pyZx9kQ2mNpL:8080report final v2.pdf）é%E3%81http://q=sato taro%23","out":"例えmain.pyZx9kQ2mNpL:8080report final v2.pdf）é%E3%81http://q=sato taro%23"},
+  {"in":"user:pw@main.py/orders |  Microsoft EdgeZx9kQ2mNpLhttp:/@  ß‍%23","out":"user:pw@main.py/orders |  Microsoft EdgeZx9kQ2mNpLhttp:/@  ß‍%23"},
+  {"in":"⁠","out":"⁠"},
+  {"in":"C:\\Users\\taroq=sato taro.jp ..//ftp://#/‍","out":"C:\\Users\\taroq=sato taro.jp ..//ftp://#/‍"},
+  {"in":"ßview-source:⁠管理א%3Dabout:́😀main.py/48213%3Ddata:image/png;base64,　","out":"ßview-source:⁠管理א%3Dabout:́😀main.py/48213%3Ddata:image/png;base64,　"},
+  {"in":"ßC:\\Users\\taro١٢\\","out":"ßC:\\Users\\taro١٢\\"},
+  {"in":"token=SECREThttp:/‍Node.js%3D | &管理https://　xn--受注javascript:v1.2","out":"token=SECREThttp:/‍Node.js%3D | &管理https://　xn--受注javascript:"},
+  {"in":"אｃｏｍsato@example.com/users/ftp://xn--","out":"example.com/users/:name//xn--"},
+  {"in":"﻿١٢%3FHTTPS://İ…K","out":"﻿١٢%3FHTTPS://İ…K"},
+  {"in":"/48213view-source:😀  view-source:LOCALHOSTREADME.mdｃｏｍK","out":"/48213view-source:😀  view-source:LOCALHOSTREADME.mdｃｏｍK"},
+  {"in":" — .jp)README.mdhttp:\\\\v1.2…about:/orders","out":" — .jp)README.mdhttp:\\\\v1.2…about:/orders"},
+  {"in":"https://א株式会社edge://localhostHTTPS://éand 1 more page'sato@example.com‍","out":"https://א株式会社edge://localhostHTTPS://éand 1 more page'sato@example.com‍"},
+  {"in":"C:\\Users\\taro/orders𠮷野家:8080受注>&http:/http:\\\\","out":"C:\\Users\\taro/orders𠮷野家:8080受注>&http://http://"},
+  {"in":"data:image/png;base64,10.0.0.1」%23bit.ly%zzテスト","out":"data:image/png"},
+  {"in":"é）user:pw@?","out":"é）user:pw@?"},
+  {"in":"v1.2Node.js\n","out":"v1.2Node.js\n"},
+  {"in":"\\/&https://テスト%zz> –   ​%23","out":"\\/&https://テスト%zz> –   ​%23"},
+  {"in":"'テスト3/4　about: | ́\t́example.co.jpfile:///C:/../users/token=SECRET","out":"'テスト3/4　about: | ́\t́example.co.jpfile:///C:/../users/token=SECRET"},
+  {"in":"10.0.0.1x.comhttp://K」😀­;⁠- | %zz","out":"10.0.0.1x.comhttp://K」😀­;⁠- | %zz"},
+  {"in":"אאq=sato taroand 1 more page[::1]","out":"אאq=sato taroand 1 more page[::1]"},
+  {"in":"\r\nMicrosoft Edge – about:user:pw@́.jp?https://","out":"\r\nMicrosoft Edge – about:user:pw@́.jp?https://"},
+  {"in":"3/4、é<管理 | ﻿ｃｏｍテスト | ","out":"3/4、é<管理 | ﻿ｃｏｍテスト | "},
+  {"in":"file:///C:/..١٢/a badmin:p@ss@\" – %zz /users/192.168.1.0.exampleMicrosoft Edge%23","out":"file:///C:/..١٢/a badmin:p@ss@\" – %zz /users/192.168.1.0.exampleMicrosoft Edge%23"},
+  {"in":"#admin:p@ss@sato@example.com_http://v1.2管理","out":"#admin:p@ss@sato@example.com_http://v1.2管理"},
+  {"in":"=\n","out":"=\n"},
+  {"in":"10.0.0.1@;⁠//@-受注","out":"10.0.0.1@;⁠//@-受注"},
+  {"in":"C:\\Users\\taro\r\nhttp:/v1.2javascript:テストREADME.mdhttp://%E3%81and 1 more page192.168.1.0>","out":"C:\\Users\\taro\r\nhttp:/v1.2javascript:テストREADME.mdhttp://%E3%81and 1 more page192.168.1.0>"},
+  {"in":"#/README.md?\"10.0.0.1​\r\nblob:受注q=sato taro­10.0.0.1","out":"#/README.md?\"10.0.0.1​\r\nblob:受注q=sato taro­10.0.0.1"},
+  {"in":"x.com⁠/ordersé\t𠮷野家­」Profile 1","out":"x.com⁠/ordersé\t𠮷野家­」Profile 1"},
+  {"in":"管理xn--& — ..#/q=sato taro;xn--localhost=%E3%81","out":"管理xn--& — .."},
+  {"in":" | ‍","out":" | ‍"},
+  {"in":"http://%3F‍#/about:١٢blob:localhostNode.js","out":"http://%3F‍#/about:١٢blob:localhostNode.js"},
+  {"in":"3/4about:HTTPS:////http:/、-<token=SECRET%23","out":"3/4about:HTTPS:////http:/、-<token=SECRET%23"},
+  {"in":")LOCALHOSThttp:/abcdef0123456789abcdef﻿😀C:\\Users\\taro\"​Node.js | Profile 1report final v2.pdf","out":")LOCALHOSThttp:/abcdef0123456789abcdef﻿😀C:\\Users\\taro\"​Node.js | Profile 1report final v2.pdf"},
+  {"in":">テストdata:image/png;base64, | &3/4/a b%zzß192.168.1.0ｃｏｍlocalhost%zz","out":">テストdata:image/png | &3/4/a b%zzß192.168.1.0ｃｏｍlocalhost%zz"},
+  {"in":"́Microsoft Edgelocalhost́","out":"́Microsoft Edgelocalhost́"},
+  {"in":"/users/ …?localhostview-source:","out":"/users/ …?localhostview-source:"},
+  {"in":"main.pyHTTPS://١٢x.comx.com 。192.168.1.0report final v2.pdfmain.pyｃｏｍuser:pw@ - ","out":"main.pyHTTPS://١٢x.comx.com 。192.168.1.0report final v2.pdfmain.pyｃｏｍuser:pw@ - "},
+  {"in":"  @ftp:// Profile 1/48213/a bé","out":"  @ftp:// Profile 1/48213/a bé"},
+  {"in":"ｈｔｔｐｓ：／／ – 、.example）\r\n受注\t  q=sato taro","out":"ｈｔｔｐｓ：／／ – 、.example）\r\n受注\t  q=sato taro"},
+  {"in":"localhost","out":"localhost"},
+  {"in":"­http:\\\\=ßbit.ly | ß例えİ….jp","out":"­http:\\\\=ßbit.ly | ß例えİ….jp"},
+  {"in":"javascript:.example、#.jp​…;192.168.1.0é%23Node.js=view-source:","out":"javascript:"},
+  {"in":"//@株式会社https://user:pw@\r\nLOCALHOSTexample.co.jpｃｏｍ<10.0.0.1Profile 1[::1]v1.2","out":"//@株式会社https://\r\nLOCALHOSTexample.co.jpｃｏｍ<10.0.0.1Profile 1[::1]v1.2"},
+  {"in":"、 - 東京.大阪…İ<受注//管理𠮷野家 %E3%81 ","out":"、 - 東京.大阪…İ<受注//管理𠮷野家 %E3%81 "},
+  {"in":"K）http:/=é ｃｏｍ）%zzdata:image/png;base64,xn--admin:p@ss@","out":"K）http:/=é ｃｏｍ）%zzdata:image/png;base64,xn--admin:p@ss@"},
+  {"in":"。sato@example.com‍","out":"。sato@example.com‍"},
+  {"in":"/א","out":"/א"},
+  {"in":">","out":">"},
+  {"in":"Microsoft Edgedata:image/png;base64,.. 192.168.1.0 ｈｔｔｐｓ：／／）..http://user:pw@/orders","out":"Microsoft Edgedata:image/png;base64,.. 192.168.1.0 ｈｔｔｐｓ：／／）..http://user:pw@/orders"},
+  {"in":" ","out":" "},
+  {"in":"　http:\\\\…;éｃｏｍ  管理%zzאא\r\ń","out":"　http:\\\\…;éｃｏｍ  管理%zzאא\r\ń"},
+  {"in":"Zx9kQ2mNpLxn--javascript:ftp://例え  /ordersZx9kQ2mNpL١٢­q=sato taro","out":"Zx9kQ2mNpLxn--javascript:ftp://例え  /ordersZx9kQ2mNpL١٢­q=sato taro"},
+  {"in":"%3F.. 192.168.1.0","out":"%3F.. 192.168.1.0"},
+  {"in":"ｈｔｔｐｓ：／／#/Profile 1 ）","out":"ｈｔｔｐｓ：／／#/Profile 1 ）"},
+  {"in":"bit.ly=Microsoft Edgéfile:///C:/view-source:/(blob:𠮷野家http:\\\\\">","out":"bit.ly=Microsoft Edgéfile:///C:/:name/:name:𠮷野家http:\\\\\">"},
+  {"in":"javascript:bit.lyé、file:///C:/<𠮷野家\\http:\\\\\"","out":"javascript:"},
+  {"in":"K | /a b@Microsoft Edge/;report final v2.pdf.example  http:\\\\'𠮷野家","out":"K | /a b@Microsoft Edge/;report final v2.pdf.example  http:\\\\'𠮷野家"},
+  {"in":"א)?⁠אß/192.168.1.0‍","out":"א)?⁠אß/192.168.1.0‍"},
+  {"in":"）LOCALHOST3/4\r\nHTTPS://[::1]ftp://","out":"）LOCALHOST3/4\r\nHTTPS://[::1]ftp://"},
+  {"in":"テスト /:8080<\r\n\tftp://東京.大阪","out":"テスト /:8080<\r\n\tftp://東京.大阪"},
+  {"in":"/48213﻿file:///C:/…<:8080\tabout:blob:HTTPS://=edge://","out":"/48213﻿file:///C:/:name<:8080\tabout:blob:HTTPS://=edge://"},
+  {"in":"東京.大阪-」　\\","out":"東京.大阪-」　\\"},
+  {"in":".jp😀token=SECRET | )=main.py","out":".jp😀token=SECRET | )=main.py"},
+  {"in":")token=SECRET.example/users/=<bit.ly","out":")token=secret.example/users/:name<bit.ly"},
+  {"in":"about:report final v2.pdfNode.jsｈｔｔｐｓ：／／#/localhost","out":"about:report final v2.pdfNode.jsｈｔｔｐｓ：／／#/localhost"},
+  {"in":"﻿.jpview-source:","out":"﻿.jpview-source:"},
+  {"in":"ftp://' — :8080😀v1.2admin:p@ss@ — report final v2.pdfhttp:\\\\","out":"ftp://' — :8080😀v1.2admin:p@ss@ — report final v2.pdfhttp:\\\\"},
+  {"in":"@main.py xn--C:\\Users\\taro3/4token=SECRET | q=sato taroabout:ftp://)#/;","out":"@main.py xn--C:\\Users\\taro3/4token=SECRET | q=sato taroabout:ftp://)#/"},
+  {"in":" |  - 😀管理、）Microsoft Edge#/<-http:/ &","out":" |  - 😀管理、）Microsoft Edge#/<-http:/ &"},
+  {"in":"sato@example.comß東京.大阪?javascript:","out":"sato@example.comß東京.大阪?javascript:"},
+  {"in":"C:\\Users\\taro – \t&Profile 1example.co.jp","out":"C:\\Users\\taro – \t&Profile 1example.co.jp"},
+  {"in":"株式会社 v1.2","out":"株式会社 v1.2"},
+  {"in":"İ  _#/́İ","out":"İ  _#/́İ"},
+  {"in":"テストéHTTPS://.jp﻿…İjavascript:.example受注/48213.Profile 1example.co.jp","out":"テストéHTTPS://.jp﻿…İjavascript:"},
+  {"in":"(#/…https://","out":"(#/…https://"},
+  {"in":"　javascript:%3D%3FMicrosoft Edge/48213_token=SECRET","out":"　javascript:"},
+  {"in":"'/a bMicrosoft Edge…株式会社́  10.0.0.1","out":"'/a bMicrosoft Edge…株式会社́  10.0.0.1"},
+  {"in":"😀…<)%3Dİ…https://İéabcdef0123456789abcdefKLOCALHOST ","out":"😀…<)%3Dİ…https://İéabcdef0123456789abcdefKLOCALHOST "},
+  {"in":"file:///C:/&:8080%3Fｃｏｍ[::1]#/10.0.0.1sato@example.com/orders…ftp://","out":"file:///C:/:q#/:email/:name//"},
+  {"in":"ftp://ß‍data:image/png;base64,","out":"ftp://ß‍data:image/png;base64,"},
+  {"in":"株式会社\r\n\tx.comhttp://orderstoken=SECRET","out":"株式会社\r\n\tx.comhttp://orderstoken=SECRET"},
+  {"in":"ftp://view-source:例えbit.ly:8080、","out":"ftp://view-source:例えbit.ly:8080、"},
+  {"in":"//blob:","out":"//blob:"},
+  {"in":" – \r\n&-\"İ%3DMicrosoft Edge","out":" – \r\n&-\"İ%3DMicrosoft Edge"},
+  {"in":"sato@example.com_%zzxn--́about:","out":"sato@example.com_%zzxn--́about:"},
+  {"in":"..﻿@","out":"..﻿@"},
+  {"in":"/東京.大阪","out":"/東京.大阪"},
+  {"in":".jpedge://abcdef0123456789abcdefq=sato taro​xn--","out":".jpedge://abcdef0123456789abcdefq=sato taro​xn--"},
+  {"in":"user:pw@xn--ßmailto:http:/\"/a b — א\r\n;」.example","out":"user:pw@xn--ßmailto:http:/\"/a b — א\r\n;」.example"},
+  {"in":"‍テストhttp://","out":"‍テストhttp://"},
+  {"in":"<:8080\n、⁠","out":"<:8080\n、⁠"},
+  {"in":"xn--","out":"xn--"},
+  {"in":"Microsoft Edge.exampletoken=SECRET\r\nedge://file:///C:/http://)　file:///C:/report final v2.pdf","out":"Microsoft Edge.exampletoken=SECRET\r\nedge://file:///C:/:name//)　file:///C:/report final v2.pdf"},
+  {"in":"';..&C:\\Users\\taro­\\/ordersｃｏｍテスト.example –  | >","out":"';..&C:\\Users\\taro­\\/ordersｃｏｍテスト.example –  | >"},
+  {"in":"http:/İ%23sato@example.com)\\管理bit.ly","out":"http://example.com)/:name"},
+  {"in":"😀管理-😀/48213@file:///C:/about:　」١٢ftp://and 1 more page","out":"😀管理-😀/48213@file:///C:/about:　」١٢ftp://and 1 more page"},
+  {"in":"token=SECRETREADME.md\"http:\\\\%E3%81ｈｔｔｐｓ：／／Profile 1","out":"token=SECRETREADME.md\"http://%e3%81https://Profile 1"},
+  {"in":"admin:p@ss@localhosté。\"","out":"admin:p@ss@localhosté。\""},
+  {"in":"」<(\nand 1 more pagehttp:/bit.lyאx.com」","out":"」<(\nand 1 more pagehttp:/bit.lyאx.com」"},
+  {"in":"/users/https://bit.lýא xn--abcdef0123456789abcdefhttp:/%23","out":"/users/https://bit.lýא xn--abcdef0123456789abcdefhttp:/%23"},
+  {"in":"‍/a bｃｏｍéC:\\Users\\tarodata:image/png;base64,#/　Node.js\":8080）","out":"‍/a bｃｏｍéC:\\Users\\tarodata:image/png;base64,#/　Node.js\":8080）"},
+  {"in":"é","out":"é"},
+  {"in":"ｈｔｔｐｓ：／／受注","out":"ｈｔｔｐｓ：／／受注"},
+  {"in":" — 管理","out":" — 管理"},
+  {"in":"​file:///C:/","out":"​file:///C:/"},
+  {"in":"http://192.168.1.0:8080İ株式会社http://東京.大阪 v1.2","out":"http://192.168.1.0:8080İ株式会社http://東京.大阪 v1.2"},
+  {"in":"abcdef0123456789abcdef<LOCALHOST192.168.1.0//javascript:😀‍)/blob:?sato@example.comLOCALHOST","out":"abcdef0123456789abcdef<LOCALHOST192.168.1.0//javascript:"},
+  {"in":"<­%3D10.0.0.1%23(١٢  > C:\\Users\\taroreport final v2.pdf","out":"<­%3D10.0.0.1%23(١٢  > C:\\Users\\taroreport final v2.pdf"},
+  {"in":"//file:///C:/東京.大阪Zx9kQ2mNpL |  — 管理token=SECRET","out":"//file:///C:/:name |  — 管理token=SECRET"},
+  {"in":"%3Fdata:image/png;base64,token=SECRETMicrosoft Edge:8080éLOCALHOSTéftp://","out":"%3Fdata:image/png"},
+  {"in":"   管理..(管理　%23","out":"   管理..(管理　%23"},
+  {"in":"テストq=sato tarohttp://javascript:blob:Khttp:\\\\edge://","out":"テストq=sato tarohttp://javascript:blob:khttp://:name//"},
+  {"in":"&。x.comMicrosoft Edge受注","out":"&。x.comMicrosoft Edge受注"},
+  {"in":"admin:p@ss@  𠮷野家:8080/orders","out":"admin:p@ss@  𠮷野家:8080/orders"},
+  {"in":"ｃｏｍ。Microsoft Edgereport final v2.pdf","out":"ｃｏｍ。Microsoft Edgereport final v2.pdf"},
+  {"in":"/48213éand 1 more pagelocalhost - example.co.jp3/4192.168.1.0http:\\\\README.mdProfile 1\"","out":"/48213éand 1 more pagelocalhost - example.co.jp3/4192.168.1.0http:\\\\README.mdProfile 1\""},
+  {"in":"http:/テストxn--view-source:javascript:、」%23@bit.ly\n","out":"http://bit.ly\n"},
+  {"in":"http://about:x.com/%zz10.0.0.1about:ß）","out":"http://about:x.com/:name:ß）"},
+  {"in":".3/4Microsoft Edge​.example\ndata:image/png;base64,and 1 more page admin:p@ss@","out":".3/4Microsoft Edge​.example\ndata:image/png 1 more page admin:p@ss@"},
+  {"in":"user:pw@@blob:‍ | http:////\t//10.0.0.1x.com","out":"user:pw@@blob:‍ | http:////\t//10.0.0.1x.com"},
+  {"in":"http:/ |   例え'😀javascript:管理","out":"http:/ |   例え'😀javascript:"},
+  {"in":"😀","out":"😀"},
+  {"in":"?…​q=sato taro\"sato@example.com","out":"?…​q=sato taro\"sato@example.com"},
+  {"in":"","out":""},
+  {"in":".jpテストProfile 1éxn--١٢LOCALHOST\\@﻿","out":".jpテストProfile 1éxn--١٢localhost/:email﻿"},
+  {"in":" – \nreport final v2.pdf%E3%81<　 report final v2.pdf","out":" – \nreport final v2.pdf%E3%81<　 report final v2.pdf"},
+  {"in":"⁠javascript:C:\\Users\\taroMicrosoft Edge)=\"é3/4\\http://v1.2","out":"⁠javascript:http://v1.2"},
+  {"in":"-10.0.0.1」́'10.0.0.1user:pw@","out":"-10.0.0.1」́'10.0.0.1user:pw@"},
+  {"in":"javascript:;","out":"javascript:"},
+  {"in":"localhost株式会社q=sato taro」sato@example.com - '」。/ordersview-source:blob:\r\né","out":"localhost株式会社q=sato taro」sato@example.com - '」。/ordersview-source:blob:\r\né"},
+  {"in":"​Node.js Zx9kQ2mNpLｃｏｍ%E3%81ｃｏｍ","out":"​Node.js Zx9kQ2mNpLｃｏｍ%E3%81ｃｏｍ"},
+  {"in":"v1.2.example","out":"v1.2.example"},
+  {"in":"<v1.2HTTPS://株式会社(受注Node.jsadmin:p@ss@\r\n#/","out":"<v1.2HTTPS://\r\n#/"},
+  {"in":"abcdef0123456789abcdef.#//a b%3F:8080q=sato taroftp://= | ","out":"abcdef0123456789abcdef.#//a b | "},
+  {"in":" ​例え/a bא#/javascript: – C:\\Users\\taro — 😀⁠","out":" ​例え/a bא#/javascript: – C:\\Users\\taro — 😀⁠"},
+  {"in":"١٢bit.lyZx9kQ2mNpL?' - ­K」\r\n  テスト%zz。","out":"١٢bit.lyZx9kQ2mNpL?' - ­K」\r\n  テスト%zz。"},
+  {"in":"&","out":"&"},
+  {"in":"\tZx9kQ2mNpL<?_view-source:javascript:10.0.0.1example.co.jp%E3%81.jp","out":"\tZx9kQ2mNpL<?_view-source:javascript:"},
+  {"in":")́abcdef0123456789abcdef例え.LOCALHOSTZx9kQ2mNpLedge://data:image/png;base64,/48213'⁠xn--admin:p@ss@","out":")́abcdef0123456789abcdef例え.LOCALHOSTZx9kQ2mNpLedge://data:image/png"},
+  {"in":" .jpblob:..%3Dexample.co.jp)","out":" .jpblob:..%3Dexample.co.jp)"},
+  {"in":"ｈｔｔｐｓ：／／- | %23example.co.jpLOCALHOST","out":"ｈｔｔｐｓ：／／- | %23example.co.jpLOCALHOST"},
+  {"in":".<  /orders﻿ - ","out":".<  /orders﻿ - "},
+  {"in":"   — ","out":"   — "},
+  {"in":"sato@example.combit.ly.example","out":"sato@example.combit.ly.example"},
+  {"in":"sato@example.comİ\t ｈｔｔｐｓ：／／3/4.examplev1.2HTTPS://#/Node.js","out":"sato@example.comİ\t https://3/:name//#/Node.js"},
+  {"in":"[::1]# =abcdef0123456789abcdef","out":"[::1]# =abcdef0123456789abcdef"},
+  {"in":"ｈｔｔｐｓ：／／%zz@q=sato taro:8080","out":"https://q=sato taro:8080"},
+  {"in":"管理管理data:image/png;base64,.Node.js example.co.jp​ @example.co.jp @&","out":"管理管理data:image/png example.co.jp​ @example.co.jp @&"},
+  {"in":"😀https://。é𠮷野家and 1 more page/a b","out":"😀https://。é𠮷野家and 1 more page/a b"},
+  {"in":"sato@example.comébit.lyedge://","out":"sato@example.comébit.lyedge://"},
+  {"in":"main.py%23-abcdef0123456789abcdefテスト/users//́Profile 1 | テスト_İ","out":"main.py%23-abcdef0123456789abcdefテスト/users//́Profile 1 | テスト_İ"},
+  {"in":"%E3%81sato@example.com%3Dadmin:p@ss@-\"@テストא…%3F","out":"%E3%81sato@example.com%3Dadmin:p@ss@-\"@テストא…%3F"},
+  {"in":"İ/users/http:\\\\Profile 1about:data:image/png;base64,\t/token=SECRETabout:/a bftp://<example.co.jp","out":"İ/users/http://profile 1about:data:image/png\t/token=SECRETabout:/a bftp://<example.co.jp"},
+  {"in":"%E3%81##/token=SECRET例え⁠Profile 1token=SECRETreport final v2.pdfC:\\Users\\tarofile:///C:/192.168.1.0","out":"%E3%81##/token=SECRET例え⁠Profile 1token=SECRETreport final v2.pdfC:\\Users\\tarofile:///C:/192.168.1.0"},
+  {"in":"main.py😀http:/受注 ","out":"main.py😀http:/受注 "},
+  {"in":"K;README.mdabout:bit.lytoken=SECRETuser:pw@/orders&）テスト","out":"K;README.mdabout:bit.lytoken=SECRETuser:pw@/orders&）テスト"},
+  {"in":".受注","out":".受注"},
+  {"in":"ftp://-%3D%3Fblob:mailto:%23.​😀< K","out":"ftp://-%3D%3Fblob:mailto:%23.​😀< K"},
+  {"in":"&mailto:א10.0.0.1v1.2\nreport final v2.pdf","out":"&mailto:א10.0.0.1v1.2\nreport final v2.pdf"},
+  {"in":"́%3D@Zx9kQ2mNpL\\株式会社/users//users/­\tdata:image/png;base64,","out":"́%3D@Zx9kQ2mNpL\\株式会社/users//users/­\tdata:image/png"},
+  {"in":" 」 /a bİ[::1]-）  Microsoft Edge:8080[::1]例えé","out":" 」 /a bİ[::1]-）  Microsoft Edge:8080[::1]例えé"},
+  {"in":"/users/%E3%81。%E3%81Node.jsabcdef0123456789abcdef10.0.0.1","out":"/users/%E3%81。%E3%81Node.jsabcdef0123456789abcdef10.0.0.1"},
+  {"in":"Node.js;ｃｏｍ東京.大阪blob:","out":"Node.js;ｃｏｍ東京.大阪blob:"},
+  {"in":"-:8080[::1].http:/)」ｈｔｔｐｓ：／／?受注README.mdİ","out":"-:8080[::1].http:/)」ｈｔｔｐｓ：／／?受注README.mdİ"},
+  {"in":"(","out":"("},
+  {"in":"K abcdef0123456789abcdefexample.co.jpsato@example.comé","out":"K abcdef0123456789abcdefexample.co.jpsato@example.comé"},
+  {"in":":8080東京.大阪­́mailto:abcdef0123456789abcdef)<テスト​😀","out":":8080東京.大阪­́mailto:abcdef0123456789abcdef)<テスト​😀"},
+  {"in":"sato@example.com.example 、/orders/48213İ?١٢﻿file:///C:/","out":"sato@example.com.example 、/orders/48213İ?١٢﻿file:///C:/"},
+  {"in":"/48213‍%zz.examplev1.2東京.大阪\\'","out":"/48213‍%zz.examplev1.2東京.大阪\\'"},
+  {"in":".jpｃｏｍhttp:\\\\blob:","out":".jpｃｏｍhttp:\\\\blob:"},
+  {"in":"admin:p@ss@\"example.co.jpxn--受注 about:\t","out":"admin:p@ss@\"example.co.jpxn--受注 about:\t"},
+  {"in":"blob:)𠮷野家ｃｏｍß – ?","out":"blob:)𠮷野家ｃｏｍß – ?"},
+  {"in":"ｈｔｔｐｓ：／／ - é?\"Microsoft Edge192.168.1.0file:///C://users/ — #/","out":"ｈｔｔｐｓ：／／ - é?\"Microsoft Edge192.168.1.0file:///C://users/ — #/"},
+  {"in":"​𠮷野家）א#edge://","out":"​𠮷野家）א#edge://"},
+  {"in":"README.md﻿、..user:pw@Microsoft Edgeİ'README.md","out":"README.md﻿、..user:pw@Microsoft Edgeİ'README.md"},
+  {"in":"'‍ — #/https://main.pyx.com﻿ - .example'」","out":"'‍ — #/https://main.pyx.com﻿ - .example'」"},
+  {"in":" user:pw@","out":" user:pw@"},
+  {"in":"<and 1 more pagejavascript:data:image/png;base64,ｈｔｔｐｓ：／／#/","out":"<and 1 more pagejavascript:data:image/png"},
+  {"in":"管理report final v2.pdf – README.md　about:","out":"管理report final v2.pdf – README.md　about:"},
+  {"in":"%E3%81file:///C:/main.py'　","out":"%E3%81file:///C:/main.py'　"},
+  {"in":"C:\\Users\\taro受注","out":"C:\\Users\\taro受注"},
+  {"in":";<HTTPS://⁠受注https://𠮷野家http:// — ","out":";<HTTPS://⁠受注https://𠮷野家http:// — "},
+  {"in":"http:/\\report final v2.pdf","out":"http://report final v2.pdf"},
+  {"in":"管理、javascript:\t/48213%zzLOCALHOST\r\n%E3%81א\"report final v2.pdf\t","out":"管理、javascript:\r\n%E3%81א\"report final v2.pdf\t"},
+  {"in":"/  sato@example.comא‍%E3%81Zx9kQ2mNpL١٢/orders 。","out":"/  sato@example.comא‍%E3%81Zx9kQ2mNpL١٢/orders 。"},
+  {"in":"­admin:p@ss@ sato@example.comx.com⁠、⁠\t‍sato@example.com​","out":"­admin:p@ss@ sato@example.comx.com⁠、⁠\t‍sato@example.com​"},
+  {"in":"‍\"東京.大阪/orders…sato@example.com","out":"‍\"東京.大阪/orders…sato@example.com"},
+  {"in":"@https://‍10.0.0.1@Zx9kQ2mNpL١٢」javascript:\r\n","out":"@https://Zx9kQ2mNpL١٢」javascript:\r\n"},
+  {"in":"%E3%81</」","out":"%E3%81</」"},
+  {"in":"C:\\Users\\taroabout::8080😀_%3D)\r\nא%3Dadmin:p@ss@user:pw@  İ","out":"C:\\Users\\taroabout::8080😀_%3D)\r\nא%3Dadmin:p@ss@user:pw@  İ"},
+  {"in":"ftp://ｃｏｍmailto:// -","out":"ftp://ｃｏｍmailto:// -"},
+  {"in":"K3/4data:image/png;base64,","out":"K3/4data:image/png;base64,"},
+  {"in":"https:// - admin:p@ss@ ","out":"https:// - admin:p@ss@ "},
+  {"in":"%3D⁠-/48213ｈｔｔｐｓ：／／‍é　//x.com","out":"%3D⁠-/48213ｈｔｔｐｓ：／／‍é　//x.com"},
+  {"in":"⁠report final v2.pdfq=sato taroé例え\\http:/user:pw@about:%zzabout:","out":"⁠report final v2.pdfq=sato taroé例え\\http://about:%zzabout:"},
+  {"in":"&:8080/ordershttp:/%3DLOCALHOSTテスト","out":"&:8080/ordershttp:/%3DLOCALHOSTテスト"},
+  {"in":"example.co.jp）例え)xn--bit.ly192.168.1.0⁠テスト//>/orders","out":"example.co.jp）例え)xn--bit.ly192.168.1.0⁠テスト//>/orders"},
+  {"in":"株式会社'/users/","out":"株式会社'/users/"},
+  {"in":"/a b[::1]Microsoft Edge例え \r\n","out":"/a b[::1]Microsoft Edge例え \r\n"},
+  {"in":"192.168.1.0、3/4.example","out":"192.168.1.0、3/4.example"},
+  {"in":"README.mdjavascript:#𠮷野家user:pw@⁠éİ","out":"README.mdjavascript:#𠮷野家user:pw@⁠éİ"},
+  {"in":"　xn--#/、 - data:image/png;base64,#//users/localhost","out":"　xn--#/、 - data:image/png"},
+  {"in":"[::1]#edge://K","out":"[::1]#edge://K"},
+  {"in":"テストmain.py‍","out":"テストmain.py‍"},
+  {"in":"& א。3/4­\"受注and 1 more page\r\n","out":"& א。3/4­\"受注and 1 more page\r\n"},
+  {"in":" | mailto:#https://.example%3F​\r\n\\Zx9kQ2mNpLProfile 1管理C:\\Users\\taro(","out":" | mailto:#https://.example%3F​\r\n\\Zx9kQ2mNpLProfile 1管理C:\\Users\\taro("},
+  {"in":"localhostblob:","out":"localhostblob:"},
+  {"in":"א​ftp://́ — bit.lyZx9kQ2mNpL","out":"א​ftp://́ — bit.lyZx9kQ2mNpL"},
+  {"in":"bit.ly&sato@example.com  '。?:8080view-source:HTTPS://?%E3%81#","out":"bit.ly&sato@example.com  '。?:8080view-source:HTTPS://?%E3%81#"},
+  {"in":".jp..abcdef0123456789abcdefmain.pyMicrosoft Edge#about:K、ｃｏｍview-source:bit.ly","out":".jp..abcdef0123456789abcdefmain.pyMicrosoft Edge#about:K、ｃｏｍview-source:bit.ly"},
+  {"in":"　edge://ｃｏｍuser:pw@blob:Node.js﻿admin:p@ss@","out":"　edge://ｃｏｍuser:pw@blob:Node.js﻿admin:p@ss@"},
+  {"in":"..\n_","out":"..\n_"},
+  {"in":".\r\n受注%zz管理/orderslocalhostテスト\r\n#[::1] http:/.example","out":".\r\n受注%zz管理/orderslocalhostテスト\r\n#[::1] http://.example"},
+  {"in":"ftp://@𠮷野家edge://?株式会社.example_ ","out":"ftp://𠮷野家edge://?株式会社.example_ "},
+  {"in":"localhost.jp-ß.١٢file:///C:/edge://ftp://","out":"localhost.jp-ß.١٢file:///C:/:name//:name//"},
+  {"in":"main.py⁠##/mailto:/48213&https://report final v2.pdf.example","out":"main.py⁠##/mailto:/48213&https://report final v2.pdf.example"},
+  {"in":"token=SECRETtoken=SECRET3/4http://Microsoft Edge東京.大阪 - http:\\\\:8080;","out":"token=SECRETtoken=SECRET3/4http://Microsoft Edge東京.大阪 - http://:8080;"},
+  {"in":";[::1]javascript:…𠮷野家ｃｏｍsato@example.comİ;view-source:/48213株式会社.example","out":";[::1]javascript:株式会社.example"},
+  {"in":"⁠  ","out":"⁠  "},
+  {"in":"q=sato taro.","out":"q=sato taro."},
+  {"in":"LOCALHOST@…and 1 more page ;%3F אsato@example.comİ","out":"LOCALHOST@…and 1 more page ;%3F אsato@example.comİ"},
+  {"in":":8080","out":":8080"},
+  {"in":"）HTTPS://","out":"）HTTPS://"},
+  {"in":"ftp://。/http:/[::1]%3D@..blob:-　README.md?","out":"ftp://。/http://..blob:-　README.md?"},
+  {"in":".İmain.pyfile:///C:/@data:image/png;base64,/48213HTTPS://K_javascript: ","out":".İmain.pyfile:///C:/@data:image/png "},
+  {"in":"/users/) - %3F/48213<","out":"/users/) - %3F/48213<"},
+  {"in":"view-source:","out":"view-source:"},
+  {"in":" 例えlocalhostbit.ly","out":" 例えlocalhostbit.ly"},
+  {"in":"  ﻿LOCALHOST東京.大阪Zx9kQ2mNpĹ。bit.lý","out":"  ﻿LOCALHOST東京.大阪Zx9kQ2mNpĹ。bit.lý"},
+  {"in":"bit.ly\t-(","out":"bit.ly\t-("},
+  {"in":"テスト  xn--data:image/png;base64,İ","out":"テスト  xn--data:image/png;base64,İ"},
+  {"in":"   — \tabcdef0123456789abcdefsato@example.comMicrosoft Edge%zz‍","out":"   — \tabcdef0123456789abcdefsato@example.comMicrosoft Edge%zz‍"},
+  {"in":"bit.ly」10.0.0.1 | edge://受注","out":"bit.ly」10.0.0.1 | edge://受注"},
+  {"in":"%3F — abcdef0123456789abcdef𠮷野家-?。","out":"%3F — abcdef0123456789abcdef𠮷野家-?。"},
+  {"in":"  、&[::1]","out":"  、&[::1]"},
+  {"in":"テスト‍受注http:\\\\http:\\\\/[::1]_blob:data:image/png;base64,/48213.jphttp://","out":"テスト‍受注http://http:///:name/png/:id//"},
+  {"in":"';é」","out":"';é」"},
+  {"in":";@ ","out":";@ "},
+  {"in":">=\n١٢192.168.1.0-​、x.com3/4admin:p@ss@﻿","out":">=\n١٢192.168.1.0-​、x.com3/4admin:p@ss@﻿"},
+  {"in":"#;　","out":"#;　"},
+  {"in":"<́","out":"<́"},
+  {"in":"main.py \t東京.大阪javascript:","out":"main.py \t東京.大阪javascript:"},
+  {"in":"\"ｈｔｔｐｓ：／／́example.co.jphttp:\\\\//https://HTTPS://#受注","out":"\"ｈｔｔｐｓ：／／́example.co.jphttp:\\\\//https://https://"},
+  {"in":"İ>.C:\\Users\\taro/users//%23192.168.1.0v1.2report final v2.pdf受注ｈｔｔｐｓ：／／http:\\\\","out":"İ>.C:\\Users\\taro/users//"},
+  {"in":"C:\\Users\\taroxn--管理.⁠mailto:/orders​)//","out":"C:\\Users\\taroxn--管理.⁠mailto:/orders​)//"},
+  {"in":"İé#/Profile 1","out":"İé#/Profile 1"},
+  {"in":"-report final v2.pdfexample.co.jp\n😀١٢xn--%zzreport final v2.pdf//","out":"-report final v2.pdfexample.co.jp\n😀١٢xn--%zzreport final v2.pdf//"},
+  {"in":"user:pw@/48213/orders='١٢ – http:\\\\ – example.co.jplocalhost/a bא","out":"user:pw@/48213/orders='١٢ – http:\\\\ – example.co.jplocalhost/a bא"},
+  {"in":"//http:/<😀","out":"//http:/<😀"},
+  {"in":"LOCALHOSTｃｏｍ😀?/report final v2.pdf東京.大阪)192.168.1.0(東京.大阪)","out":"LOCALHOSTｃｏｍ😀?/report final v2.pdf東京.大阪)192.168.1.0(東京.大阪)"},
+  {"in":"javascript:例え_abcdef0123456789abcdef","out":"javascript:"},
+  {"in":"<","out":"<"},
+  {"in":"blob:localhost\n<א.jpxn--","out":"blob:localhost\n<א.jpxn--"},
+  {"in":"<𠮷野家;/main.pyv1.2&‍<%3F##/","out":"<𠮷野家;/main.pyv1.2&‍<%3F##/"},
+  {"in":"10.0.0.1東京.大阪   – é","out":"10.0.0.1東京.大阪   – é"},
+  {"in":"😀abcdef0123456789abcdefhttp://%3F _Microsoft Edge--//́#","out":"😀abcdef0123456789abcdefhttp://%3F _Microsoft Edge--//́#"},
+  {"in":"𠮷野家HTTPS://.jpßmain.pyｈｔｔｐｓ：／／>http:\\\\é。%23","out":"𠮷野家HTTPS://.jpßmain.pyｈｔｔｐｓ：／／>http:\\\\é。%23"},
+  {"in":"abcdef0123456789abcdefHTTPS://İ","out":"abcdef0123456789abcdefHTTPS://İ"},
+  {"in":"example.co.jp\n[::1]́blob:","out":"example.co.jp\n[::1]́blob:"},
+  {"in":" | and 1 more page.example<","out":" | and 1 more page.example<"},
+  {"in":"10.0.0.1v1.2株式会社KLOCALHOST‍١٢","out":"10.0.0.1v1.2株式会社KLOCALHOST‍١٢"},
+  {"in":"例え)𠮷野家main.py　管理例え - /%3F","out":"例え)𠮷野家main.py　管理例え - /%3F"},
+  {"in":"data:image/png;base64,…﻿user:pw@株式会社ｃｏｍabout:javascript:%3F;<admin:p@ss@受注/","out":"data:image/png﻿user:pw@株式会社ｃｏｍabout:javascript:"},
+  {"in":"bit.ly\n:8080 q=sato taro%E3%81­blob:[::1]v1.2","out":"bit.ly\n:8080 q=sato taro%E3%81­blob:[::1]v1.2"},
+  {"in":"README.mdfile:///C:/ｈｔｔｐｓ：／／例え#/=#","out":"README.mdfile:///C:/ｈｔｔｐｓ：／／例え"},
+  {"in":"😀Node.js%3D(","out":"😀Node.js%3D("},
+  {"in":"data:image/png;base64,??_3/4⁠example.co.jp\n/ordersK","out":"data:image/png\n/ordersK"},
+  {"in":"﻿C:\\Users\\taro­(..","out":"﻿C:\\Users\\taro­(.."},
+  {"in":"'x.comHTTPS://ｈｔｔｐｓ：／／Node.jsLOCALHOSTxn--","out":"'x.comHTTPS://ｈｔｔｐｓ：／／Node.jsLOCALHOSTxn--"},
+  {"in":"#ftp://İ。example.co.jp管理blob:","out":"#ftp://İ。example.co.jp管理blob:"},
+  {"in":"株式会社file:///C:/）HTTPS://١٢(/orders v1.2.example%zz","out":"株式会社file:///C:/）HTTPS://١٢(/orders v1.2.example%zz"},
+  {"in":"-­)HTTPS://>　_","out":"-­)HTTPS://>　_"},
+  {"in":"%23/a bhttp://́%3D&\"edge://","out":"%23/a bhttp://́%3D&\"edge://"},
+  {"in":"﻿// | edge://file:///C:/_","out":"﻿// | edge://file:///C:/_"},
+  {"in":"株式会社https:// ﻿HTTPS://http:/ - main.py#/\"","out":"株式会社https:// ﻿HTTPS://http:/ - main.py#/\""},
+  {"in":"١٢","out":"١٢"},
+  {"in":"http://a b\\١٢/ordersｃｏｍ\r\nß/a bbit.ly株式会社>;K","out":"http://a b\\١٢/ordersｃｏｍ\r\nß/a bbit.ly株式会社>;K"},
+  {"in":"< - @株式会社İ","out":"< - @株式会社İ"},
+  {"in":"\t‍ - \t受注https://10.0.0.1ftp://\r\n#‍ ‍","out":"\t‍ - \t受注https://10.0.0.1ftp://\r\n#‍ ‍"},
+  {"in":".example> - ","out":".example> - "},
+  {"in":"v1.2𠮷野家localhost東京.大阪user:pw@-」.#/>q=sato taro.. ","out":"v1.2𠮷野家localhost東京.大阪user:pw@-」.>q=sato taro.. "},
+  {"in":"(<token=SECRETZx9kQ2mNpLexample.co.jp – %3Dhttps://javascript:@\\//mailto:.","out":"(<token=SECRETZx9kQ2mNpLexample.co.jp – %3Dhttps://javascript:"},
+  {"in":"and 1 more pagex.comadmin:p@ss@é?3/4[::1]-sato@example.com>","out":"and 1 more pagex.comadmin:p@ss@é?3/4[::1]-sato@example.com>"},
+  {"in":"=main.py/users/ßbit.ly例え:8080","out":"=main.py/users/ßbit.ly例え:8080"},
+  {"in":"xn--[::1]?.jpfile:///C:/İv1.2main.py/users/x.comMicrosoft Edgeuser:pw@","out":"xn--[::1]?.jpfile:///C:/İv1.2main.py/users/x.comMicrosoft Edgeuser:pw@"},
+  {"in":"」﻿data:image/png;base64,http:/=blob:q=sato taro受注​","out":"」﻿data:image/png taro受注​"},
+  {"in":"ｃｏｍ😀blob:​-ｃｏｍ١٢=‍report final v2.pdf","out":"ｃｏｍ😀blob:​-ｃｏｍ١٢=‍report final v2.pdf"},
+  {"in":"bit.ly[::1]=%23[::1]‍​Zx9kQ2mNpLftp://.10.0.0.1","out":"bit.ly[::1]=%23[::1]‍​Zx9kQ2mNpLftp://.10.0.0.1"},
+  {"in":"%23 . - HTTPS://edge://ftp://:8080view-source:and 1 more page","out":"%23 . - https://edge://:name//:id 1 more page"},
+  {"in":"\r\nabcdef0123456789abcdef）\"192.168.1.0_Microsoft Edge:8080。\"?edge:// blob:","out":"\r\nabcdef0123456789abcdef）\"192.168.1.0_Microsoft Edge:8080。\"?edge:// blob:"},
+  {"in":"http://LOCALHOST⁠%23）","out":"http://LOCALHOST⁠%23）"},
+  {"in":".jpabout:","out":".jpabout:"},
+  {"in":" – /users/[::1]/48213テスト192.168.1.0LOCALHOST<admin:p@ss@%E3%81","out":" – /users/[::1]/48213テスト192.168.1.0LOCALHOST<admin:p@ss@%E3%81"},
+  {"in":"example.co.jpview-source:mailto:/48213example.co.jp…#/3/4","out":"example.co.jpview-source:mailto:/48213example.co.jp…#/3/4"},
+  {"in":"、example.co.jp%3Fhttp:\\\\…http://١٢q=sato taro>/","out":"、example.co.jp>/"},
+  {"in":" 𠮷野家report final v2.pdfblob: - ","out":" 𠮷野家report final v2.pdfblob: - "},
+  {"in":"[::1]http:/\t","out":"[::1]http:/\t"},
+  {"in":"%zz株式会社Zx9kQ2mNpL&3/4。http://éhttp:/","out":"%zz株式会社Zx9kQ2mNpL&3/4。http://éhttp:/"},
+  {"in":" - ","out":" - "},
+  {"in":"example.co.jp   %23-:8080Zx9kQ2mNpLProfile 1/users/","out":"example.co.jp   %23-:8080Zx9kQ2mNpLProfile 1/users/"},
+  {"in":"x.com­﻿blob:=­受注́ｈｔｔｐｓ：／／xn--%E3%81\\","out":"x.com­﻿blob:=­受注́https://xn--%e3%81/"},
+  {"in":"Microsoft Edge、/a b?","out":"Microsoft Edge、/a b?"},
+  {"in":"#/İ١٢Node.js","out":"#/İ١٢Node.js"},
+  {"in":"İß[::1]/orders/株式会社192.168.1.0blob:admin:p@ss@'_","out":"İß[::1]/orders/:email'_"},
+  {"in":"Profile 1&­.example%zz%zzlocalhost.jp","out":"Profile 1&­.example%zz%zzlocalhost.jp"},
+  {"in":"İ.examplehttp://\tlocalhost","out":"İ.examplehttp://\tlocalhost"},
+  {"in":"/users/受注:8080.exampleuser:pw@%E3%81_….jp\n","out":"/users/受注:8080.exampleuser:pw@%E3%81_….jp\n"},
+  {"in":"管理README.md/ordersq=sato taro\\ — file:///C:/mailto:data:image/png;base64,:8080>admin:p@ss@⁠","out":"管理README.md/ordersq=sato taro\\ — file:///C:/:name/png>admin:p@ss@⁠"},
+  {"in":"javascript:=テスト/48213user:pw@","out":"javascript:"},
+  {"in":"\nREADME.md=view-source:/a bｃｏｍ​https://'","out":"\nREADME.md=view-source:/a bｃｏｍ​https://'"},
+  {"in":"𠮷野家 Profile 1","out":"𠮷野家 Profile 1"},
+  {"in":" — 3/4東京.大阪Node.jsftp://mailto:é‍about:>😀>","out":" — 3/4東京.大阪Node.jsftp://mailto:é‍about:>😀>"},
+  {"in":"𠮷野家:8080[::1]:8080%3F​\\Profile 1","out":"𠮷野家:8080[::1]:8080%3F​\\Profile 1"},
+  {"in":"Microsoft Edge%3F…éand 1 more page","out":"Microsoft Edge%3F…éand 1 more page"},
+  {"in":"⁠javascript:<<","out":"⁠javascript:"},
+  {"in":"?İ.exampleq=sato taro\\‍","out":"?İ.exampleq=sato taro\\‍"},
+  {"in":"javascript:C:\\Users\\taro​LOCALHOST受注株式会社K(テストabcdef0123456789abcdefsato@example.comhttps://abcdef0123456789abcdef、","out":"javascript:"},
+  {"in":"受注3/4Profile 1 ","out":"受注3/4Profile 1 "},
+  {"in":"ｈｔｔｐｓ：／／http://%3D/a bHTTPS://Profile 1localhostéreport final v2.pdf、́token=SECRET=","out":"https://http://:q/a bHTTPS://Profile 1localhostéreport final v2.pdf、́token=SECRET="},
+  {"in":"x.com","out":"x.com"},
+  {"in":"…例え例え‍\r\n%zzbit.lylocalhost","out":"…例え例え‍\r\n%zzbit.lylocalhost"},
+  {"in":"Profile 1..株式会社/users/\\10.0.0.1v1.2ß…株式会社\nview-source:","out":"Profile 1..株式会社/users/\\10.0.0.1v1.2ß…株式会社\nview-source:"},
+  {"in":"file:///C:/HTTPS://%3D abcdef0123456789abcdefexample.co.jp​　&テスト","out":"file:///C:/:name//:q abcdef0123456789abcdefexample.co.jp​　&テスト"},
+  {"in":"HTTPS://and 1 more page//edge://and 1 more page%E3%81HTTPS:// - javascript:example.co.jp192.168.1.0 ","out":"HTTPS://and 1 more page//edge://and 1 more page%E3%81HTTPS:// - javascript:"},
+  {"in":"LOCALHOST.jpİview-source:admin:p@ss@HTTPS://https://…𠮷野家?and 1 more page","out":"LOCALHOST.jpİview-source:admin:p@ss@https://https://:name"},
+  {"in":"edge://main.pylocalhost😀.examplex.comjavascript:%E3%81﻿ｃｏｍ例え%3F localhost","out":"edge://main.pylocalhost😀.examplex.comjavascript:%E3%81﻿ｃｏｍ例え%3F localhost"},
+  {"in":"K\\localhost","out":"K\\localhost"},
+  {"in":"http://١٢  Microsoft Edgelocalhosthttp://%3F/48213ｈｔｔｐｓ：／／ßｃｏｍ😀é","out":"http://١٢  Microsoft edgelocalhosthttp://%3f/:id//:name"},
+  {"in":"x.comsato@example.com‍K  and 1 more pageexample.co.jp%23","out":"x.comsato@example.com‍K  and 1 more pageexample.co.jp%23"},
+  {"in":"//example.co.jpREADME.mdq=sato taro","out":"//example.co.jpREADME.mdq=sato taro"},
+  {"in":".examplemailto:and 1 more page>/48213受注","out":".examplemailto:and 1 more page>/48213受注"},
+  {"in":"xn--http:\\\\ — テスト","out":"xn--http:\\\\ — テスト"},
+  {"in":"edge://q=sato taro.(data:image/png;base64,localhost","out":"edge://q=sato taro.(data:image/png"},
+  {"in":"​;..　view-source:https://and 1 more page​%E3%81١٢","out":"​;..　view-source:https://and 1 more page​%E3%81١٢"},
+  {"in":"edge://ftp:///_\t","out":"edge://ftp:///_\t"},
+  {"in":"q=sato taro%zz﻿ß/ordersjavascript:x.com﻿&","out":"q=sato taro%zz﻿ß/ordersjavascript:x.com﻿&"},
+  {"in":"abcdef0123456789abcdef😀Zx9kQ2mNpLxn--…> ","out":"abcdef0123456789abcdef😀Zx9kQ2mNpLxn--…> "},
+  {"in":"edge://#é%3D\"́%3D | 株式会社/ordershttps://;","out":"edge://\"́%3D | 株式会社/ordershttps://;"},
+  {"in":"10.0.0.1%3D株式会社http://blob:\nｈｔｔｐｓ：／／https://-<edge://main.pyabout:","out":"10.0.0.1%3D株式会社http://blob:\nｈｔｔｐｓ：／／https://-<edge://main.pyabout:"},
+  {"in":".example。­<\r\nabout:HTTPS://א | report final v2.pdf","out":".example。­<\r\nabout:HTTPS://א | report final v2.pdf"},
+  {"in":"\"javascript:éxn--ééProfile 1@。𠮷野家10.0.0.1v1.2","out":"\"javascript:"},
+  {"in":"　[::1].example﻿10.0.0.1 – ","out":"　[::1].example﻿10.0.0.1 – "},
+  {"in":"edge://​C:\\Users\\taro ́[::1]⁠\r\n | about:K","out":"edge://​C:\\Users\\taro ́[::1]⁠\r\n | about:K"},
+  {"in":"(/a b?𠮷野家​file:///C:/localhost\"admin:p@ss@Microsoft Edgebit.ly_.jp[::1]","out":"(/a b?𠮷野家​file:///C:/localhost\"admin:p@ss@Microsoft Edgebit.ly_.jp[::1]"},
+  {"in":"é=.管理 Zx9kQ2mNpL","out":"é=.管理 Zx9kQ2mNpL"},
+  {"in":"'Profile 1","out":"'Profile 1"},
+  {"in":"Microsoft Edge3/4http:/株式会社受注'192.168.1.0user:pw@@管理","out":"Microsoft Edge3/4http:/株式会社受注'192.168.1.0user:pw@@管理"},
+  {"in":"192.168.1.0%3Fuser:pw@ 192.168.1.0http:\\\\ – ﻿","out":"192.168.1.0%3Fuser:pw@ 192.168.1.0http:\\\\ – ﻿"},
+  {"in":" | /HTTPS://  data:image/png;base64,","out":" | /HTTPS://  data:image/png"},
+  {"in":"　report final v2.pdf\n:8080sato@example.com","out":"　report final v2.pdf\n:8080sato@example.com"},
+  {"in":"K192.168.1.0\r\n例えHTTPS://​?‍","out":"K192.168.1.0\r\n例えHTTPS://​?‍"},
+  {"in":"<mailto:https://Profile 1http://file:///C:/http://token=SECRET#/","out":"<mailto:https://Profile 1http://file:///C:/http://token=SECRET#/"},
+  {"in":"..http:/edge:// - .jp%23.ｃｏｍ́10.0.0.1\n","out":"..http:/edge:// - .jp%23.ｃｏｍ́10.0.0.1\n"},
+  {"in":"about:= — ­https://xn--10.0.0.1report final v2.pdf..user:pw@","out":"about:= — ­https://xn--10.0.0.1report final v2.pdf..user:pw@"},
+  {"in":"😀/","out":"😀/"},
+  {"in":"/LOCALHOSTMicrosoft Edge[::1]main.py😀","out":"/LOCALHOSTMicrosoft Edge[::1]main.py😀"},
+  {"in":"」192.168.1.0file:///C:/http:/テスト<テストZx9kQ2mNpLé𠮷野家-","out":"」192.168.1.0file:///C:/http:/テスト<テストZx9kQ2mNpLé𠮷野家-"},
+  {"in":"İ ） – א١٢","out":"İ ） – א١٢"},
+  {"in":"#/48213 report final v2.pdfאhttps:// – \\%3D%3D\" _","out":"#/48213 report final v2.pdfאhttps:// – \\%3D%3D\" _"},
+  {"in":"about:ｈｔｔｐｓ：／／","out":"about:ｈｔｔｐｓ：／／"},
+  {"in":"javascript:_=HTTPS://-א","out":"javascript:"},
+  {"in":"and 1 more pageftp://user:pw@\r\n<.and 1 more page","out":"and 1 more pageftp://\r\n<.and 1 more page"},
+  {"in":"ß>/a b​:8080HTTPS://東京.大阪about:١٢  東京.大阪","out":"ß>/a b​:8080HTTPS://東京.大阪about:١٢  東京.大阪"},
+  {"in":"","out":""},
+  {"in":"http:\\\\HTTPS://́x.coḿ受注","out":"http://https://:name"},
+  {"in":"=Kß/orders&abcdef0123456789abcdefsato@example.commain.py)","out":"=Kß/orders&abcdef0123456789abcdefsato@example.commain.py)"},
+  {"in":"-edge://­)#/ İ - ","out":"-edge://­)#/ İ - "},
+  {"in":"data:image/png;base64,\\","out":"data:image/png"},
+  {"in":";and 1 more pagedata:image/png;base64,;東京.大阪?[::1]>…abcdef0123456789abcdef//user:pw@192.168.1.0","out":";and 1 more pagedata:image/png;base64,;東京.大阪?[::1]>…abcdef0123456789abcdef//user:pw@192.168.1.0"},
+  {"in":"𠮷野家main.pyjavascript:http:/é﻿%E3%81<https://  .. ","out":"𠮷野家main.pyjavascript:http:/é﻿%E3%81<https://  .. "},
+  {"in":"ｃｏｍ株式会社sato@example.com.jp..edge://","out":"ｃｏｍ株式会社sato@example.com.jp..edge://"},
+  {"in":"﻿&）https://192.168.1.0\\…file:///C:/","out":"﻿&）https://192.168.1.0/:name///:name/"},
+  {"in":"、.examplev1.2http:\\\\'user:pw@@","out":"、.examplev1.2http:\\\\'user:pw@@"},
+  {"in":".١٢\n\\","out":".١٢\n\\"},
+  {"in":"HTTPS://user:pw@[::1]@v1.2'","out":"https://v1.2'"},
+  {"in":"#","out":"#"},
+  {"in":"  3/4HTTPS://C:\\Users\\taroand 1 more page\"­）ｈｔｔｐｓ：／／%zz/users/😀v1.2","out":"  3/4HTTPS://C:\\Users\\taroand 1 more page\"­）https://%zz/users/:name"},
+  {"in":"。١٢https://-/a b/a b。。abcdef0123456789abcdef%3F - ","out":"。١٢https://-/a b/a b。。abcdef0123456789abcdef%3F - "},
+  {"in":"/v1.2）(LOCALHOST – \r\né#/C:\\Users\\taro","out":"/v1.2）(LOCALHOST – \r\né#/C:\\Users\\taro"},
+  {"in":" #/and 1 more page","out":" #/and 1 more page"},
+  {"in":"%zz%3F | sato@example.com","out":"%zz%3F | sato@example.com"},
+  {"in":"\"10.0.0.13/4http://İHTTPS://","out":"\"10.0.0.13/:name//:name//"},
+  {"in":"éblob:éjavascript:xn--","out":"éblob:éjavascript:"},
+  {"in":"/ordersテストhttp:/١٢-/users/ main.py」admin:p@ss@xn--about:","out":"/ordersテストhttp:/١٢-/users/ main.py」admin:p@ss@xn--about:"},
+  {"in":"@ｈｔｔｐｓ：／／@\r\nand 1 more page𠮷野家","out":"@ｈｔｔｐｓ：／／\r\nand 1 more page𠮷野家"},
+  {"in":"'）ｃｏｍ\njavascript:\".","out":"'）ｃｏｍ\njavascript:"},
+  {"in":"株式会社 ⁠\r\n  http:///…","out":"株式会社 ⁠\r\n  http:///…"},
+  {"in":">Profile 110.0.0.1LOCALHOST 受注 - ","out":">Profile 110.0.0.1LOCALHOST 受注 - "},
+  {"in":"admin:p@ss@ – //、」","out":"admin:p@ss@ – //、」"},
+  {"in":" – ","out":" – "},
+  {"in":"İ%3D東京.大阪%E3%81/48213","out":"İ%3D東京.大阪%E3%81/48213"},
+  {"in":"javascript:xn--view-source:","out":"javascript:"},
+  {"in":"edge://İｃｏｍxn--;","out":"edge://İｃｏｍxn--;"},
+  {"in":"abcdef0123456789abcdef192.168.1.010.0.0.1","out":"abcdef0123456789abcdef192.168.1.010.0.0.1"},
+  {"in":"file:///C:/=x.com\r\nfile:///C:/）and 1 more page'\n","out":"file:///C:/:q\r\nfile:///C:/）and 1 more page'\n"},
+  {"in":"localhost株式会社data:image/png;base64,Kabout:javascript:受注& .example","out":"localhost株式会社data:image/png .example"},
+  {"in":"@受注K﻿& | éMicrosoft Edge😀","out":"@受注K﻿& | éMicrosoft Edge😀"},
+  {"in":"file:///C:/example.co.jp - ­Kabcdef0123456789abcdef﻿;́#javascript:x.com١٢管理","out":"file:///C:/example.co.jp - ­Kabcdef0123456789abcdef﻿;́#javascript:"},
+  {"in":"/ordersK、‍ )LOCALHOSTßabout:/a b — ","out":"/ordersK、‍ )LOCALHOSTßabout:/a b — "},
+  {"in":"example.co.jp)HTTPS://‍%23 | ﻿/a b?","out":"example.co.jp)HTTPS://‍%23 | ﻿/a b?"},
+  {"in":"/orderssato@example.com⁠　abcdef0123456789abcdefabout:_/éNode.jsblob:%23","out":"/orderssato@example.com⁠　abcdef0123456789abcdefabout:_/éNode.jsblob:%23"},
+  {"in":"<)  /users/株式会社main.py/users/⁠mailto:‍","out":"<)  /users/株式会社main.py/users/⁠mailto:‍"},
+  {"in":"bit.lyéblob:ｈｔｔｐｓ：／／@3/4","out":"bit.lyéblob:https://3/:id"},
+  {"in":"-;&example.co.jpC:\\Users\\tarohttps://ｃｏｍblob:and 1 more pageｈｔｔｐｓ：／／javascript:/users/ｃｏｍ","out":"-;&example.co.jpC:\\Users\\tarohttps://ｃｏｍblob:and 1 more pagehttps://javascript:/users/:name"},
+  {"in":"//%E3%81﻿[::1]</株式会社ftp://","out":"//%E3%81﻿[::1]</株式会社ftp://"},
+  {"in":"</48213受注<）@10.0.0.1https://mailto:token=SECRET","out":"</48213受注<）@10.0.0.1https://mailto:token=SECRET"},
+  {"in":"İİhttp:/𠮷野家","out":"İİhttp:/𠮷野家"},
+  {"in":".jp。 İ\\…view-source:/edge://東京.大阪.jp  ","out":".jp。 İ\\…view-source:/edge://東京.大阪.jp  "},
+  {"in":":8080","out":":8080"},
+  {"in":" ","out":" "},
+  {"in":"edge:// (⁠管理","out":"edge:// (⁠管理"},
+  {"in":"https://)x.com | #/","out":"https://)x.com | #/"},
+  {"in":"#/sato@example.comC:\\Users\\taromailto:data:image/png;base64,","out":"#/sato@example.comC:\\Users\\taromailto:data:image/png"},
+  {"in":"Zx9kQ2mNpLKHTTPS://​ א_#/token=SECRET and 1 more page\"）edge://","out":"Zx9kQ2mNpLKHTTPS://​ א_ and 1 more page\"）edge://"},
+  {"in":"、;\nv1.2localhost\n – ß | ｃｏｍｃｏｍadmin:p@ss@","out":"、;\nv1.2localhost\n – ß | ｃｏｍｃｏｍadmin:p@ss@"},
+  {"in":"README.md ","out":"README.md "},
+  {"in":"。","out":"。"},
+  {"in":"テストHTTPS://","out":"テストHTTPS://"},
+  {"in":"Zx9kQ2mNpL","out":"Zx9kQ2mNpL"},
+  {"in":".exampleLOCALHOST K… — %23and 1 more page<.jp","out":".exampleLOCALHOST K… — %23and 1 more page<.jp"},
+  {"in":"'<3/4例えｈｔｔｐｓ：／／.　","out":"'<3/4例えｈｔｔｐｓ：／／.　"},
+  {"in":" – abcdef0123456789abcdef%23K)é-𠮷野家","out":" – abcdef0123456789abcdef%23K)é-𠮷野家"},
+  {"in":"blob: - README.md\"/","out":"blob: - README.md\"/"},
+  {"in":"http:\\\\&​main.pyadmin:p@ss@admin:p@ss@​#/","out":"http:\\\\​#/"},
+  {"in":"README.md.jp3/4file:///C:/edge://﻿","out":"README.md.jp3/4file:///C:/edge://﻿"},
+  {"in":"𠮷野家//%E3%81 東京.大阪é:8080Node.js;株式会社","out":"𠮷野家//%E3%81 東京.大阪é:8080Node.js;株式会社"},
+  {"in":"HTTPS://[::1]??v1.2/admin:p@ss@HTTPS://blob:","out":"https://[::1]v1.2/admin:p@ss@HTTPS://blob:"},
+  {"in":"%zz.example/users/x.com-K例え　C:\\Users\\taroédata:image/png;base64,:8080","out":"%zz.example/users/:name例え　C:\\Users\\taroédata:image/png"},
+  {"in":"/orders）HTTPS://token=SECRETuser:pw@admin:p@ss@main.py、C:\\Users\\tarox.comNode.js\\","out":"/orders）https://main.py、C:\\Users\\tarox.comNode.js\\"},
+  {"in":"テスト//data:image/png;base64,view-source:😀data:image/png;base64,..éx.com – &ftp://","out":"テスト//data:image/png – &ftp://"},
+  {"in":"10.0.0.1example.co.jpfile:///C:/)/orders😀.exampledata:image/png;base64,א#/_😀","out":"10.0.0.1example.co.jpfile:///C:/)/orders😀.exampledata:image/png;base64,א#/_😀"},
+  {"in":"edge://éK.jp/a b東京.大阪","out":"edge://éK.jp/a b東京.大阪"},
+  {"in":"%3D、","out":"%3D、"},
+  {"in":"main.pyabcdef0123456789abcdef/a b​受注example.co.jpblob:http:\\\\Profile 1Zx9kQ2mNpLhttp:/example.co.jp\")","out":"main.pyabcdef0123456789abcdef/a b​受注example.co.jpblob:http://profile 1Zx9kQ2mNpLhttp:/example.co.jp\")"},
+  {"in":"é﻿管理< ","out":"é﻿管理< "},
+  {"in":"%zz  é","out":"%zz  é"},
+  {"in":"xn--","out":"xn--"},
+  {"in":"user:pw@[::1]/﻿v1.2א%3FNode.js","out":"[::1]/﻿v1.2א%3FNode.js"},
+  {"in":"//Ké\nand 1 more pagesato@example.com","out":"//Ké\nand 1 more pagesato@example.com"},
+  {"in":".  mailto:data:image/png;base64,","out":".  mailto:data:image/png"},
+  {"in":"(  | ","out":"(  | "},
+  {"in":"\nß192.168.1.0.<東京.大阪view-source:\"","out":"\nß192.168.1.0.<東京.大阪view-source:\""},
+  {"in":".jp:8080﻿http:/10.0.0.1_\r\n - 東京.大阪/אHTTPS://'x.com","out":".jp:8080﻿http://10.0.0.1_\r\n - 東京.大阪/אHTTPS://'x.com"},
+  {"in":"user:pw@ßx.com","out":"user:pw@ßx.com"},
+  {"in":".Profile 1ßREADME.mdblob:‍v1.2","out":".Profile 1ßREADME.mdblob:‍v1.2"},
+  {"in":"ｃｏｍftp://」😀éß; (","out":"ｃｏｍftp://」😀éß; ("},
+  {"in":"user:pw@192.168.1.0　;%E3%81\"テストhttp:\\\\%3Ffile:///C:/mailto:İ=Zx9kQ2mNpL","out":"user:pw@192.168.1.0　\"テストhttp://%3ffile:///:name/mailto:İ=Zx9kQ2mNpL"},
+  {"in":"İ\n/users/","out":"İ\n/users/"},
+  {"in":"管理192.168.1.0.İhttp:\\\\> - Kxn--  ﻿","out":"管理192.168.1.0.İhttp:\\\\> - Kxn--  ﻿"},
+  {"in":".exampleNode.js.example","out":".exampleNode.js.example"},
+  {"in":"@）١٢…3/4--http:\\\\́/a b­","out":"@）١٢…3/4--http:\\\\́/a b­"},
+  {"in":"token=SECRET.example𠮷野家x.com株式会社…&/orders受注Profile 1）😀 - 例え","out":"token=SECRET.example𠮷野家x.com株式会社…&/orders受注Profile 1）😀 - 例え"},
+  {"in":"abcdef0123456789abcdef ßtoken=SECRET%3D%E3%81LOCALHOST;","out":"abcdef0123456789abcdef ßtoken=SECRET%3D%E3%81LOCALHOST;"},
+  {"in":"abcdef0123456789abcdefadmin:p@ss@….examplehttp://edge:///users/_view-source:東京.大阪","out":"abcdef0123456789abcdefadmin:p@ss@….examplehttp://edge:///users/_view-source:東京.大阪"},
+  {"in":"main.pyßabout:́report final v2.pdf.file:///C:/http://=\t//v1.2","out":"main.pyßabout:́report final v2.pdf.file:///C:/http://=\t//v1.2"},
+  {"in":"main.py-LOCALHOST<例え","out":"main.py-LOCALHOST<例え"},
+  {"in":"q=sato taro%E3%81:8080​>>abcdef0123456789abcdefadmin:p@ss@　#/user:pw@.jp%3D192.168.1.0","out":"q=sato taro%E3%81:8080​>>abcdef0123456789abcdefadmin:p@ss@　"},
+  {"in":"javascript:admin:p@ss@edge://﻿١٢\r\n//","out":"javascript:\r\n//"},
+  {"in":" - )#/javascript:..K%3D））\\xn---😀","out":" - )#/javascript:"},
+  {"in":"/-\nhttp:/main.pyｈｔｔｐｓ：／／LOCALHOSThttps://README.md😀[::1]Ké）","out":"/-\nhttp://main.pyhttps://:name//README.md😀[::1]Ké）"},
+  {"in":"http:/' ⁠","out":"http:/' ⁠"},
+  {"in":"K","out":"K"},
+  {"in":"­  xn--?İ😀mailto:http:/ ｃｏｍ株式会社","out":"­  xn--?İ😀mailto:http:/ ｃｏｍ株式会社"},
+  {"in":"émailto:HTTPS://ßhttp:\\\\​ | 」LOCALHOST","out":"émailto:HTTPS://ßhttp:\\\\​ | 」LOCALHOST"},
+  {"in":"admin:p@ss@about:א)İjavascript:[::1].jp:8080","out":"admin:p@ss@about:א)İjavascript:"},
+  {"in":"'/users/localhost%zz /users/192.168.1.0、http://","out":"'/users/localhost%zz /users/192.168.1.0、http://"},
+  {"in":"-about:テスト","out":"-about:テスト"},
+  {"in":"http://;","out":"http://;"},
+  {"in":"」:8080and 1 more page","out":"」:8080and 1 more page"},
+  {"in":"localhosttoken=SECRET\\é⁠sato@example.com　","out":"localhosttoken=SECRET\\é⁠sato@example.com　"},
+  {"in":"abcdef0123456789abcdef:8080","out":"abcdef0123456789abcdef:8080"},
+  {"in":"http:/main.py受注javascript:main.pyhttp:/)١٢א","out":"http:/main.py受注javascript:main.pyhttp:/)١٢א"},
+  {"in":"ｈｔｔｐｓ：／／Microsoft Edge%3D<data:image/png;base64,admin:p@ss@」user:pw@　abcdef0123456789abcdef=.exampleé","out":"ｈｔｔｐｓ：／／Microsoft Edge%3D<data:image/png　abcdef0123456789abcdef=.exampleé"},
+  {"in":" | main.py١٢mailto:\r\nexample.co.jpmain.py%23Profile 1q=sato taro:8080/orderś\\","out":" | main.py١٢mailto:\r\nexample.co.jpmain.py%23Profile 1q=sato taro:8080/orderś\\"},
+  {"in":"́éß例え..Zx9kQ2mNpLuser:pw@#/管理","out":"́éß例え..Zx9kQ2mNpLuser:pw@#/管理"},
+  {"in":"、‍é","out":"、‍é"},
+  {"in":"/ ）C:\\Users\\taroßabcdef0123456789abcdefｈｔｔｐｓ：／／…_","out":"/ ）C:\\Users\\taroßabcdef0123456789abcdefｈｔｔｐｓ：／／…_"},
+  {"in":"  :8080 — report final v2.pdf","out":"  :8080 — report final v2.pdf"},
+  {"in":"/token=SECRET。HTTPS://éｈｔｔｐｓ：／／[::1])‍javascript:\"","out":"/token=SECRET。HTTPS://éｈｔｔｐｓ：／／[::1])‍javascript:"},
+  {"in":")⁠http://","out":")⁠http://"},
+  {"in":"Zx9kQ2mNpLZx9kQ2mNpLadmin:p@ss@> | ́﻿","out":"Zx9kQ2mNpLZx9kQ2mNpLadmin:p@ss@> | ́﻿"},
+  {"in":"%3Ddata:image/png;base64,/48213x.com=","out":"%3Ddata:image/png"},
+  {"in":"http:\\\\bit.ly","out":"http://bit.ly"},
+  {"in":"v1.2","out":"v1.2"},
+  {"in":"%3F\\http://mailto:-main.py:8080","out":"%3F\\http://mailto:-main.py:8080"},
+  {"in":"ß//token=SECRET  ","out":"ß//token=SECRET  "},
+  {"in":"report final v2.pdf - admin:p@ss@","out":"report final v2.pdf - admin:p@ss@"},
+  {"in":"​C:\\Users\\tarouser:pw@ | ..」README.md‍א","out":"​C:\\Users\\tarouser:pw@ | ..」README.md‍א"},
+  {"in":"192.168.1.0(10.0.0.1\"⁠éfile:///C:/\r\nview-source:/users/​/a b..","out":"192.168.1.0(10.0.0.1\"⁠éfile:///C:/\r\nview-source:/users/​/a b.."},
+  {"in":"edge://ß","out":"edge://ß"},
+  {"in":"ééadmin:p@ss@́%23","out":"ééadmin:p@ss@́%23"},
+  {"in":" #/sato@example.com/javascript://and 1 more page10.0.0.1\\אテスト","out":" example.com/:name//and 1 more page10.0.0.1\\אテスト"},
+  {"in":"file:///C:/😀@user:pw@İ?","out":"file:///C:/:email"},
+  {"in":")http://­/orders_ | テスト=東京.大阪v1.2。view-source:ｈｔｔｐｓ：／／株式会社","out":")http://­/orders_ | テスト=東京.大阪v1.2。view-source:ｈｔｔｐｓ：／／株式会社"},
+  {"in":"mailto:例え/blob:edge://İv1.2/a b","out":"mailto:例え/blob:edge://İv1.2/a b"},
+  {"in":".jp ","out":".jp "},
+  {"in":">́😀 — LOCALHOSTq=sato taro","out":">́😀 — LOCALHOSTq=sato taro"},
+  {"in":"admin:p@ss@bit.lyexample.co.jp?","out":"admin:p@ss@bit.lyexample.co.jp?"},
+  {"in":" 。 – C:\\Users\\taroand 1 more pageZx9kQ2mNpL/users/ — main.py","out":" 。 – C:\\Users\\taroand 1 more pageZx9kQ2mNpL/users/ — main.py"},
+  {"in":" - ftp://","out":" - ftp://"},
+  {"in":"\\about:…about:  ​abcdef0123456789abcdefMicrosoft Edge","out":"\\about:…about:  ​abcdef0123456789abcdefMicrosoft Edge"},
+  {"in":"%23user:pw@user:pw@example.co.jp​­[::1]  data:image/png;base64,https:///ordersx.com — ｃｏｍ","out":"%23user:pw@user:pw@example.co.jp​­[::1]  data:image/png — ｃｏｍ"},
+  {"in":"/48213ftp://data:image/png;base64,」%3D\t株式会社","out":"/48213ftp://data:image/png\t株式会社"},
+  {"in":"about:%3DK%3Dｃｏｍ","out":"about:%3DK%3Dｃｏｍ"},
+  {"in":"https://\r\nfile:///C://48213…%zz. /%23﻿http://README.md=","out":"https://\r\nfile:///C://:id…%zz. /%23﻿http://README.md="},
+  {"in":" テストtoken=SECRET>́/48213///sato@example.com‍テスト⁠","out":" テストtoken=SECRET>́/48213///sato@example.com‍テスト⁠"},
+  {"in":"​example.co.jp","out":"​example.co.jp"},
+  {"in":"😀","out":"😀"},
+  {"in":"bit.ly  #/abcdef0123456789abcdefProfile 1abcdef0123456789abcdefhttp:\\\\mailto:","out":"bit.ly  "},
+  {"in":"%3F3/4'\r\n'١٢sato@example.comxn--東京.大阪3/4README.md　","out":"%3F3/4'\r\n'١٢sato@example.comxn--東京.大阪3/4README.md　"},
+  {"in":"@ - \\","out":"@ - \\"},
+  {"in":"﻿ — /ordersé — view-source:テスト@\r\ń | ‍//","out":"﻿ — /ordersé — view-source:テスト@\r\ń | ‍//"},
+  {"in":" and 1 more page /ordershttps://）.%3F。Node.jsREADME.md","out":" and 1 more page /ordershttps://）.%3F。Node.jsREADME.md"},
+  {"in":"file:///C:/⁠K\tsato@example.comLOCALHOSTabout:","out":"file:///C:/:name\tsato@example.comLOCALHOSTabout:"},
+  {"in":"sato@example.comjavascript:。 LOCALHOSTv1.2file:///C:/%3F3/4http:\\\\ -  |  ","out":"sato@example.comjavascript:。 LOCALHOSTv1.2file:///C:/%3F3/4http:\\\\ -  |  "},
+  {"in":"Microsoft Edgeא\n","out":"Microsoft Edgeא\n"},
+  {"in":"\" - /48213http:/」 – 東京.大阪.example","out":"\" - /48213http:/」 – 東京.大阪.example"},
+  {"in":"…sato@example.com\"","out":"…sato@example.com\""},
+  {"in":".example/orders/ordersand 1 more pageéhttp:/ - 😀𠮷野家　","out":".example/orders/ordersand 1 more pageéhttp:/ - 😀𠮷野家　"},
+  {"in":"report final v2.pdfİ/orders‍.jp.jp.exampleMicrosoft Edge.jpreport final v2.pdf&","out":"report final v2.pdfİ/orders‍.jp.jp.exampleMicrosoft Edge.jpreport final v2.pdf&"},
+  {"in":"Zx9kQ2mNpLsato@example.com","out":"Zx9kQ2mNpLsato@example.com"},
+  {"in":"١٢  — ?http:\\\\=","out":"١٢  — ?http://="},
+  {"in":"😀>view-source:Zx9kQ2mNpLHTTPS://","out":"😀>view-source:Zx9kQ2mNpLHTTPS://"},
+  {"in":"data:image/png;base64,","out":"data:image/png"},
+  {"in":"user:pw@mailto:v1.2example.co.jp」file:///C:/LOCALHOST..bit.lyé(LOCALHOST | ","out":"user:pw@mailto:v1.2example.co.jp」file:///C:/LOCALHOST..bit.lyé(LOCALHOST | "},
+  {"in":"東京.大阪abcdef0123456789abcdef#/>q=sato taro/orders.example​//;#","out":"東京.大阪abcdef0123456789abcdef>q=sato taro/orders.example​//;#"},
+  {"in":"é@受注​edge:///users/א́ßｈｔｔｐｓ：／／","out":"é@受注​edge:///users/א́ßｈｔｔｐｓ：／／"},
+  {"in":"%zztoken=SECRET_http://=ßreport final v2.pdf…blob::8080/́","out":"%zztoken=SECRET_http://=ßreport final v2.pdf…blob::8080/́"},
+  {"in":"/a b – ","out":"/a b – "},
+  {"in":"README.mdtoken=SECRET%3F:8080README.md/a b'。","out":"README.mdtoken=SECRET%3F:8080README.md/a b'。"},
+  {"in":"é[::1]Profile 1‍https:///a b10.0.0.1é %3DHTTPS://10.0.0.1>­","out":"é[::1]Profile 1‍https:///a b10.0.0.1é %3DHTTPS://10.0.0.1>­"},
+  {"in":"/a bexample.co.jp..東京.大阪//@sato@example.com | 受注","out":"/a bexample.co.jp..東京.大阪//@sato@example.com | 受注"},
+  {"in":"\"[::1]","out":"\"[::1]"},
+  {"in":"javascript:…and 1 more page | \nq=sato taro:8080株式会社","out":"javascript: | \nq=sato taro:8080株式会社"},
+  {"in":"/orders例えhttp:\\\\http:/Zx9kQ2mNpL%23","out":"/orders例えhttp://http:/:name"},
+  {"in":"main.pyhttp:\\\\ /orders例え‍","out":"main.pyhttp:\\\\ /orders例え‍"},
+  {"in":"%zzmain.py\nC:\\Users\\taroand 1 more page­管理́","out":"%zzmain.py\nC:\\Users\\taroand 1 more page­管理́"},
+  {"in":"/ordersé\n/users/ data:image/png;base64, — _LOCALHOSTｈｔｔｐｓ：／／#/","out":"/ordersé\n/users/ data:image/png — _LOCALHOSTｈｔｔｐｓ：／／#/"},
+  {"in":"?//(","out":"?//("},
+  {"in":"管理%23  　","out":"管理%23  　"},
+  {"in":" ).?http://‍q=sato taro%23 — 管理)","out":" ).?http://‍q=sato taro%23 — 管理)"},
+  {"in":"…http://(%zz>http:/、README.mdmain.py）","out":"…http://(%zz>http:/、README.mdmain.py）"},
+  {"in":"https://」.%E3%81","out":"https://」.%E3%81"},
+  {"in":" -  ｃｏｍHTTPS://README.md","out":" -  ｃｏｍHTTPS://README.md"},
+  {"in":"10.0.0.1-אexample.co.jp  | 例えadmin:p@ss@;","out":"10.0.0.1-אexample.co.jp  | 例えadmin:p@ss@;"},
+  {"in":"..192.168.1.0​é%3D10.0.0.1?管理/a b/orders10.0.0.1https://","out":"..192.168.1.0​é%3D10.0.0.1?管理/a b/orders10.0.0.1https://"},
+  {"in":"javascript:_ — 」 -  %zzNode.jsxn--","out":"javascript: — 」 -  %zzNode.jsxn--"},
+  {"in":"%23@%zz? /a b/a b(abcdef0123456789abcdef","out":"%23@%zz? /a b/a b(abcdef0123456789abcdef"},
+  {"in":"mailto:./orders %23blob:\n3/4","out":"mailto:./orders %23blob:\n3/4"},
+  {"in":"10.0.0.1xn--_http://main.py%23","out":"10.0.0.1xn--_http://main.py%23"},
+  {"in":"view-source:­⁠http://blob:","out":"view-source:­⁠http://blob:"},
+  {"in":"'\n/users//a bhttps://﻿data:image/png;base64, data:image/png;base64,/users/Zx9kQ2mNpL","out":"'\n/users//a bhttps://﻿data:image/png data:image/png"},
+  {"in":"abcdef0123456789abcdeftoken=SECRET株式会社\n10.0.0.1…10.0.0.1@","out":"abcdef0123456789abcdeftoken=SECRET株式会社\n10.0.0.1…10.0.0.1@"},
+  {"in":"//(\"　http://","out":"//(\"　http://"},
+  {"in":"𠮷野家%3D3/4/a b<😀;株式会社.  %zz-例え","out":"𠮷野家%3D3/4/a b<😀;株式会社.  %zz-例え"},
+  {"in":"K​%3Ffile:///C:/10.0.0.110.0.0.1http:/⁠/orders&例え","out":"K​%3Ffile:///C:/10.0.0.110.0.0.1http:/⁠/orders&例え"},
+  {"in":"_Zx9kQ2mNpL10.0.0.13/4例え例え:8080%E3%81","out":"_Zx9kQ2mNpL10.0.0.13/4例え例え:8080%E3%81"},
+  {"in":"ftp://3/4main.py\n­Microsoft EdgeMicrosoft Edge%zz","out":"ftp://3/4main.py\n­Microsoft EdgeMicrosoft Edge%zz"},
+  {"in":" – 管理­#//users/token=SECREThttp://48213user:pw@","out":" – 管理­#//users/token=SECREThttp://"},
+  {"in":"%23http:\\\\Node.js10.0.0.1%3D/orders[::1] - İ?ß","out":"%23http:\\\\Node.js10.0.0.1%3D/orders[::1] - İ?ß"},
+  {"in":" bit.lyhttp:\\\\HTTPS://ftp://q=sato taro。 \r\n﻿/ordersZx9kQ2mNpLhttp:/about:","out":" bit.lyhttp:\\\\https://ftp://:q taro。 \r\n﻿/ordersZx9kQ2mNpLhttp:/about:"},
+  {"in":"ßK   東京.大阪。😀","out":"ßK   東京.大阪。😀"},
+  {"in":"ｃｏｍbit.ly&東京.大阪.example/users/and 1 more pagefile:///C:/%zz192.168.1.0x.coḿjavascript:\t","out":"ｃｏｍbit.ly&東京.大阪.example/users/and 1 more pagefile:///C:/%zz192.168.1.0x.coḿjavascript:"},
+  {"in":"‍😀sato@example.com – (","out":"‍😀sato@example.com – ("},
+  {"in":"#/javascript:ｈｔｔｐｓ：／／q=sato taro\"‍受注LOCALHOST­;bit.ly😀","out":"#/javascript:"},
+  {"in":"localhost/48213file:///C:/#/…受注/a b⁠localhosthttp:/","out":"localhost/:id///:name/#/:name/a b⁠localhosthttp:/"},
+  {"in":" | about:x.com","out":" | about:x.com"},
+  {"in":" –  – é(HTTPS:// abcdef0123456789abcdef'」192.168.1.0:8080","out":" –  – é(HTTPS:// abcdef0123456789abcdef'」192.168.1.0:8080"},
+  {"in":"」‍\n#  . - C:\\Users\\taro","out":"」‍\n#  . - C:\\Users\\taro"},
+  {"in":"/orders. Zx9kQ2mNpLfile:///C:/%3Fand 1 more page\r\nq=sato taro/orders%3F","out":"/orders. Zx9kQ2mNpLfile:///C:/%3Fand 1 more page\r\nq=sato taro/orders%3F"},
+  {"in":"x.comｃｏｍabout:%3Dreport final v2.pdf10.0.0.1and 1 more pageadmin:p@ss@𠮷野家","out":"x.comｃｏｍabout:%3Dreport final v2.pdf10.0.0.1and 1 more pageadmin:p@ss@𠮷野家"},
+  {"in":"/ 😀10.0.0.1","out":"/ 😀10.0.0.1"},
+  {"in":"x.com­%3Dv1.2Node.js","out":"x.com­%3Dv1.2Node.js"},
+  {"in":"report final v2.pdf - http:\\\\ - ） example.co.jp","out":"report final v2.pdf - http:\\\\ - ） example.co.jp"},
+  {"in":"#/\r\n.:8080","out":"#/\r\n.:8080"},
+  {"in":"..א","out":"..א"},
+  {"in":"example.co.jp株式会社.jp、10.0.0.1<","out":"example.co.jp株式会社.jp、10.0.0.1<"},
+  {"in":" – 管理http:\\\\\r\n","out":" – 管理http:\\\\\r\n"},
+  {"in":" – %E3%81mailto:ｃｏｍMicrosoft Edgetoken=SECRETMicrosoft Edgeéx.com('","out":" – %E3%81mailto:ｃｏｍMicrosoft Edgetoken=SECRETMicrosoft Edgeéx.com('"},
+  {"in":"3/4@_東京.大阪%23abcdef0123456789abcdefadmin:p@ss@#data:image/png;base64,東京.大阪/users/ - ","out":"3/4@_東京.大阪%23abcdef0123456789abcdefadmin:p@ss@#data:image/png - "},
+  {"in":"@\tbit.ly…)#/\"","out":"@\tbit.ly…)#/\""},
+  {"in":"受注_ftp://𠮷野家\txn--mailto:⁠>http:\\\\sato@example.com(","out":"受注_ftp://𠮷野家\txn--mailto:⁠>http://example.com("},
+  {"in":" Microsoft Edgev1.2HTTPS://Profile 1.#Profile 1javascript:​⁠","out":" Microsoft Edgev1.2HTTPS://Profile 1.#Profile 1javascript:​⁠"},
+  {"in":"例え例えhttps:// - ","out":"例え例えhttps:// - "},
+  {"in":"/javascript:LOCALHOSTMicrosoft Edge.example","out":"/javascript:"},
+  {"in":"10.0.0.1\nｃｏｍ‍\"","out":"10.0.0.1\nｃｏｍ‍\""},
+  {"in":"' | :8080","out":"' | :8080"},
+  {"in":"report final v2.pdf_\\README.md例えlocalhostexample.co.jp","out":"report final v2.pdf_\\README.md例えlocalhostexample.co.jp"},
+  {"in":"&mailto:。v1.2","out":"&mailto:。v1.2"},
+  {"in":"..http:/about:..192.168.1.0ｈｔｔｐｓ：／／#Zx9kQ2mNpL/:8080%zz。#","out":"..http:/about:..192.168.1.0ｈｔｔｐｓ：／／#Zx9kQ2mNpL/:8080%zz。#"},
+  {"in":"𠮷野家blob:١٢﻿javascript:\\","out":"𠮷野家blob:١٢﻿javascript:"},
+  {"in":"[::1]…)","out":"[::1]…)"},
+  {"in":"株式会社","out":"株式会社"},
+  {"in":"http://a b‍ Microsoft Edgeｃｏｍuser:pw@","out":"http://a b‍ Microsoft Edgeｃｏｍuser:pw@"},
+  {"in":"bit.ly  [::1]","out":"bit.ly  [::1]"},
+  {"in":"ｃｏｍand 1 more page","out":"ｃｏｍand 1 more page"},
+  {"in":"about:?。東京.大阪א","out":"about:?。東京.大阪א"},
+  {"in":"10.0.0.1édata:image/png;base64,about:","out":"10.0.0.1édata:image/png"},
+  {"in":"é\"","out":"é\""},
+  {"in":"HTTPS://⁠edge://","out":"HTTPS://⁠edge://"},
+  {"in":"q=sato taro ","out":"q=sato taro "},
+  {"in":">⁠%E3%81admin:p@ss@&","out":">⁠%E3%81admin:p@ss@&"},
+  {"in":"…http:\\\\」//http://","out":"…http:\\\\」//http://"},
+  {"in":"/orders١٢😀\n;İ<?:8080","out":"/orders١٢😀\n;İ<?:8080"},
+  {"in":".examplesato@example.com　­%3D?sato@example.comadmin:p@ss@","out":".examplesato@example.com　­%3D?sato@example.comadmin:p@ss@"},
+  {"in":" — blob:受注株式会社user:pw@」、","out":" — blob:受注株式会社user:pw@」、"},
+  {"in":":8080　 – ́Profile 1sato@example.com.jpテスト\r\n-?","out":":8080　 – ́Profile 1sato@example.com.jpテスト\r\n-?"},
+  {"in":"//main.py　​/ordersMicrosoft Edge","out":"//main.py　​/ordersMicrosoft Edge"},
+  {"in":"http:/%E3%81x.comsato@example.com%E3%81","out":"http://example.com%e3%81"},
+  {"in":"\t","out":"\t"},
+  {"in":"@​&ß..mailto:テストtoken=SECRET – [::1]file:///C:/","out":"@​&ß..mailto:テストtoken=SECRET – [::1]file:///C:/"},
+  {"in":"ｃｏｍC:\\Users\\taro/users/LOCALHOST。/48213#3/4/a b\r\nq=sato taro","out":"ｃｏｍC:\\Users\\taro/users/LOCALHOST。/48213#3/4/a b\r\nq=sato taro"},
+  {"in":"3/4  。","out":"3/4  。"},
+  {"in":"/48213..view-source:א","out":"/48213..view-source:א"},
+  {"in":"x.com﻿/48213.jp:8080:8080view-source:http:/ — LOCALHOSTLOCALHOSTMicrosoft EdgeC:\\Users\\taro%23","out":"x.com﻿/48213.jp:8080:8080view-source:http:/ — LOCALHOSTLOCALHOSTMicrosoft EdgeC:\\Users\\taro%23"},
+  {"in":"ß//abcdef0123456789abcdefREADME.md東京.大阪sato@example.com）","out":"ß//abcdef0123456789abcdefREADME.md東京.大阪sato@example.com）"},
+  {"in":"javascript:(LOCALHOST\"。","out":"javascript:"},
+  {"in":"edge://","out":"edge://"},
+  {"in":"mailto:\r\n","out":"mailto:\r\n"},
+  {"in":"😀xn--%E3%81。//'<example.co.jṕLOCALHOST | ｃｏｍ","out":"😀xn--%E3%81。//'<example.co.jṕLOCALHOST | ｃｏｍ"},
+  {"in":"テスト | %E3%81) data:image/png;base64,abcdef0123456789abcdef %zz?","out":"テスト | %E3%81) data:image/png %zz?"},
+  {"in":"Microsoft Edgeexample.co.jpאKß@README.md'","out":"Microsoft Edgeexample.co.jpאKß@README.md'"},
+  {"in":"/48213README.mdadmin:p@ss@","out":"/48213README.mdadmin:p@ss@"},
+  {"in":"https://­edge://'10.0.0.1\nREADME.mdlocalhostZx9kQ2mNpL","out":"https://­edge://'10.0.0.1\nREADME.mdlocalhostZx9kQ2mNpL"},
+  {"in":"%3D\\:8080ｃｏｍ.exampleq=sato taro","out":"%3D\\:8080ｃｏｍ.exampleq=sato taro"},
+  {"in":" :8080main.py\\﻿@⁠/株式会社、main.pymailto:-","out":" :8080main.py\\﻿@⁠/株式会社、main.pymailto:-"},
+  {"in":"example.co.jp…http://、)テスト.jp","out":"example.co.jp…http://、)テスト.jp"},
+  {"in":"q=sato taroｈｔｔｐｓ：／／ main.pyאC:\\Users\\taromailto:http:\\\\x.comhttps://","out":"q=sato taroｈｔｔｐｓ：／／ main.pyאC:\\Users\\taromailto:http://x.comhttps://"},
+  {"in":"file:///C:/blob:>& >' — 。/482133/4́","out":"file:///C:/blob:>& >' — 。/482133/4́"},
+  {"in":"ｈｔｔｐｓ：／／ — Profile 1 _ ١٢","out":"ｈｔｔｐｓ：／／ — Profile 1 _ ١٢"},
+  {"in":"。","out":"。"},
+  {"in":"report final v2.pdf\"C:\\Users\\taroabcdef0123456789abcdef\té","out":"report final v2.pdf\"C:\\Users\\taroabcdef0123456789abcdef\té"},
+  {"in":"view-source:http:\\\\ x.com#%zzq=sato taro","out":"view-source:http:\\\\ x.com"},
+  {"in":"README.mdjavascript:@http:/","out":"README.mdjavascript:@http:/"},
+  {"in":"﻿ - README.md  \n","out":"﻿ - README.md  \n"},
+  {"in":"\tedge://%23https://é東京.大阪mailto:javascript:main.pyabout:テストHTTPS://.jp","out":"\tedge://%23https://:name//.jp"},
+  {"in":"­3/4token=SECRET/a b١٢́?","out":"­3/4token=SECRET/a b١٢́?"},
+  {"in":"%3Fview-source:","out":"%3Fview-source:"},
+  {"in":"東京.大阪/orders ","out":"東京.大阪/orders "},
+  {"in":"受注admin:p@ss@","out":"受注admin:p@ss@"},
+  {"in":"example.co.jp…%3F;admin:p@ss@10.0.0.1١٢blob: about:'data:image/png;base64,\r\nabcdef0123456789abcdef","out":"example.co.jp…%3F;admin:p@ss@10.0.0.1١٢blob: about:'data:image/png\r\nabcdef0123456789abcdef"},
+  {"in":"…sato@example.comß</orders%23Node.js","out":"…sato@example.comß</orders%23Node.js"},
+  {"in":"）管理@‍3/4edge://javascript:","out":"）管理@‍3/4edge://javascript:"},
+  {"in":":8080@_」main.pyREADME.md","out":":8080@_」main.pyREADME.md"},
+  {"in":";v1.2.examplehttp://a b/users/token=SECRET_Profile 1ftp://about:","out":";v1.2.examplehttp://a b/users/token=SECRET_Profile 1ftp://about:"},
+  {"in":"​東京.大阪HTTPS://.jpsato@example.com","out":"​東京.大阪https://example.com"},
+  {"in":"//　 – 管理>_ ́%3F.jp­..","out":"//　 – 管理>_ ́%3F.jp­.."},
+  {"in":"/orders　report final v2.pdfmain.pyhttp:\\\\テスト テスト","out":"/orders　report final v2.pdfmain.pyhttp:\\\\テスト テスト"},
+  {"in":"/users/","out":"/users/"},
+  {"in":"sato@example.com­view-source:%E3%81C:\\Users\\tarojavascript:。(\n","out":"sato@example.com­view-source:%E3%81C:\\Users\\tarojavascript:。(\n"},
+  {"in":"  10.0.0.1HTTPS://blob:data:image/png;base64,http:/%3F管理//C:\\Users\\taro","out":"  10.0.0.1HTTPS://blob:data:image/png"},
+  {"in":"C:\\Users\\tarohttp://admin:p@ss@‍example.co.jp[::1]Node.jsｃｏｍ","out":"C:\\Users\\tarohttp://‍example.co.jp[::1]Node.jsｃｏｍ"},
+  {"in":" v1.2..١٢sato@example.com/48213  ","out":" example.com/:id  "},
+  {"in":"K⁠/orders../users/blob:、 #","out":"K⁠/orders../users/blob:、 #"},
+  {"in":"and 1 more page3/4.exampleedge://q=sato taro([::1]","out":"and 1 more page3/4.exampleedge://q=sato taro([::1]"},
+  {"in":"admin:p@ss@sato@example.comMicrosoft Edge>例えftp://.jp//%zz/ordersREADME.md?ftp://İ","out":"admin:p@ss@sato@example.comMicrosoft Edge>例えftp://.jp//:name/ordersREADME.md"},
+  {"in":"#/%E3%81data:image/png;base64,about:  @\nHTTPS://","out":"#/%E3%81data:image/png;base64,about:  @\nHTTPS://"},
+  {"in":" | @xn--http://管理token=SECRET𠮷野家10.0.0.1」/orders(」","out":" | @xn--http://管理token=SECRET𠮷野家10.0.0.1」/orders(」"},
+  {"in":"%E3%81　# ","out":"%E3%81　# "},
+  {"in":"..example.co.jp@ 管理'‍  10.0.0.1","out":"..example.co.jp@ 管理'‍  10.0.0.1"},
+  {"in":"株式会社javascript:(","out":"株式会社javascript:"},
+  {"in":"# ///İ東京.大阪v1.2.example – ","out":"# ///İ東京.大阪v1.2.example – "},
+  {"in":"=­ | ","out":"=­ | "},
+  {"in":"\tand 1 more page3/4﻿\t%zz(data:image/png;base64,_\n","out":"\tand 1 more page3/4﻿\t%zz(data:image/png\n"},
+  {"in":" _ – ","out":" _ – "},
+  {"in":"sato@example.comtoken=SECRET:8080(。%3Dxn--v1.2‍","out":"sato@example.comtoken=SECRET:8080(。%3Dxn--v1.2‍"},
+  {"in":"%23 q=sato taroblob:report final v2.pdf例え@ｃｏｍ>example.co.jp","out":"%23 q=sato taroblob:report final v2.pdf例え@ｃｏｍ>example.co.jp"},
+  {"in":"Microsoft Edge‍http://","out":"Microsoft Edge‍http://"},
+  {"in":"\r\n192.168.1.0'.192.168.1.0bit.ly..bit.ly[::1]3/4","out":"\r\n192.168.1.0'.192.168.1.0bit.ly..bit.ly[::1]3/4"},
+  {"in":"😀","out":"😀"},
+  {"in":":8080https://3/4%3Fİview-source: …report final v2.pdf.exampleC:\\Users\\taro　http://","out":":8080https://3/4%3Fİview-source: …report final v2.pdf.exampleC:\\Users\\taro　http://"},
+  {"in":"%E3%81http:/…/48213(","out":"%E3%81http:/…/48213("},
+  {"in":"sato@example.comjavascript:%3D/ordersblob:","out":"sato@example.comjavascript:"},
+  {"in":"v1.2README.mdsato@example.comLOCALHOST .jp\\Profile 1Profile 1;%zzmain.py⁠","out":"v1.2README.mdsato@example.comLOCALHOST .jp\\Profile 1Profile 1;%zzmain.py⁠"},
+  {"in":"xn--𠮷野家bit.ly#abcdef0123456789abcdef.","out":"xn--𠮷野家bit.ly"},
+  {"in":"Node.js%3DZx9kQ2mNpL١٢\"sato@example.com株式会社、­\r\nhttps://%E3%81 | ","out":"Node.js%3DZx9kQ2mNpL١٢\"sato@example.com株式会社、­\r\nhttps://%E3%81 | "},
+  {"in":".jpC:\\Users\\tarov1.2テスト\r\nא","out":".jpC:\\Users\\tarov1.2テスト\r\nא"},
+  {"in":"=","out":"="},
+  {"in":"İ user:pw@http://ｃｏｍ株式会社ßq=sato taro","out":"İ user:pw@http://ｃｏｍ株式会社ßq=sato taro"},
+  {"in":"%zz#/&https://١٢ß%23http:/x.combit.ly/orders&#/","out":"%zz#/&https://١٢ß%23http:/x.combit.ly/orders&#/"},
+  {"in":"édata:image/png;base64,Microsoft Edgelocalhost&\tREADME.md'bit.ly#/ report final v2.pdf","out":"édata:image/png Edgelocalhost&\tREADME.md'bit.ly#/ report final v2.pdf"},
+  {"in":"\"​/users///١٢>192.168.1.0。 - javascript:https:// ﻿","out":"\"​/users///١٢>192.168.1.0。 - javascript: ﻿"},
+  {"in":" – ​Microsoft Edgélocalhost3/4","out":" – ​Microsoft Edgélocalhost3/4"},
+  {"in":"、é\n#、Node.js」.example","out":"、é\n#、Node.js」.example"},
+  {"in":" .jphttp:\\\\[::1]localhost&/a bview-source:>q=sato tarolocalhost","out":" .jphttp:\\\\[::1]localhost&/a bview-source:>q=sato tarolocalhost"},
+  {"in":"-README.mdhttp:\\\\","out":"-README.mdhttp:\\\\"},
+  {"in":"東京.大阪\"10.0.0.1%3DMicrosoft Edge","out":"東京.大阪\"10.0.0.1%3DMicrosoft Edge"},
+  {"in":"İlocalhostadmin:p@ss@;\tß​/users/-\né⁠user:pw@ – ","out":"İlocalhostadmin:p@ss@;\tß​/users/-\né⁠user:pw@ – "},
+  {"in":"-éLOCALHOST&(q=sato tarohttp:/https://about:K","out":"-éLOCALHOST&(q=sato tarohttp:/https://about:K"},
+  {"in":"İ – user:pw@Profile 1localhost株式会社?）","out":"İ – user:pw@Profile 1localhost株式会社?）"},
+  {"in":"/users/http:\\\\Zx9kQ2mNpLedge://株式会社é10.0.0.110.0.0.1&HTTPS://admin:p@ss@","out":"/users/http://zx9kq2mnpledge://:q//:email"},
+  {"in":"http://#/","out":"http://#/"},
+  {"in":"/a b?bit.ly","out":"/a b?bit.ly"},
+  {"in":"﻿/users/אMicrosoft Edge受注%zzftp://株式会社%zzｈｔｔｐｓ：／／","out":"﻿/users/אMicrosoft Edge受注%zzftp://株式会社%zzｈｔｔｐｓ：／／"},
+  {"in":" é","out":" é"},
+  {"in":"/users//a bhttp://http:/」­%23C:\\Users\\taroand 1 more page – ","out":"/users//a bhttp://http:/」­%23C:\\Users\\taroand 1 more page – "},
+  {"in":"@éabcdef0123456789abcdef株式会社","out":"@éabcdef0123456789abcdef株式会社"},
+  {"in":"?#/javascript:about: | İ..example.co.jp — .example例え","out":"?#/javascript: | İ..example.co.jp — .example例え"},
+  {"in":"%23&","out":"%23&"},
+  {"in":"東京.大阪ftp:///users//48213  éé","out":"東京.大阪ftp:///users//48213  éé"},
+  {"in":"file:///C:/⁠x.com10.0.0.1 | localhostßéhttp://sato@example.com?","out":"file:///C:/:name | localhostßéhttp://example.com"},
+  {"in":"main.py","out":"main.py"},
+  {"in":"テスト😀https://） | …","out":"テスト😀https://） | …"},
+  {"in":"/..%zz%23 – 管理\r\n#;𠮷野家😀","out":"/..%zz%23 – 管理\r\n#;𠮷野家😀"},
+  {"in":"http://#/‍\r\nNode.js𠮷野家","out":"http://#/‍\r\nNode.js𠮷野家"},
+  {"in":"//.main.py","out":"//.main.py"},
+  {"in":"user:pw@bit.ly(ｃｏｍ","out":"user:pw@bit.ly(ｃｏｍ"},
+  {"in":"…abcdef0123456789abcdefview-source: | ","out":"…abcdef0123456789abcdefview-source: | "},
+  {"in":"..Node.js;example.co.jp","out":"..Node.js;example.co.jp"},
+  {"in":"&%E3%81Zx9kQ2mNpL","out":"&%E3%81Zx9kQ2mNpL"},
+  {"in":"​.example10.0.0.1javascript:https://_́.. @q=sato taroK","out":"​.example10.0.0.1javascript:https://_́.. @q=sato taroK"},
+  {"in":"?sato@example.com東京.大阪ｈｔｔｐｓ：／／","out":"?sato@example.com東京.大阪ｈｔｔｐｓ：／／"},
+  {"in":"́ｈｔｔｐｓ：／／Node.js?\n10.0.0.1","out":"́https://node.js\n10.0.0.1"},
+  {"in":"<­/users/edge://http:\\\\data:image/png;base64,東京.大阪 LOCALHOST管理%3FNode.js>","out":"<­/users/edge://http://:name/png,東京.大阪 LOCALHOST管理%3FNode.js>"},
+  {"in":"?​/users/-…3/4abcdef0123456789abcdef","out":"?​/users/-…3/4abcdef0123456789abcdef"},
+  {"in":"data:image/png;base64,http:\\\\http:\\\\東京.大阪v1.2%E3%81‍bit.ly。/a bbit.ly","out":"data:image/png東京.大阪v1.2%E3%81‍bit.ly。/a bbit.ly"},
+  {"in":";…example.co.jp/users/mailto:'Node.js3/4","out":";…example.co.jp/users/:name:'Node.js3/4"},
+  {"in":"mailto:.jpNode.js..LOCALHOST%E3%81受注étoken=SECRET//","out":"mailto:.jpNode.js..LOCALHOST%E3%81受注étoken=SECRET//"},
+  {"in":".jp.exampleabcdef0123456789abcdefabout:","out":".jp.exampleabcdef0123456789abcdefabout:"},
+  {"in":"\r\n&view-source:K)and 1 more page","out":"\r\n&view-source:K)and 1 more page"},
+  {"in":"ｃｏｍ\t　）東京.大阪","out":"ｃｏｍ\t　）東京.大阪"},
+  {"in":" ","out":" "},
+  {"in":"例えא管理about:。report final v2.pdf﻿view-source:…user:pw@'例え.example","out":"例えא管理about:。report final v2.pdf﻿view-source:…user:pw@'例え.example"},
+  {"in":"/orders。\"localhost\r\nİ","out":"/orders。\"localhost\r\nİ"},
+  {"in":"/a b.jpuser:pw@。192.168.1.0'%3D#about:Node.jshttp://","out":"/a b.jpuser:pw@。192.168.1.0'%3D#about:Node.jshttp://"},
+  {"in":"..\n sato@example.com.example","out":"..\n sato@example.com.example"},
+  {"in":":8080javascript: | Ké…😀data:image/png;base64,about:受注/48213</48213","out":":8080javascript: | Ké…😀data:image/png"},
+  {"in":"http:/xn--א- ","out":"http:/xn--א- "},
+  {"in":"//東京.大阪​東京.大阪Node.js</48213>）‍)Profile 1file:///C:/","out":"//東京.大阪​東京.大阪Node.js</48213>）‍)Profile 1file:///C:/"},
+  {"in":"Zx9kQ2mNpLftp:// abcdef0123456789abcdefHTTPS://#:8080）﻿株式会社xn--javascript:","out":"Zx9kQ2mNpLftp:// abcdef0123456789abcdefHTTPS://#:8080）﻿株式会社xn--javascript:"},
+  {"in":"xn--3/4bit.lyedge://\nZx9kQ2mNpL　אREADME.md","out":"xn--3/4bit.lyedge://\nZx9kQ2mNpL　אREADME.md"},
+  {"in":"localhost","out":"localhost"},
+  {"in":"HTTPS://⁠ >[::1] - ","out":"HTTPS://⁠ >[::1] - "},
+  {"in":"abcdef0123456789abcdef","out":"abcdef0123456789abcdef"},
+  {"in":"bit.ly - ١٢","out":"bit.ly - ١٢"},
+  {"in":"main.pyHTTPS://","out":"main.pyHTTPS://"},
+  {"in":"http://users/١٢main.pyK<https://…%3Dmain.pyblob:","out":"http://users/:name<https://…%3Dmain.pyblob:"},
+  {"in":"١٢ßview-source:é","out":"١٢ßview-source:é"},
+  {"in":"bit.lyedge://data:image/png;base64,LOCALHOSTtoken=SECRETftp://http:/%3D[::1]x.comreport final v2.pdf%3DC:\\Users\\taro","out":"bit.lyedge://data:image/png//:name/:q final v2.pdf%3DC:\\Users\\taro"},
+  {"in":"%E3%81%23） 東京.大阪","out":"%E3%81%23） 東京.大阪"},
+  {"in":"view-source:%23#/and 1 more pagedata:image/png;base64,https://-v1.2192.168.1.0","out":"view-source:%23#/and 1 more pagedata:image/png;base64,https://-v1.2192.168.1.0"},
+  {"in":"東京.大阪/users//48213…ßHTTPS://）&","out":"東京.大阪/users//48213…ßHTTPS://）&"},
+  {"in":"LOCALHOST","out":"LOCALHOST"},
+  {"in":"//","out":"//"},
+  {"in":";ß#/管理and 1 more page…main.pybit.ly - bit.lyand 1 more page","out":";ß#/管理and 1 more page…main.pybit.ly - bit.lyand 1 more page"},
+  {"in":"ｃｏｍ>/a b:8080admin:p@ss@東京.大阪file:///C:/README.md\"​10.0.0.1about:、<","out":"ｃｏｍ>/a b:8080admin:p@ss@東京.大阪file:///C:/README.md\"​10.0.0.1about:、<"},
+  {"in":"\n/a bאv1.2​","out":"\n/a bאv1.2​"},
+  {"in":"#192.168.1.0Kテストhttps://..\tbit.lyテスト..report final v2.pdf","out":"#192.168.1.0Kテストhttps://..\tbit.lyテスト..report final v2.pdf"},
+  {"in":"\nK。report final v2.pdf😀","out":"\nK。report final v2.pdf😀"},
+  {"in":"Profile 1LOCALHOSTNode.js3/4受注","out":"Profile 1LOCALHOSTNode.js3/4受注"},
+  {"in":">admin:p@ss@.jpZx9kQ2mNpLLOCALHOST  http:/javascript://_","out":">admin:p@ss@.jpZx9kQ2mNpLLOCALHOST  http://javascript://_"},
+  {"in":"）/orders","out":"）/orders"},
+  {"in":"v1.2、\\192.168.1.0😀","out":"v1.2、\\192.168.1.0😀"},
+  {"in":"株式会社mailto:abcdef0123456789abcdefC:\\Users\\taro\"http:/ —    」﻿(テスト","out":"株式会社mailto:abcdef0123456789abcdefC:\\Users\\taro\"http:/ —    」﻿(テスト"},
+  {"in":"、https://\n>192.168.1.0http://48213C:\\Users\\taro%23admin:p@ss@mailto:﻿﻿","out":"、https://\n>192.168.1.0http://48213C:\\Users\\taro%23admin:p@ss@mailto:﻿﻿"},
+  {"in":"http:\\\\","out":"http:\\\\"},
+  {"in":"ftp://\t.example‍","out":"ftp://\t.example‍"},
+  {"in":"Node.js(テスト﻿user:pw@ | https:// – /48213\\/users/","out":"Node.js(テスト﻿user:pw@ | https:// – /48213\\/users/"},
+  {"in":" é%E3%81< – ١٢… - %zzxn--.jp#/","out":" é%E3%81< – ١٢… - %zzxn--.jp#/"},
+  {"in":" – ｈｔｔｐｓ：／／\nmailto:١٢_","out":" – ｈｔｔｐｓ：／／\nmailto:١٢_"},
+  {"in":"١٢İ","out":"١٢İ"},
+  {"in":"x.com","out":"x.com"},
+  {"in":"𠮷野家‍main.pyMicrosoft Edgedata:image/png;base64,%3FK | /48213/orders…https://sato@example.com'","out":"𠮷野家‍main.pyMicrosoft Edgedata:image/png;base64,%3FK | /48213/orders…https://example.com'"},
+  {"in":"אßC:\\Users\\taro - Microsoft EdgeLOCALHOST= | ｃｏｍ/users/\"#","out":"אßC:\\Users\\taro - Microsoft EdgeLOCALHOST= | ｃｏｍ/users/\"#"},
+  {"in":"。","out":"。"},
+  {"in":"..… - 😀sato@example.com","out":"..… - 😀sato@example.com"},
+  {"in":"/users/Node.jsadmin:p@ss@;http:/file:///C:/ – テストq=sato taro","out":"/users/Node.jsadmin:p@ss@;http://file:///:name/ – テストq=sato taro"},
+  {"in":"、data:image/png;base64,﻿","out":"、data:image/png﻿"},
+  {"in":".example:8080ftp://\nß例え受注受注…user:pw@。","out":".example:8080ftp://\nß例え受注受注…user:pw@。"},
+  {"in":"10.0.0.1@ — main.py///a b.jpuser:pw@","out":"10.0.0.1@ — main.py///a b.jpuser:pw@"},
+  {"in":"א;\tİ/48213(","out":"א;\tİ/48213("},
+  {"in":"%23　abcdef0123456789abcdefsato@example.comhttp://Profile 1q=sato taroLOCALHOSTabcdef0123456789abcdefZx9kQ2mNpLC:\\Users\\tarobit.ly – ","out":"%23　abcdef0123456789abcdefsato@example.comhttp://Profile 1q=sato taroLOCALHOSTabcdef0123456789abcdefZx9kQ2mNpLC:\\Users\\tarobit.ly – "},
+  {"in":"<?ftp://q=sato taro​#javascript:‍edge://","out":"<?ftp://q=sato taro​#javascript:"},
+  {"in":"١٢admin:p@ss@","out":"١٢admin:p@ss@"},
+  {"in":"é","out":"é"},
+  {"in":"3/4）​bit.lyadmin:p@ss@%23edge://　受注.jpq=sato tarosato@example.com","out":"3/4）​bit.lyadmin:p@ss@%23edge://　受注.jpq=sato tarosato@example.com"},
+  {"in":"\"\n&א受注main.pyא」","out":"\"\n&א受注main.pyא」"},
+  {"in":"README.mdtoken=SECRET」","out":"README.mdtoken=SECRET」"},
+  {"in":"#Zx9kQ2mNpL","out":"#Zx9kQ2mNpL"},
+  {"in":"株式会社Kx.com","out":"株式会社Kx.com"},
+  {"in":";א..א​Node.js10.0.0.1token=SECRETｈｔｔｐｓ：／／管理sato@example.combit.ly…","out":";א..א​Node.js10.0.0.1token=SECRETｈｔｔｐｓ：／／example.combit.ly…"},
+  {"in":"́and 1 more pageテスト?/a bßhttp://about:.jp- | \r\n?","out":"́and 1 more pageテスト?/a bßhttp://about:.jp- | \r\n?"},
+  {"in":"\r\n受注​(:8080.jp","out":"\r\n受注​(:8080.jp"},
+  {"in":"mailto:.jpZx9kQ2mNpL⁠=javascript:­　10.0.0.1:8080http:\\\\😀","out":"mailto:.jpZx9kQ2mNpL⁠=javascript:10.0.0.1:8080http:\\\\😀"},
+  {"in":"=192.168.1.0<README.md&","out":"=192.168.1.0<README.md&"},
+  {"in":"README.md#//orders<","out":"README.md#//orders<"},
+  {"in":"about:http:\\\\?ｈｔｔｐｓ：／／%3D%3D","out":"about:http:\\\\"},
+  {"in":"v1.2KProfile 1受注ßtoken=SECRET　javascript:token=SECRETexample.co.jp","out":"v1.2KProfile 1受注ßtoken=SECRET　javascript:"},
+  {"in":"v1.2テスト","out":"v1.2テスト"},
+  {"in":"javascript:http://­=  @=%E3%81、bit.lyｈｔｔｐｓ：／／","out":"javascript: @=%E3%81、bit.lyｈｔｔｐｓ：／／"},
+  {"in":"#192.168.1.0Kßtoken=SECRETedge://'javascript:README.mdｃｏｍ\r\nview-source:  。","out":"#192.168.1.0Kßtoken=SECRETedge://'javascript:\r\nview-source:  。"},
+  {"in":"ｃｏｍ","out":"ｃｏｍ"},
+  {"in":"_ß、éfile:///C:/%3Ddata:image/png;base64,Zx9kQ2mNpLhttp://","out":"_ß、éfile:///C:/:q/png//"},
+  {"in":"user:pw@\r\n/users/>:8080%3D‍HTTPS://10.0.0.1​Microsoft Edge","out":"user:pw@\r\n/users/>:8080%3D‍HTTPS://10.0.0.1​Microsoft Edge"},
+  {"in":"about:","out":"about:"},
+  {"in":"/48213  file:///C:/192.168.1.0‍about:Zx9kQ2mNpL株式会社main.py ","out":"/48213  file:///C:/:id‍about:Zx9kQ2mNpL株式会社main.py "},
+  {"in":"_ — /users/Microsoft EdgeHTTPS:///orders","out":"_ — /users/Microsoft EdgeHTTPS:///orders"},
+  {"in":"v1.2","out":"v1.2"},
+  {"in":"bit.ly/a b ","out":"bit.ly/a b "},
+  {"in":"javascript:テスト\"3/4/a bｈｔｔｐｓ：／／K\\192.168.1.0about:'","out":"javascript:"},
+  {"in":"'blob:ftp://ｈｔｔｐｓ：／／","out":"'blob:ftp://ｈｔｔｐｓ：／／"},
+  {"in":" — ","out":" — "},
+  {"in":"ftp://﻿","out":"ftp://﻿"},
+  {"in":"Microsoft Edgeq=sato taro","out":"Microsoft Edgeq=sato taro"},
+  {"in":"http:/😀\tand 1 more page/a b> 」ｃｏｍview-source:","out":"http:/😀\tand 1 more page/a b> 」ｃｏｍview-source:"},
+  {"in":"Profile 1😀LOCALHOST東京.大阪file:///C:/(http://\n%zz⁠./ordersadmin:p@ss@","out":"Profile 1😀LOCALHOST東京.大阪file:///C:/:name//\n%zz⁠./ordersadmin:p@ss@"},
+  {"in":"　%zzéreport final v2.pdfuser:pw@%3Fテストuser:pw@%zz-https://𠮷野家C:\\Users\\taroé","out":"　%zzéreport final v2.pdfuser:pw@%3Fテストuser:pw@%zz-https://𠮷野家C:\\Users\\taroé"},
+  {"in":"…=blob:","out":"…=blob:"},
+  {"in":"main.pysato@example.com」admin:p@ss@[::1]​","out":"main.pysato@example.com」admin:p@ss@[::1]​"},
+  {"in":"%3Fhttps://HTTPS://́example.co.jpｃｏｍ","out":"%3Fhttps://HTTPS://́example.co.jpｃｏｍ"},
+  {"in":"　x.com&\tview-source:é=","out":"　x.com&\tview-source:é="},
+  {"in":">.jp [::1]%E3%81」user:pw@sato@example.comjavascript:=;?@","out":">.jp [::1]%E3%81」user:pw@sato@example.comjavascript:=;?@"},
+  {"in":"́」⁠%3Fé","out":"́」⁠%3Fé"},
+  {"in":"K javascript:","out":"K javascript:"},
+  {"in":"\"HTTPS://Profile 1'//)\t","out":"\"HTTPS://Profile 1'//)\t"},
+  {"in":"א","out":"א"},
+  {"in":"/48213bit.ly  edge://テスト﻿/48213Node.jsfile:///C:/……","out":"/48213bit.ly  edge://テスト﻿/48213Node.jsfile:///C:/……"},
+  {"in":"管理株式会社LOCALHOST/48213HTTPS://","out":"管理株式会社localhost/:id//"},
+  {"in":"Microsoft Edge&","out":"Microsoft Edge&"},
+  {"in":"%zzé.example  view-source:","out":"%zzé.example  view-source:"},
+  {"in":"⁠東京.大阪😀%23>­","out":"⁠東京.大阪😀%23>­"},
+  {"in":"@ é","out":"@ é"},
+  {"in":"ftp://(http://C:\\Users\\taro­élocalhost受注LOCALHOSThttp://  @%zzuser:pw@","out":"ftp://(http://:name/Users/:name­élocalhost受注LOCALHOSThttp://  @%zzuser:pw@"},
+  {"in":"ftp://https://javascript:bit.ly_⁠","out":"ftp://https://:name⁠"},
+  {"in":"C:\\Users\\taro:8080𠮷野家edge://..token=SECRETé受注[::1]192.168.1.0'","out":"C:\\Users\\taro:8080𠮷野家edge://..token=SECRETé受注[::1]192.168.1.0'"},
+  {"in":"%E3%81ｃｏｍq=sato taro — .example‍é%23.jphttp:\\\\?","out":"%E3%81ｃｏｍq=sato taro — .example‍é%23.jphttp:\\\\?"},
+  {"in":"token=SECRET192.168.1.0=/\"example.co.jp","out":"token=SECRET192.168.1.0=/\"example.co.jp"},
+  {"in":"東京.大阪ftp://\nNode.js.jp‍","out":"東京.大阪ftp://\nNode.js.jp‍"},
+  {"in":" ⁠ – ","out":" ⁠ – "},
+  {"in":"xn--192.168.1.0́edge://́view-source:blob:ftp://Profile 1v1.2、3/4","out":"xn--192.168.1.0́edge://́view-source:blob:ftp://Profile 1v1.2、3/4"},
+  {"in":"and 1 more pageא.jpxn--3/4İuser:pw@ｃｏｍ_file:///C:/","out":"and 1 more pageא.jpxn--3/4İuser:pw@ｃｏｍ_file:///C:/"},
+  {"in":"Node.jstoken=SECREThttps://」sato@example.comtoken=SECRETabout:\\abcdef0123456789abcdefhttp:///.jp\r\nא","out":"Node.jstoken=secrethttps://example.comtoken=secretabout:/:id///.jp\r\nא"},
+  {"in":" bit.ly/​admin:p@ss@<\tabcdef0123456789abcdefbit.ly |   x.comKテスト","out":" bit.ly/:email<\tabcdef0123456789abcdefbit.ly |   x.comKテスト"},
+  {"in":"#abcdef0123456789abcdef株式会社  ｈｔｔｐｓ：／／例え","out":"#abcdef0123456789abcdef株式会社  ｈｔｔｐｓ：／／例え"},
+  {"in":"?Profile 1192.168.1.0x.comhttp://𠮷野家10.0.0.1א\r\ń\r\n","out":"?Profile 1192.168.1.0x.comhttp://𠮷野家10.0.0.1א\r\ń\r\n"},
+  {"in":".jpbit.lyuser:pw@א@>blob:","out":".jpbit.lyuser:pw@א@>blob:"},
+  {"in":"管理é)_#https://>ｈｔｔｐｓ：／／","out":"管理é)_#https://>ｈｔｔｐｓ：／／"},
+  {"in":".. README.md.jp;(١٢%3Dfile:///C:/😀","out":".. README.md.jp"},
+  {"in":"main.pyNode.jsİ)blob:@10.0.0.1http:\\\\Node.js","out":"main.pyNode.jsİ)blob:@10.0.0.1http://node.js"},
+  {"in":"HTTPS://","out":"HTTPS://"},
+  {"in":" – ''report final v2.pdf[::1]﻿…//a b3/4x.com","out":" – ''report final v2.pdf[::1]﻿…//a b3/4x.com"},
+  {"in":"abcdef0123456789abcdefblob:data:image/png;base64,bit.ly_　..⁠data:image/png;base64,_javascript:%23Microsoft Edge\r\n","out":"abcdef0123456789abcdefblob:data:image/png　..⁠data:image/png Edge\r\n"},
+  {"in":":8080東京.大阪q=sato taroテスト١٢main.pytoken=SECRET;é","out":":8080東京.大阪q=sato taroテスト١٢main.pytoken=SECRET;é"},
+  {"in":" http:\\\\admin:p@ss@","out":" http:\\\\"},
+  {"in":"\\LOCALHOST – bit.ly-about:/users/­/","out":"\\LOCALHOST – bit.ly-about:/users/­/"},
+  {"in":"Zx9kQ2mNpL:8080」é_/users/192.168.1.0/ordershttp://main.pymailto:edge://","out":"Zx9kQ2mNpL:8080」é_/users/192.168.1.0/ordershttp://main.pymailto:edge://"},
+  {"in":"ｃｏｍ.jp…&","out":"ｃｏｍ.jp…&"},
+  {"in":"%3D😀 - / – \r\n⁠%23א","out":"%3D😀 - / – \r\n⁠%23א"},
+  {"in":"sato@example.com例え'ftp://)","out":"sato@example.com例え'ftp://)"},
+  {"in":"Node.js­","out":"Node.js­"},
+  {"in":"file:///C:/","out":"file:///C:/"},
+  {"in":"Profile 1́テスト/orders","out":"Profile 1́テスト/orders"},
+  {"in":"/users/","out":"/users/"},
+  {"in":"token=SECRETLOCALHOST%E3%81Profile 1 | /\\𠮷野家about:","out":"token=SECRETLOCALHOST%E3%81Profile 1 | /\\𠮷野家about:"},
+  {"in":"http:\\\\","out":"http:\\\\"},
+  {"in":" |  ١٢:8080HTTPS:///a b","out":" |  ١٢:8080HTTPS:///a b"},
+  {"in":"10.0.0.1​Microsoft Edge、x.comabout: | \r\n-http://_https://(q=sato taro","out":"10.0.0.1​Microsoft Edge、x.comabout: | \r\n-http://_https://(q=sato taro"},
+  {"in":".example受注[::1]%3D192.168.1.0#١٢テスト[::1]ｃｏｍ[::1]%3F<","out":".example受注[::1]%3D192.168.1.0#١٢テスト[::1]ｃｏｍ[::1]%3F<"},
+  {"in":"/ordersMicrosoft EdgeZx9kQ2mNpLuser:pw@localhostmain.py%3Dftp://　","out":"/ordersMicrosoft EdgeZx9kQ2mNpLuser:pw@localhostmain.py%3Dftp://　"},
+  {"in":"example.co.jp  — ｈｔｔｐｓ：／／😀א","out":"example.co.jp  — ｈｔｔｐｓ：／／😀א"},
+  {"in":".exampleZx9kQ2mNpL","out":".exampleZx9kQ2mNpL"},
+  {"in":"http:\\\\受注main.py﻿Profile 1…javascript:10.0.0.1/users/about:。","out":"http:\\\\受注main.py﻿Profile 1…javascript:"},
+  {"in":"﻿","out":"﻿"},
+  {"in":"テストedge://」İexample.co.jp株式会社%3D;\"東京.大阪main.py管理192.168.1.0","out":"テストedge://」İexample.co.jp株式会社%3D;\"東京.大阪main.py管理192.168.1.0"},
+  {"in":"-q=sato taro//xn--","out":"-q=sato taro//xn--"},
+  {"in":"report final v2.pdf;受注/192.168.1.0#","out":"report final v2.pdf;受注/192.168.1.0#"},
+  {"in":"[::1]​blob:%3Dlocalhostİ、ｃｏｍftp://ß:8080%zz","out":"[::1]​blob:%3Dlocalhostİ、ｃｏｍftp://ß:8080%zz"},
+  {"in":"/orders​Node.js/#localhost.exampleZx9kQ2mNpL​http:\\\\١٢main.py - ","out":"/orders​Node.js/#localhost.exampleZx9kQ2mNpL​http:\\\\١٢main.py - "},
+  {"in":"v1.2https://3/4http:/ テスト#/テストq=sato taro","out":"v1.2https://3/:name/ テスト"},
+  {"in":"' /48213C:\\Users\\taro)'Profile 1%23é.exampleｃｏｍ","out":"' /48213C:\\Users\\taro)'Profile 1%23é.exampleｃｏｍ"},
+  {"in":"_ | 例えZx9kQ2mNpLZx9kQ2mNpL","out":"_ | 例えZx9kQ2mNpLZx9kQ2mNpL"},
+  {"in":"/48213）﻿>/orders — \r\n)user:pw@Microsoft EdgeC:\\Users\\taromain.py","out":"/48213）﻿>/orders — \r\n)user:pw@Microsoft EdgeC:\\Users\\taromain.py"},
+  {"in":"view-source:é株式会社 — report final v2.pdf%3F  README.mdabcdef0123456789abcdef&﻿Zx9kQ2mNpL/48213","out":"view-source:é株式会社 — report final v2.pdf%3F  README.mdabcdef0123456789abcdef&﻿Zx9kQ2mNpL/48213"},
+  {"in":"javascript:管理%3Fsato@example.comjavascript:…אbit.ly","out":"javascript:"},
+  {"in":")README.md=#株式会社10.0.0.1HTTPS://v1.2\t­file:///C:/\r\n","out":")README.md=#株式会社10.0.0.1HTTPS://v1.2\t­file:///C:/\r\n"},
+  {"in":"C:\\Users\\taro)/users/ｃｏｍ","out":"C:\\Users\\taro)/users/ｃｏｍ"},
+  {"in":"、","out":"、"},
+  {"in":"%zz","out":"%zz"},
+  {"in":"%23 — abcdef0123456789abcdef。Kexample.co.jp\t[::1]）README.mdv1.2and 1 more pageC:\\Users\\tarobit.ly","out":"%23 — abcdef0123456789abcdef。Kexample.co.jp\t[::1]）README.mdv1.2and 1 more pageC:\\Users\\tarobit.ly"},
+  {"in":"‍ ?テスト%3Dé","out":"‍ ?テスト%3Dé"},
+  {"in":"blob:\\report final v2.pdf%E3%81Kx.commailto:@&⁠İ#:8080","out":"blob:\\report final v2.pdf%E3%81Kx.commailto:@&⁠İ#:8080"},
+  {"in":" - ;ｃｏｍ例えmailto:report final v2.pdf-é","out":" - ;ｃｏｍ例えmailto:report final v2.pdf-é"},
+  {"in":"  :8080.exampleq=sato taro","out":"  :8080.exampleq=sato taro"},
+  {"in":" | https://http:/","out":" | https://http:/"},
+  {"in":"report final v2.pdf.example﻿","out":"report final v2.pdf.example﻿"},
+  {"in":"https://(/a b","out":"https://(/a b"},
+  {"in":"ｃｏｍMicrosoft Edgeéß#/","out":"ｃｏｍMicrosoft Edgeéß#/"},
+  {"in":"http:\\\\file:///C:/file:///C:/%23javascript::8080 ?管理","out":"http://file:///:name/:name///:name/:namejavascript:"},
+  {"in":"mailto://","out":"mailto://"},
+  {"in":"ｃｏｍ - bit.ly=😀ftp://:8080#/%3FProfile 1","out":"ｃｏｍ - bit.ly=😀ftp://:8080#/"},
+  {"in":"'//&README.md」","out":"'//&README.md」"},
+  {"in":"#C:\\Users\\taroｃｏｍ😀abcdef0123456789abcdef.example192.168.1.0(","out":"#C:\\Users\\taroｃｏｍ😀abcdef0123456789abcdef.example192.168.1.0("},
+  {"in":"<א東京.大阪-.​file:///C:/<and 1 more pageK","out":"<א東京.大阪-.​file:///C:/<and 1 more pageK"},
+  {"in":"%E3%81例えéx.com:8080).exampleProfile 1١٢q=sato taro — LOCALHOST","out":"%E3%81例えéx.com:8080).exampleProfile 1١٢q=sato taro — LOCALHOST"},
+  {"in":"א","out":"א"},
+  {"in":"q=sato taro | admin:p@ss@ ","out":"q=sato taro | admin:p@ss@ "},
+  {"in":"\\;:8080\r\n","out":"\\;:8080\r\n"},
+  {"in":"/ – .jpßｈｔｔｐｓ：／／192.168.1.0_%23","out":"/ – .jpßｈｔｔｐｓ：／／192.168.1.0_%23"},
+  {"in":"admin:p@ss@","out":"admin:p@ss@"},
+  {"in":"token=SECRET𠮷野家file:///C:/%E3%81ßİ_\\#data:image/png;base64,data:image/png;base64,","out":"token=SECRET𠮷野家file:///C:/:nameßİ_\\#data:image/png"},
+  {"in":"/48213..١٢ data:image/png;base64,/orders/a b10.0.0.1","out":"/48213..١٢ data:image/png b10.0.0.1"},
+  {"in":"=10.0.0.1;%zz\\Zx9kQ2mNpLK=‍view-source:…Zx9kQ2mNpL」report final v2.pdf","out":"=10.0.0.1」report final v2.pdf"},
+  {"in":"/48213 ）about:example.co.jphttp:/」","out":"/48213 ）about:example.co.jphttp:/」"},
+  {"in":"😀","out":"😀"},
+  {"in":"%zzdata:image/png;base64,about:192.168.1.03/4","out":"%zzdata:image/png;base64,about:192.168.1.03/4"},
+  {"in":" – ­\"and 1 more page","out":" – ­\"and 1 more page"},
+  {"in":"İ=émailto:)LOCALHOSTNode.jsand 1 more pageİא","out":"İ=émailto:)LOCALHOSTNode.jsand 1 more pageİא"},
+  {"in":"例え","out":"例え"},
+  {"in":"https://ftp://。テスト","out":"https://ftp://。テスト"},
+  {"in":"Profile 1١٢","out":"Profile 1١٢"},
+  {"in":" q=sato taro𠮷野家́é> é","out":" q=sato taro𠮷野家́é> é"},
+  {"in":"東京.大阪株式会社%3Dblob:mailto:.İhttps://İand 1 more page#/192.168.1.0 ​","out":"東京.大阪株式会社%3Dblob:mailto:.İhttps://İand 1 more page#/192.168.1.0 ​"},
+  {"in":"10.0.0.1東京.大阪#…ｈｔｔｐｓ：／／ｈｔｔｐｓ：／／q=sato taro'","out":"10.0.0.1東京.大阪'"},
+  {"in":"'\r\n","out":"'\r\n"},
+  {"in":"admin:p@ss@..'","out":"admin:p@ss@..'"},
+  {"in":">view-source:\r\n株式会社file:///C:/%23‍/orders< – ","out":">view-source:\r\n株式会社file:///C:/:name‍/orders< – "},
+  {"in":"%3D(?/48213","out":"%3D(?/48213"},
+  {"in":"ftp://javascript:HTTPS://edge://ｈｔｔｐｓ：／／.ftp://","out":"ftp://javascript:https://:name//:name//:name//"},
+  {"in":"/x.com<","out":"/x.com<"},
+  {"in":"́١٢?… – 𠮷野家  %3D:8080","out":"́١٢?… – 𠮷野家  %3D:8080"},
+  {"in":".example\r\nuser:pw@%zz#%E3%81edge://LOCALHOST/a b١٢株式会社.jp","out":".example\r\nuser:pw@%zz#%E3%81edge://LOCALHOST/a b١٢株式会社.jp"},
+  {"in":">é-%3DKdata:image/png;base64,-x.com)","out":">é-%3DKdata:image/png;base64,-x.com)"},
+  {"in":"3/4⁠LOCALHOST%E3%81Microsoft Edgeexample.co.jphttp:\\\\mailto:テスト.)）bit.ly","out":"3/4⁠LOCALHOST%E3%81Microsoft Edgeexample.co.jphttp:\\\\mailto:テスト.)）bit.ly"},
+  {"in":"…𠮷野家#/data:image/png;base64,:8080 %zzİｃｏｍq=sato taro","out":"…𠮷野家#/data:image/png %zzİｃｏｍq=sato taro"},
+  {"in":"blob:edge://sato@example.combit.lyabcdef0123456789abcdef𠮷野家\r\n?//edge://v1.2","out":"blob:edge://example.combit.lyabcdef0123456789abcdef𠮷野家\r\n?//edge://v1.2"},
+  {"in":"\\(","out":"\\("},
+  {"in":"/48213#>:8080‍.report final v2.pdf管理xn--­","out":"/48213#>:8080‍.report final v2.pdf管理xn--­"},
+  {"in":"Profile 1HTTPS://_abcdef0123456789abcdef","out":"Profile 1HTTPS://_abcdef0123456789abcdef"},
+  {"in":"..","out":".."},
+  {"in":"/orders?/48213>%zz&","out":"/orders?/48213>%zz&"},
+  {"in":"//token=SECRET","out":"//token=SECRET"},
+  {"in":"éxn--mailto:­​東京.大阪例え./a b — x.com","out":"éxn--mailto:­​東京.大阪例え./a b — x.com"},
+  {"in":"  %E3%81report final v2.pdfMicrosoft Edgeé//","out":"  %E3%81report final v2.pdfMicrosoft Edgeé//"},
+  {"in":"𠮷野家[::1]view-source:​abcdef0123456789abcdef(view-source:😀@https:///","out":"𠮷野家[::1]view-source:​abcdef0123456789abcdef(view-source:😀@https:///"},
+  {"in":" /48213http:\\\\HTTPS://http://user:pw@ -   — ","out":" /48213http:\\\\https://http://:email -   — "},
+  {"in":"localhostblob:、","out":"localhostblob:、"},
+  {"in":"edge://;東京.大阪ｃｏｍ𠮷野家　https:// | Node.js<","out":"edge://;東京.大阪ｃｏｍ𠮷野家　https:// | Node.js<"},
+  {"in":"user:pw@;","out":"user:pw@;"},
+  {"in":"edge://","out":"edge://"},
+  {"in":"%zzא受注、テスト","out":"%zzא受注、テスト"},
+  {"in":"main.py  &","out":"main.py  &"},
+  {"in":"edge://😀HTTPS://(ftp://(İ%3D⁠/ordersxn--","out":"edge://😀HTTPS://(ftp://(İ%3D⁠/ordersxn--"},
+  {"in":">about:LOCALHOSTadmin:p@ss@😀//","out":">about:LOCALHOSTadmin:p@ss@😀//"},
+  {"in":"//.example | ⁠ | ","out":"//.example | ⁠ | "},
+  {"in":"é","out":"é"},
+  {"in":"​١٢⁠ftp:// – %E3%81﻿\\\\","out":"​١٢⁠ftp:// – %E3%81﻿\\\\"},
+  {"in":"Microsoft Edge𠮷野家about:株式会社","out":"Microsoft Edge𠮷野家about:株式会社"},
+  {"in":"受注#﻿","out":"受注#﻿"},
+  {"in":"localhost⁠edge://","out":"localhost⁠edge://"},
+  {"in":"  #/","out":"  #/"},
+  {"in":"ｈｔｔｐｓ：／／%E3%8110.0.0.1about:例え­%3D﻿","out":"ｈｔｔｐｓ：／／%E3%8110.0.0.1about:例え­%3D﻿"},
+  {"in":"(data:image/png;base64, #/>%3FMicrosoft Edgeq=sato taro)","out":"(data:image/png #/>%3FMicrosoft Edgeq=sato taro)"},
+  {"in":"…­⁠ftp://­about:éא%zz受注‍‍、Profile 1","out":"…­⁠ftp://­about:éא%zz受注‍‍、Profile 1"},
+  {"in":"\nftp://192.168.1.0http:\\\\=%E3%81​about:?","out":"\nftp://192.168.1.0http://:q​about:?"},
+  {"in":"受注%E3%81","out":"受注%E3%81"},
+  {"in":"user:pw@Microsoft Edge株式会社😀%3F\n\r\n#。株式会社","out":"user:pw@Microsoft Edge株式会社😀%3F\n\r\n#。株式会社"},
+  {"in":";example.co.jp","out":";example.co.jp"},
+  {"in":" İview-source:%23 ́xn--","out":" İview-source:%23 ́xn--"},
+  {"in":"localhostéhttp://'x.com））@ｈｔｔｐｓ：／／\\LOCALHOST","out":"localhostéhttp://https:///LOCALHOST"},
+  {"in":"管理main.pyHTTPS://K/a b","out":"管理main.pyHTTPS://K/a b"},
+  {"in":"q=sato taro\\..user:pw@10.0.0.1管理﻿﻿%E3%81\tmailto:>","out":"q=sato taro\\..user:pw@10.0.0.1管理﻿﻿%E3%81\tmailto:>"},
+  {"in":" https://）#株式会社","out":" https://）#株式会社"},
+  {"in":"v1.2 – about:%23%23admin:p@ss@/C:\\Users\\taro  bit.ly@﻿README.md\\","out":"v1.2 – about:%23%23admin:p@ss@/C:\\Users\\taro  bit.ly@﻿README.md\\"},
+  {"in":"）#","out":"）#"},
+  {"in":"😀東京.大阪admin:p@ss@ _é)","out":"😀東京.大阪admin:p@ss@ _é)"},
+  {"in":" abcdef0123456789abcdef","out":" abcdef0123456789abcdef"},
+  {"in":" — /orders","out":" — /orders"},
+  {"in":"😀'http:/..token=SECRET﻿?C:\\Users\\taro","out":"😀'http://..token=secret﻿?C:\\Users\\taro"},
+  {"in":"Zx9kQ2mNpLq=sato taro:8080Node.js","out":"Zx9kQ2mNpLq=sato taro:8080Node.js"},
+  {"in":"…xn--  blob:javascript:\t﻿管理user:pw@[::1] – ","out":"…xn--  blob:javascript: – "},
+  {"in":"edge:///%3F","out":"edge:///%3F"},
+  {"in":"אx.com – ?:8080א東京.大阪data:image/png;base64,","out":"אx.com – ?:8080א東京.大阪data:image/png"},
+  {"in":"HTTPS://.jpREADME.md","out":"HTTPS://.jpREADME.md"},
+  {"in":"http:\\\\javascript:","out":"http://javascript:"},
+  {"in":"http:\\\\東京.大阪@","out":"http:\\\\"},
+  {"in":".jpMicrosoft Edgehttp:// and 1 more pageand 1 more pageéMicrosoft Edge README.md","out":".jpMicrosoft Edgehttp:// and 1 more pageand 1 more pageéMicrosoft Edge README.md"},
+  {"in":"view-source:Node.jshttp://'file:///C:/%zzblob:blob:localhost𠮷野家README.md>example.co.jpx.com","out":"view-source:Node.jshttp://'file:///C:/:name𠮷野家README.md>example.co.jpx.com"},
+  {"in":"data:image/png;base64,\\́-","out":"data:image/png"},
+  {"in":"_東京.大阪token=SECRETblob:　」‍.exampleblob:😀localhost10.0.0.1","out":"_東京.大阪token=SECRETblob:　」‍.exampleblob:😀localhost10.0.0.1"},
+  {"in":"blob:>⁠ — q=sato taro..  　report final v2.pdf:8080 – 、","out":"blob:>⁠ — q=sato taro..  　report final v2.pdf:8080 – 、"},
+  {"in":";and 1 more pageview-source:report final v2.pdfא","out":";and 1 more pageview-source:report final v2.pdfא"},
+  {"in":"&受注\n­ｃｏｍ — ­­report final v2.pdfmailto:Zx9kQ2mNpLmain.py​","out":"&受注\n­ｃｏｍ — ­­report final v2.pdfmailto:Zx9kQ2mNpLmain.py​"},
+  {"in":"émain.pytoken=SECRET例え%E3%81 — ß","out":"émain.pytoken=SECRET例え%E3%81 — ß"},
+  {"in":"&<管理Microsoft Edge","out":"&<管理Microsoft Edge"},
+  {"in":"edge://LOCALHOSTא受注user:pw@/a b­Zx9kQ2mNpL𠮷野家受注😀","out":"edge:///a b­Zx9kQ2mNpL𠮷野家受注😀"},
+  {"in":"LOCALHOST?3/4sato@example.com/　http:\\\\%zz[::1]…\r\n<","out":"example.com/　http:\\\\%zz[::1]…\r\n<"},
+  {"in":"()localhost3/4","out":"()localhost3/4"},
+  {"in":"é受注q=sato taro١٢about::8080/ordersreport final v2.pdf","out":"é受注q=sato taro١٢about::8080/ordersreport final v2.pdf"},
+  {"in":"README.md'main.py?user:pw@Zx9kQ2mNpL&","out":"README.md'main.py?user:pw@Zx9kQ2mNpL&"},
+  {"in":"blob:管理example.co.jpadmin:p@ss@  。)//and 1 more pagehttps://́data:image/png;base64,","out":"blob:管理example.co.jpadmin:p@ss@  。)//and 1 more pagehttps://́data:image/png;base64,"},
+  {"in":"[::1]%zzreport final v2.pdf﻿q=sato taroq=sato taro)","out":"[::1]%zzreport final v2.pdf﻿q=sato taroq=sato taro)"},
+  {"in":"[::1];/users/&Microsoft Edge ） – \nMicrosoft Edge","out":"[::1];/users/&Microsoft Edge ） – \nMicrosoft Edge"},
+  {"in":"v1.2localhost%3F10.0.0.1","out":"v1.2localhost%3F10.0.0.1"},
+  {"in":")(x.comhttps://）v1.2 ）file:///C:/http:\\\\///","out":")(x.comhttps://）v1.2 ）file:///C:/:name/////"},
+  {"in":"admin:p@ss@/a b%23example.co.jpx.com/orders株式会社x.com","out":"admin:p@ss@/a b%23example.co.jpx.com/orders株式会社x.com"},
+  {"in":"and 1 more pageLOCALHOST\\/orders‍","out":"and 1 more pageLOCALHOST\\/orders‍"},
+  {"in":" | /<..;)例えftp://例え..https://","out":" | /<..;)例えftp://例え..https://"},
+  {"in":"株式会社http:/\"é\\","out":"株式会社http:/\"é\\"},
+  {"in":" – …Microsoft Edge=%3D&……%3D&‍","out":" – …Microsoft Edge=%3D&……%3D&‍"},
+  {"in":"\r\nx.com'Zx9kQ2mNpLq=sato taroémain.py K\t","out":"\r\nx.com'Zx9kQ2mNpLq=sato taroémain.py K\t"},
+  {"in":"(Microsoft Edge – 株式会社..admin:p@ss@; 😀v1.2𠮷野家/users/","out":"(Microsoft Edge – 株式会社..admin:p@ss@; 😀v1.2𠮷野家/users/"},
+  {"in":" - ١٢README.mdREADME.md@localhost😀","out":" - ١٢README.mdREADME.md@localhost😀"},
+  {"in":"xn--١٢%23javascript:⁠=bit.lyאmailto:[::1]and 1 more page","out":"xn--١٢%23javascript:⁠=bit.lyאmailto:[::1]and 1 more page"},
+  {"in":"and 1 more page/ordersadmin:p@ss@😀=.example192.168.1.0token=SECRET  main.py;bit.ly","out":"and 1 more page/ordersadmin:p@ss@😀=.example192.168.1.0token=SECRET  main.py;bit.ly"},
+  {"in":":8080Zx9kQ2mNpL10.0.0.1","out":":8080Zx9kQ2mNpL10.0.0.1"},
+  {"in":"、x.comuser:pw@","out":"、x.comuser:pw@"},
+  {"in":"xn--/a b192.168.1.0%3Dmain.py | ..README.mdé10.0.0.1 - — >","out":"xn--/a b192.168.1.0%3Dmain.py | ..README.mdé10.0.0.1 - — >"},
+  {"in":"\n⁠\tabout:́ßא%23%E3%81\n@","out":"\n⁠\tabout:́ßא%23%E3%81\n@"},
+  {"in":".example%3Dß=","out":".example%3Dß="},
+  {"in":"﻿>javascript:%3F/192.168.1.0LOCALHOSTProfile 1管理%zz​..","out":"﻿>javascript:"},
+  {"in":"株式会社Microsoft Edge」\r\n.exampleNode.js、bit.ly","out":"株式会社Microsoft Edge」\r\n.exampleNode.js、bit.ly"},
+  {"in":"(//…#file:///C:/Profile 1192.168.1.0/","out":"(//…#file:///C:/Profile 1192.168.1.0/"},
+  {"in":"\"C:\\Users\\taro%3FLOCALHOST.jp受注.example受注א?-","out":"\"C:\\Users\\taro%3FLOCALHOST.jp受注.example受注א?-"},
+  {"in":"/orders-","out":"/orders-"},
+  {"in":"ｈｔｔｐｓ：／／é..edge://­Node.js\tREADME.md東京.大阪","out":"ｈｔｔｐｓ：／／é..edge://­Node.js\tREADME.md東京.大阪"},
+  {"in":"管理report final v2.pdf#","out":"管理report final v2.pdf#"},
+  {"in":"́#‍http:/C:\\Users\\taro…。blob:\t\"","out":"́#‍http://c:/Users/:name…。blob:\t\""},
+  {"in":"Node.jsabcdef0123456789abcdefx.com192.168.1.0。abcdef0123456789abcdef – //%3FZx9kQ2mNpLfile:///C:/http://⁠。","out":"Node.jsabcdef0123456789abcdefx.com192.168.1.0。abcdef0123456789abcdef – //%3FZx9kQ2mNpLfile:///C:/http://⁠。"},
+  {"in":"http:/\tmain.pý/ordersdata:image/png;base64,。http:\\\\q=sato taroNode.js」受注token=SECRET‍","out":"http:/\tmain.pý/ordersdata:image/png」受注token=SECRET‍"},
+  {"in":"ßא[::1]⁠Zx9kQ2mNpLjavascript:","out":"ßא[::1]⁠Zx9kQ2mNpLjavascript:"},
+  {"in":" — \\and 1 more page株式会社株式会社","out":" — \\and 1 more page株式会社株式会社"},
+  {"in":"、about:\n/users/%3DHTTPS://=;%3FLOCALHOSTmailto:","out":"、about:\n/users/%3DHTTPS://=;%3FLOCALHOSTmailto:"},
+  {"in":"%zz-10.0.0.1東京.大阪blob:。C:\\Users\\taro/","out":"%zz-10.0.0.1東京.大阪blob:。C:\\Users\\taro/"},
+  {"in":"user:pw@𠮷野家😀and 1 more page𠮷野家-","out":"user:pw@𠮷野家😀and 1 more page𠮷野家-"},
+  {"in":"Profile 1","out":"Profile 1"},
+  {"in":"𠮷野家…","out":"𠮷野家…"},
+  {"in":"‍;README.md&bit.lyhttp:\\\\http:\\\\ — data:image/png;base64,view-source:éｈｔｔｐｓ：／／<admin:p@ss@","out":"‍;README.md&bit.lyhttp:\\\\http:\\\\ — data:image/png"},
+  {"in":"&́and 1 more page%23C:\\Users\\taroxn--file:///C:/例え/'","out":"&́and 1 more page%23C:\\Users\\taroxn--file:///C:/例え/'"},
+  {"in":" about:C:\\Users\\taro.exampleREADME.mdHTTPS://Profile 1v1.2​","out":" about:C:\\Users\\taro.exampleREADME.mdHTTPS://Profile 1v1.2​"},
+  {"in":"%zz//10.0.0.1%23%23​","out":"%zz//10.0.0.1%23%23​"},
+  {"in":" — and 1 more page= /a b(_\" Kmain.py\r\nmain.py","out":" — and 1 more page= /a b(_\" Kmain.py\r\nmain.py"},
+  {"in":"xn--éHTTPS://受注3/4.exampleexample.co.jp/a bblob:about:東京.大阪main.py","out":"xn--éHTTPS://受注3/4.exampleexample.co.jp/a bblob:about:東京.大阪main.py"},
+  {"in":"\r\ndata:image/png;base64,@%3F例えq=sato taroK/48213<=mailto:","out":"\r\ndata:image/png taroK/48213<=mailto:"},
+  {"in":"﻿","out":"﻿"},
+  {"in":"﻿","out":"﻿"},
+  {"in":"%3Fview-source:﻿ – 、http:/ .(ftp://%3F","out":"%3Fview-source:﻿ – 、http:/ .(ftp://%3F"},
+  {"in":"http:/😀","out":"http:/😀"},
+  {"in":"abcdef0123456789abcdefmailto:about:..http:/​א","out":"abcdef0123456789abcdefmailto:about:..http:/​א"},
+  {"in":"#Zx9kQ2mNpLabout:、sato@example.com%3Fv1.2(http:\\\\sato@example.com-%23","out":"#Zx9kQ2mNpLabout:、sato@example.com%3Fv1.2(http://example.com-%23"},
+  {"in":"user:pw@　\\」","out":"user:pw@　\\」"},
+  {"in":"…%23ß","out":"…%23ß"},
+  {"in":"%3FéNode.jsfile:///C:/ | ","out":"%3FéNode.jsfile:///C:/ | "},
+  {"in":" – README.md@3/4HTTPS:///","out":" – README.md@3/4HTTPS:///"},
+  {"in":"⁠。​file:///C:/ א東京.大阪。","out":"⁠。​file:///C:/ א東京.大阪。"},
+  {"in":"'about:%E3%81admin:p@ss@\\..admin:p@ss@bit.ly","out":"'about:%E3%81admin:p@ss@\\..admin:p@ss@bit.ly"},
+  {"in":"Profile 1١٢HTTPS://main.py","out":"Profile 1١٢HTTPS://main.py"},
+  {"in":"\\LOCALHOSTProfile 1Microsoft Edgexn--","out":"\\LOCALHOSTProfile 1Microsoft Edgexn--"},
+  {"in":"blob:bit.ly..example、#192.168.1.0 – ","out":"blob:bit.ly..example、#192.168.1.0 – "},
+  {"in":")İ　README.md/אuser:pw@Zx9kQ2mNpL","out":")İ　README.md/אuser:pw@Zx9kQ2mNpL"},
+  {"in":".. x.com – ","out":".. x.com – "},
+  {"in":"١٢)","out":"١٢)"},
+  {"in":" user:pw@","out":" user:pw@"},
+  {"in":"株式会社İ-Microsoft EdgeC:\\Users\\taro' LOCALHOST%23）v1.2","out":"株式会社İ-Microsoft EdgeC:\\Users\\taro' LOCALHOST%23）v1.2"},
+  {"in":"%3Fｃｏｍ。3/4#javascript:","out":"%3Fｃｏｍ。3/4#javascript:"},
+  {"in":")v1.2Microsoft Edge/a badmin:p@ss@","out":")v1.2Microsoft Edge/a badmin:p@ss@"},
+  {"in":"http://(mailto:、.example…","out":"http://(mailto:、.example…"},
+  {"in":"😀.example%3D.","out":"😀.example%3D."},
+  {"in":"株式会社 ​","out":"株式会社 ​"},
+  {"in":"and 1 more page.exampletoken=SECRET。token=SECRET/48213edge://管理","out":"and 1 more page.exampletoken=SECRET。token=SECRET/48213edge://管理"},
+  {"in":"\n;?:8080<admin:p@ss@_…　Node.js﻿#/>","out":"\n;?:8080<admin:p@ss@_…　Node.js﻿#/>"},
+  {"in":"report final v2.pdf\\管理[::1]　/orders」http:/?東京.大阪/a bNode.js/48213","out":"report final v2.pdf\\管理[::1]　/orders」http:/?東京.大阪/a bNode.js/48213"},
+  {"in":"Node.js//&blob:data:image/png;base64,","out":"Node.js//&blob:data:image/png"},
+  {"in":"http://report final v2.pdfftp:///orders;https://受注mailto:管理\n東京.大阪_blob:","out":"http://report final v2.pdfftp:///orders;https://受注mailto:管理\n東京.大阪_blob:"},
+  {"in":"blob:受注","out":"blob:受注"},
+  {"in":"javascript::8080abcdef0123456789abcdef東京.大阪user:pw@\n。/a b","out":"javascript:\n。/a b"},
+  {"in":"sato@example.comİ=sato@example.comv1.2","out":"sato@example.comİ=sato@example.comv1.2"},
+  {"in":"。","out":"。"},
+  {"in":"株式会社..example[::1]","out":"株式会社..example[::1]"},
+  {"in":"%zz⁠sato@example.com","out":"%zz⁠sato@example.com"},
+  {"in":"https://README.md – ftp://%3D‍HTTPS://","out":"https://README.md – ftp://%3D‍HTTPS://"},
+  {"in":";\\file:///C:/edge://١٢﻿and 1 more page","out":";\\file:///C:/:name//:name﻿and 1 more page"},
+  {"in":".exampleｃｏｍ[::1] bit.ly  株式会社Node.jsv1.2and 1 more page.bit.ly","out":".exampleｃｏｍ[::1] bit.ly  株式会社Node.jsv1.2and 1 more page.bit.ly"},
+  {"in":"@Microsoft Edge192.168.1.0[::1]/48213ßftp://ｃｏｍ:8080and 1 more page。","out":"@Microsoft Edge192.168.1.0[::1]/48213ßftp://ｃｏｍ:8080and 1 more page。"},
+  {"in":"Zx9kQ2mNpLmailto:https://é>LOCALHOST#/́%3D́","out":"Zx9kQ2mNpLmailto:https://é>LOCALHOST"},
+  {"in":"😀#ｃｏｍא.jp;","out":"😀#ｃｏｍא.jp;"},
+  {"in":"example.co.jp;/orders?。 ١٢","out":"example.co.jp;/orders?。 ١٢"},
+  {"in":"%E3%81192.168.1.0.example\r\n","out":"%E3%81192.168.1.0.example\r\n"},
+  {"in":"file:///C:/file:///C:/ — ）#/","out":"file:///C:/:name///:name/ — ）#/"},
+  {"in":"Microsoft Edgeadmin:p@ss@‍:8080'é\nreport final v2.pdfsato@example.comexample.co.jpx.com","out":"Microsoft Edgeadmin:p@ss@‍:8080'é\nreport final v2.pdfsato@example.comexample.co.jpx.com"},
+  {"in":"data:image/png;base64, Profile 1user:pw@","out":"data:image/png Profile 1user:pw@"},
+  {"in":"/48213.example | bit.ly/48213 、","out":"/48213.example | bit.ly/:id 、"},
+  {"in":"user:pw@ß%23mailto:Node.js/users/ — sato@example.com.exampleHTTPS://​","out":"user:pw@ß%23mailto:Node.js/users/ — sato@example.com.exampleHTTPS://​"},
+  {"in":"?K#//users/:8080\"sato@example.com <  /orders","out":"?K#//users/:8080\"sato@example.com <  /orders"},
+  {"in":"/javascript:/orders/ordersאMicrosoft Edge管理 ?edge://","out":"/javascript:/orders/ordersאMicrosoft Edge管理 ?edge://"},
+  {"in":")%3D管理abcdef0123456789abcdef:8080 and 1 more page\ń","out":")%3D管理abcdef0123456789abcdef:8080 and 1 more page\ń"},
+  {"in":" 株式会社東京.大阪","out":" 株式会社東京.大阪"},
+  {"in":"user:pw@  about:%zzedge://..‍..bit.lyreport final v2.pdf","out":"user:pw@  about:%zzedge://..‍..bit.lyreport final v2.pdf"},
+  {"in":"user:pw@http://𠮷野家 %23//q=sato taro\nProfile 1é","out":"user:pw@http://𠮷野家 \nProfile 1é"},
+  {"in":"https://","out":"https://"},
+  {"in":"受注admin:p@ss@mailto:admin:p@ss@","out":"受注admin:p@ss@mailto:admin:p@ss@"},
+  {"in":"and 1 more page","out":"and 1 more page"},
+  {"in":"/?  ）  …","out":"/?  ）  …"},
+  {"in":"）token=SECREThttp://  &HTTPS://example.co.jpéHTTPS://(例え :8080","out":"）token=SECREThttp://  &HTTPS://example.co.jpéHTTPS://(例え :8080"},
+  {"in":".. | main.py%23q=sato taroProfile 1受注、","out":".. | main.py"},
+  {"in":"@-","out":"@-"},
+  {"in":" /a breport final v2.pdfexample.co.jp)、.examplefile:///C:/?","out":" /a breport final v2.pdfexample.co.jp)、.examplefile:///C:/?"},
+  {"in":"ftp://‍/a b/","out":"ftp://‍/a b/"},
+  {"in":"mailto:user:pw@[::1]%23192.168.1.0/48213http://_","out":"mailto:user:pw@[::1]%23192.168.1.0/48213http://_"},
+  {"in":"Zx9kQ2mNpL\\","out":"Zx9kQ2mNpL\\"},
+  {"in":"https://http:/ｈｔｔｐｓ：／／","out":"https://http:/:name//"},
+  {"in":"abcdef0123456789abcdef/a b..data:image/png;base64,­Node.jsblob:\\-」…file:///C:/א","out":"abcdef0123456789abcdef/a b..data:image/png;base64,­Node.jsblob:\\-」…file:///C:/:name"},
+  {"in":"192.168.1.0report final v2.pdfßéview-source:@\\admin:p@ss@é@ß","out":"192.168.1.0report final v2.pdfßéview-source:@\\admin:p@ss@é@ß"},
+  {"in":"token=SECRET http://　%3D","out":"token=SECRET http://　%3D"},
+  {"in":"x.com‍\t'localhost ","out":"x.com‍\t'localhost "},
+  {"in":"(%E3%81é）abcdef0123456789abcdefKreport final v2.pdfq=sato tarobit.ly<xn--xn--テスト ","out":"(%E3%81é）abcdef0123456789abcdefKreport final v2.pdfq=sato tarobit.ly<xn--xn--テスト "},
+  {"in":"localhostexample.co.jp","out":"localhostexample.co.jp"},
+  {"in":")١٢%3Dabcdef0123456789abcdefjavascript::8080%3D","out":")١٢%3Dabcdef0123456789abcdefjavascript::8080%3D"},
+  {"in":"file:///C://ordersreport final v2.pdf – _x.com/a b:8080&","out":"file:///C://ordersreport final v2.pdf – _x.com/a b:8080&"},
+  {"in":"Node.js'[::1]..abcdef0123456789abcdef//\"data:image/png;base64,﻿%3D­[::1]","out":"Node.js'[::1]..abcdef0123456789abcdef//\"data:image/png﻿%3D­[::1]"},
+  {"in":"@file:///C:/א、mailto:C:\\Users\\taro ","out":"@file:///C:/:name、mailto:C:\\Users\\taro "},
+  {"in":".","out":"."},
+  {"in":"10.0.0.1admin:p@ss@ — javascript:%zzProfile 1v1.2 - ","out":"10.0.0.1admin:p@ss@ — javascript: - "},
+  {"in":"sato@example.com\\受注%3F#","out":"example.com/:q"},
+  {"in":".example例えq=sato taro//Zx9kQ2mNpLmailto:_株式会社//a b١٢//","out":".example例えq=sato taro//Zx9kQ2mNpLmailto:_株式会社//a b١٢//"},
+  {"in":"%3Dｈｔｔｐｓ：／／edge://?http://#אé\"）","out":"%3Dｈｔｔｐｓ：／／edge://?http://#אé\"）"},
+  {"in":"3/4\n )Microsoft Edge report final v2.pdfｈｔｔｐｓ：／／","out":"3/4\n )Microsoft Edge report final v2.pdfｈｔｔｐｓ：／／"},
+  {"in":"😀3/4étoken=SECRET","out":"😀3/4étoken=SECRET"},
+  {"in":"mailto:）abcdef0123456789abcdefHTTPS://xn--[::1].q=sato taro)","out":"mailto:）abcdef0123456789abcdefHTTPS://xn--[::1].q=sato taro)"},
+  {"in":"%3Fmailto:/users/192.168.1.0例え","out":"%3Fmailto:/users/192.168.1.0例え"},
+  {"in":"。_x.comjavascript:localhostREADME.md%23?\"","out":"。_x.comjavascript:localhostREADME.md%23?\""},
+  {"in":"?http:\\\\q=sato taro%3D受注 — ;admin:p@ss@;/orders","out":"?http://q=sato taro%3D受注 — ;admin:p@ss@;/orders"},
+  {"in":"   - http:/:8080。受注admin:p@ss@","out":"   - http:/"},
+  {"in":"Zx9kQ2mNpLexample.co.jp%E3%81­main.py 管理view-source:token=SECRET10.0.0.1.","out":"Zx9kQ2mNpLexample.co.jp%E3%81­main.py 管理view-source:token=SECRET10.0.0.1."},
+  {"in":"q=sato taro​　%E3%81<ｃｏｍ — q=sato taroHTTPS:////=data:image/png;base64,\r\n","out":"q=sato taro​　%E3%81<ｃｏｍ — q=sato taroHTTPS:////=data:image/png\r\n"},
+  {"in":"😀管理and 1 more page受注 ///orderslocalhost.jp","out":"😀管理and 1 more page受注 ///orderslocalhost.jp"},
+  {"in":"10.0.0.1…","out":"10.0.0.1…"},
+  {"in":"\\/ordersLOCALHOST_localhostREADME.mdאProfile 1q=sato taro株式会社","out":"\\/ordersLOCALHOST_localhostREADME.mdאProfile 1q=sato taro株式会社"},
+  {"in":" ﻿)data:image/png;base64,sato@example.comlocalhost…-","out":" ﻿)data:image/png"},
+  {"in":"10.0.0.1⁠10.0.0.1 ⁠)#xn--。⁠about:-ßview-source:","out":"10.0.0.1⁠10.0.0.1 ⁠)#xn--。⁠about:-ßview-source:"},
+  {"in":" - ßsato@example.combit.lyß）\"/","out":" - ßsato@example.combit.lyß）\"/"},
+  {"in":"😀́http:\\\\😀192.168.1.0about:v1.2","out":"😀́http:\\\\😀192.168.1.0about:v1.2"},
+  {"in":"、blob:http:/\t#/.Zx9kQ2mNpLMicrosoft Edge[::1]","out":"、blob:http:/\t[::1]"},
+  {"in":"\tProfile 1[::1]example.co.jp東京.大阪blob:﻿http:\\\\","out":"\tProfile 1[::1]example.co.jp東京.大阪blob:﻿http:\\\\"},
+  {"in":"%3D😀ß#/","out":"%3D😀ß#/"},
+  {"in":";bit.ly𠮷野家","out":";bit.ly𠮷野家"},
+  {"in":"http://𠮷野家<Node.js.jp\r\n  ","out":"http://𠮷野家<Node.js.jp\r\n  "},
+  {"in":"­ …'é😀/a b'𠮷野家","out":"­ …'é😀/a b'𠮷野家"},
+  {"in":"sato@example.comhttps://%23/48213localhost﻿","out":"sato@example.comhttps://%23/:id﻿"},
+  {"in":"&https://́%23…\\","out":"&https://́%23…\\"},
+  {"in":"\\ｃｏｍ…@","out":"\\ｃｏｍ…@"},
+  {"in":"Profile 1)[::1]、3/4） – LOCALHOST | ","out":"Profile 1)[::1]、3/4） – LOCALHOST | "},
+  {"in":"C:\\Users\\taro%3F","out":"C:\\Users\\taro%3F"},
+  {"in":"  Node.jsabcdef0123456789abcdefテスト  ","out":"  Node.jsabcdef0123456789abcdefテスト  "},
+  {"in":"\"​ 192.168.1.0 Profile 1data:image/png;base64,xn--受注;http:\\\\","out":"\"​ 192.168.1.0 Profile 1data:image/png;base64,xn--受注;http:\\\\"},
+  {"in":"​​　」​  q=sato taro","out":"​​　」​  q=sato taro"},
+  {"in":"/users/_😀q=sato taro | \\Node.jsabout:ftp://ｃｏｍ?","out":"/users/_😀q=sato taro | \\Node.jsabout:ftp://com"},
+  {"in":"file:///C:/-http://","out":"file:///C:/:name//"},
+  {"in":"; blob:10.0.0.1/orders","out":"; blob:10.0.0.1/orders"},
+  {"in":"http://😀\\;(?README.mdhttp:/","out":"http://😀\\;(?README.mdhttp:/"},
+  {"in":"​管理):8080%3F//users/ –  – \"","out":"​管理):8080%3F//users/ –  – \""},
+  {"in":"﻿<受注view-source:株式会社K - .' — %E3%81v1.2","out":"﻿<受注view-source:株式会社K - .' — %E3%81v1.2"},
+  {"in":"q=sato tarohttp:\\\\𠮷野家/orders>bit.lytoken=SECRET","out":"q=sato tarohttp:\\\\𠮷野家/orders>bit.lytoken=SECRET"},
+  {"in":"edge://C:\\Users\\taro","out":"edge://c:/Users/:name"},
+  {"in":"　;/users//users/­\"","out":"　;/users//users/­\""},
+  {"in":"javascript:#LOCALHOSTview-source:…K𠮷野家blob:>report final v2.pdf株式会社%zz#10.0.0.1","out":"javascript:"},
+  {"in":"user:pw@\\ — https://https://א\"token=SECRET#/%3Féhttps://","out":"user:pw@\\ — https://https://:name\"token=SECRET#/%3Féhttps://"},
+  {"in":"é3/4=?Profile 1http://#","out":"é3/4=?Profile 1http://#"},
+  {"in":"-mailto:\r\nmailto:README.mdabout: – //&テストv1.2edge://⁠","out":"-mailto:\r\nmailto:README.mdabout: – //&テストv1.2edge://⁠"},
+  {"in":"ftp://受注.examplemain.pyテスト","out":"ftp://受注.examplemain.pyテスト"},
+  {"in":"192.168.1.0","out":"192.168.1.0"},
+  {"in":"_user:pw@­­token=SECRET株式会社main.py%zz[::1]\n\nNode.jstoken=SECRET受注","out":"_user:pw@­­token=SECRET株式会社main.py%zz[::1]\n\nNode.jstoken=SECRET受注"},
+  {"in":"Kא株式会社","out":"Kא株式会社"},
+  {"in":"­xn--‍","out":"­xn--‍"},
+  {"in":"q=sato tarobit.ly）-file:///C:/é","out":"q=sato tarobit.ly）-file:///C:/é"},
+  {"in":"192.168.1.0","out":"192.168.1.0"},
+  {"in":"例え　א/orders/ordersｈｔｔｐｓ：／／:8080edge://_HTTPS://report final v2.pdfßx.com","out":"例え　א/orders/ordershttps://:8080edge://:name//report final v2.pdfßx.com"},
+  {"in":"、אｈｔｔｐｓ：／／𠮷野家v1.2…","out":"、אｈｔｔｐｓ：／／𠮷野家v1.2…"},
+  {"in":" - ١٢'%3DC:\\Users\\taro-­","out":" - ١٢'%3DC:\\Users\\taro-­"},
+  {"in":"_é/ｈｔｔｐｓ：／／10.0.0.1😀/ordersview-source:﻿x.com","out":"_é/ｈｔｔｐｓ：／／10.0.0.1😀/ordersview-source:﻿x.com"},
+  {"in":"javascript:​admin:p@ss@  #𠮷野家README.mdx.comreport final v2.pdfhttp:\\\\","out":"javascript:"},
+  {"in":"İ;́","out":"İ;́"},
+  {"in":".example/main.pyuser:pw@Node.js","out":".example/main.pyuser:pw@Node.js"},
+  {"in":"x.com:8080..、  192.168.1.0Microsoft Edge   — İv1.2","out":"x.com:8080..、  192.168.1.0Microsoft Edge   — İv1.2"},
+  {"in":"­Zx9kQ2mNpL(́K;","out":"­Zx9kQ2mNpL(́K;"},
+  {"in":"東京.大阪Zx9kQ2mNpLv1.2README.md/users/K）about:/users/ [::1]","out":"東京.大阪Zx9kQ2mNpLv1.2README.md/users/K）about:/users/ [::1]"},
+  {"in":"%zzblob:README.mdİ#/\\K","out":"%zzblob:README.mdİ#/\\K"},
+  {"in":"data:image/png;base64,;é192.168.1.0\nadmin:p@ss@=HTTPS:///users/  about:=","out":"data:image/png\nadmin:p@ss@=HTTPS:///users/  about:="},
+  {"in":" – 株式会社%zzx.com10.0.0.1⁠）­­http://#/48213 - ","out":" – 株式会社%zzx.com10.0.0.1⁠）­­http://#/48213 - "},
+  {"in":"١٢;\r\n","out":"١٢;\r\n"},
+  {"in":"C:\\Users\\taro","out":"C:\\Users\\taro"},
+  {"in":"Kאhttp:/\n= | and 1 more page","out":"Kאhttp:/\n= | and 1 more page"},
+  {"in":" — main.pyabcdef0123456789abcdefNode.js東京.大阪._file:///C:/","out":" — main.pyabcdef0123456789abcdefNode.js東京.大阪._file:///C:/"},
+  {"in":"‍」192.168.1.0 – v1.2、javascript:C:\\Users\\taro.jp","out":"‍」192.168.1.0 – v1.2、javascript:"},
+  {"in":"// 。İｈｔｔｐｓ：／／株式会社⁠…ｃｏｍ#","out":"// 。İｈｔｔｐｓ：／／株式会社⁠…ｃｏｍ#"},
+  {"in":"#/http:\\\\‍","out":"#/http:\\\\‍"},
+  {"in":"user:pw@https://>q=sato tarotoken=SECRET ","out":"user:pw@https://>q=sato tarotoken=SECRET "},
+  {"in":"file:///C:/3/4example.co.jp","out":"file:///C:/:id/4example.co.jp"},
+  {"in":" – İ%3D","out":" – İ%3D"},
+  {"in":"…%3F%23.xn--東京.大阪.example — ","out":"…%3F%23.xn--東京.大阪.example — "},
+  {"in":"、LOCALHOST&）/‍","out":"、LOCALHOST&）/‍"},
+  {"in":"…//=http:\\\\%3D","out":"…//=http://%3d"},
+  {"in":"report final v2.pdfftp://）","out":"report final v2.pdfftp://）"},
+  {"in":" \"/48213about:/data:image/png;base64,/48213」  :8080  view-source:","out":" \"/48213about:/data:image/png  :8080  view-source:"},
+  {"in":"Zx9kQ2mNpL%E3%81。%zz」́javascript:é­Node.js%3F/","out":"Zx9kQ2mNpL%E3%81。%zz」́javascript:"},
+  {"in":"http://http:/́ – 株式会社）main.py","out":"http://http:/:name – 株式会社）main.py"},
+  {"in":"/orders   :8080(main.py\\","out":"/orders   :8080(main.py\\"},
+  {"in":">http://​١٢١٢\r\n\t","out":">http://​١٢١٢\r\n\t"},
+  {"in":"﻿例え.jpmailto:","out":"﻿例え.jpmailto:"},
+  {"in":"C:\\Users\\taro%3D - localhostテスト）","out":"C:\\Users\\taro%3D - localhostテスト）"},
+  {"in":"<","out":"<"},
+  {"in":"README.md.exampleテスト(/ordershttp:\\\\ - 192.168.1.0… user:pw@&","out":"README.md.exampleテスト(/ordershttp:\\\\ - 192.168.1.0… user:pw@&"},
+  {"in":"#/http:/ｈｔｔｐｓ：／／ｈｔｔｐｓ：／／\t\r\n\t\n﻿。/a b%23xn--","out":"#/http://https://:name//\t\r\n\t\n﻿。/a b%23xn--"},
+  {"in":"\r\n Microsoft Edgetoken=SECRET#/\"x.comview-source:mailto:…","out":"\r\n Microsoft Edgetoken=SECRET#/\"x.comview-source:mailto:…"},
+  {"in":"//abcdef0123456789abcdef[::1] - Profile 1192.168.1.0view-source:HTTPS:////ßProfile 1","out":"//abcdef0123456789abcdef[::1] - Profile 1192.168.1.0view-source:HTTPS:////ßProfile 1"},
+  {"in":"  \\\\K\"http://…。token=SECRETabcdef0123456789abcdef.%zz10.0.0.1@","out":"  \\\\K\"http://"},
+  {"in":"éhttp:/、-.report final v2.pdf受注","out":"éhttp:/、-.report final v2.pdf受注"},
+  {"in":"ｈｔｔｐｓ：／／テスト>　mailto:file:///C:/İ192.168.1.0q=sato taro( — abcdef0123456789abcdef_","out":"ｈｔｔｐｓ：／／テスト>　mailto:file:///C:/:q taro( — abcdef0123456789abcdef_"},
+  {"in":"😀é%zzé%3Ffile:///C:/\"😀\t受注。","out":"😀é%zzé%3Ffile:///C:/\"😀\t受注。"},
+  {"in":"​東京.大阪3/4C:\\Users\\tarov1.2HTTPS://ß","out":"​東京.大阪3/4C:\\Users\\tarov1.2HTTPS://ß"},
+  {"in":"//","out":"//"},
+  {"in":"abcdef0123456789abcdef[::1]&𠮷野家 – ｃｏｍ株式会社","out":"abcdef0123456789abcdef[::1]&𠮷野家 – ｃｏｍ株式会社"},
+  {"in":"́株式会社 – .example/48213","out":"́株式会社 – .example/48213"},
+  {"in":"/a bｃｏｍv1.2\nsato@example.com﻿.exampleblob:bit.ly。","out":"/a bｃｏｍv1.2\nsato@example.com﻿.exampleblob:bit.ly。"},
+  {"in":"v1.2mailto:about:http:/","out":"v1.2mailto:about:http:/"},
+  {"in":"edge://#example.co.jp\n","out":"edge://#example.co.jp\n"},
+  {"in":"‍　/a b;","out":"‍　/a b;"},
+  {"in":"x.com/orders、 - テストhttps://#/abcdef0123456789abcdef​","out":"x.com/orders、 - テストhttps://#/abcdef0123456789abcdef​"},
+  {"in":"﻿#/%zz)x.com","out":"﻿#/%zz)x.com"},
+  {"in":"  )http:///a bexample.co.jp-éLOCALHOSTß'","out":"  )http:///a bexample.co.jp-éLOCALHOSTß'"},
+  {"in":"⁠mailto:javascript:」𠮷野家‍﻿>́q=sato taro  ","out":"⁠mailto:javascript:"},
+  {"in":"%zz/ - -","out":"%zz/ - -"},
+  {"in":"ß﻿ 3/4view-source://","out":"ß﻿ 3/4view-source://"},
+  {"in":"sato@example.comKｃｏｍא..[::1]　/a bjavascript:xn--admin:p@ss@例え#","out":"sato@example.comKｃｏｍא..[::1]　/a bjavascript:xn--admin:p@ss@例え#"},
+  {"in":".... ß﻿","out":".... ß﻿"},
+  {"in":"README.md  …%zz> x.com[::1]Microsoft Edgeé","out":"README.md  …%zz> x.com[::1]Microsoft Edgeé"},
+  {"in":"אLOCALHOST","out":"אLOCALHOST"},
+  {"in":"192.168.1.0LOCALHOSTProfile 1abcdef0123456789abcdef","out":"192.168.1.0LOCALHOSTProfile 1abcdef0123456789abcdef"},
+  {"in":" | İ#https://v1.2bit.ly blob:>localhost%zz%E3%81..","out":" | İ#https://v1.2bit.ly blob:>localhost%zz%E3%81.."},
+  {"in":"、http://example.co.jp","out":"、http://example.co.jp"},
+  {"in":"ｃｏｍKNode.js株式会社K.exampleZx9kQ2mNpLftp://","out":"ｃｏｍKNode.js株式会社K.exampleZx9kQ2mNpLftp://"},
+  {"in":"blob:Kdata:image/png;base64,⁠<%23http://about:example.co.jpxn--ｃｏｍ","out":"blob:Kdata:image/png;base64,⁠<%23http://about:example.co.jpxn--ｃｏｍ"},
+  {"in":"view-source:&","out":"view-source:&"},
+  {"in":"#﻿）http:/3/4x.comlocalhost  token=SECRET'","out":"#﻿）http://3/4x.comlocalhost  token=SECRET'"},
+  {"in":"Kabout:x.com/a bｈｔｔｐｓ：／／10.0.0.1javascript:main.pyｈｔｔｐｓ：／／data:image/png;base64,Zx9kQ2mNpLbit.ly>ß","out":"Kabout:x.com/a bhttps://10.0.0.1javascript:main.pyhttps://:name/png>ß"},
+  {"in":"http:/bit.ly#edge://edge://; ./a b","out":"http://bit.ly ./a b"},
+  {"in":"）Profile 1view-source:.exampleblob:İ","out":"）Profile 1view-source:.exampleblob:İ"},
+  {"in":"　\tא…= ​Zx9kQ2mNpLא%3Fabout:%3D - q=sato taro","out":"　\tא…= ​Zx9kQ2mNpLא%3Fabout:%3D - q=sato taro"},
+  {"in":"étoken=SECRET-、'blob:%23192.168.1.0:8080@http:/README.md","out":"étoken=SECRET-、'blob:%23192.168.1.0:8080@http://readme.md"},
+  {"in":"<K、report final v2.pdf","out":"<K、report final v2.pdf"},
+  {"in":"abcdef0123456789abcdefftp://١٢xn--%zz","out":"abcdef0123456789abcdefftp://١٢xn--%zz"},
+  {"in":")??/users/株式会社;'..﻿","out":")??/users/株式会社;'..﻿"},
+  {"in":"%E3%81 – %zzテストLOCALHOSTMicrosoft Edge","out":"%E3%81 – %zzテストLOCALHOSTMicrosoft Edge"},
+  {"in":"Node.js | 、 main.pyedge://テスト東京.大阪ｃｏｍ","out":"Node.js | 、 main.pyedge://テスト東京.大阪ｃｏｍ"},
+  {"in":"ftp://javascript::8080","out":"ftp://javascript::8080"},
+  {"in":"א​about: http:/%zz…Node.jsexample.co.jp — token=SECRETview-source:","out":"א​about: http:/%zz…Node.jsexample.co.jp — token=SECRETview-source:"},
+  {"in":"受注%3D、.exampleabout:𠮷野家abcdef0123456789abcdefmailto: - ","out":"受注%3D、.exampleabout:𠮷野家abcdef0123456789abcdefmailto: - "},
+  {"in":"‍q=sato taro\r\n","out":"‍q=sato taro\r\n"},
+  {"in":"﻿ – #）\"sato@example.com/48213-  受注README.md - ß","out":"﻿ – #）\"example.com/:id  受注README.md - ß"},
+  {"in":"_data:image/png;base64,%3D　localhost","out":"_data:image/png　localhost"}
+]

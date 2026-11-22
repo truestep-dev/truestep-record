@@ -36,21 +36,76 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     /// <summary>The extension disconnected: nothing it reported is kept.</summary>
     public void Clear() { lock (_lock) _byBrowser.Clear(); }
 
+    /// <summary>A browser's profile name ("Profile 1", "Work") learned from direct evidence (a fused click; see
+    /// <c>ElementAliases.ProfileLearned</c>): " - &lt;profile&gt; - Microsoft Edge" in a title of that browser is read
+    /// as a profile, not as part of the page's title. Kept like the titles (in memory, per browser, bounded).</summary>
+    public void NoteProfile(string browserExe, string profile)
+    {
+        if (string.IsNullOrWhiteSpace(profile)) return;
+        var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
+        lock (_lock)
+        {
+            if (!_profiles.TryGetValue(exe, out var set)) _profiles[exe] = set = new HashSet<string>(StringComparer.Ordinal);
+            if (set.Count < 16) set.Add(Collapse(profile).Trim());
+        }
+    }
+
+    private readonly Dictionary<string, HashSet<string>> _profiles = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A window-title segment that is a profile's name: one learned for the browser, or one of the names
+    /// Chromium gives profiles itself ("Profile 1", "Person 2", "Default", "Personal", "Work", their Japanese forms).
+    /// Any other segment is part of the page's title ("受注管理 - 受注一覧 - Microsoft Edge" is the page
+    /// "受注管理 - 受注一覧", not "受注管理" in a profile "受注一覧"). Caller holds the lock.</summary>
+    private bool IsProfile(string exe, string segment) =>
+        _profiles.TryGetValue(exe, out var set) && set.Contains(segment) || DefaultProfile().IsMatch(segment);
+
+    [GeneratedRegex(@"^(?:(?:Profile|Person|プロファイル|ユーザー) ?[0-9]{1,3}|Default|Personal|Work|Guest|個人|職場|仕事|ゲスト)$")]
+    private static partial Regex DefaultProfile();
+
+    /// <summary>The ways <paramref name="text"/> (whitespace collapsed) can show a page title, as (title part, the
+    /// rest after it): the whole text; before a browser suffix (" - Microsoft Edge", after " and N more pages", after
+    /// a profile's name — <see cref="IsProfile"/>); before tab-strip states (" - Audio playing", " - Part of group …").
+    /// Caller holds the lock.</summary>
+    private List<(string head, string tail)> Readings(string exe, string text)
+    {
+        // with a tail first: a long title compares by its first 200 characters, which the whole text matches as well
+        var list = new List<(string, string)>();
+        var m = BrowserSuffix().Match(text);
+        if (m.Success)
+        {
+            var rest = m.Groups["rest"].Value;
+            var head = MorePages().Replace(rest, "");
+            list.Add((head, text[head.Length..]));
+            int dash = rest.LastIndexOf(" - ", StringComparison.Ordinal);
+            if (dash > 0 && IsProfile(exe, rest[(dash + 3)..].Trim()))
+            {
+                var headB = MorePages().Replace(rest[..dash], "");
+                list.Add((headB, text[headB.Length..]));
+            }
+        }
+        var t = TabStates().Match(text);
+        if (t.Success) list.Add((t.Groups["head"].Value, t.Groups["tail"].Value));
+        list.Add((text, ""));
+        return list;
+    }
+
     /// <summary>The site's name when <paramref name="windowTitle"/> (a desktop title of a <paramref name="browserExe"/>
-    /// window) shows a known AI chat tab: the title without the browser's suffix equals a known tab title (both in the
-    /// <see cref="Canonical"/> form, so titles longer than <see cref="MaxCompared"/> compare by their first 200
-    /// characters). A title that merely starts with a known one ("受注管理メニュー" for "受注管理") is another page.
-    /// Null otherwise.</summary>
+    /// window) shows a known AI chat tab: the title without the browser's suffix (<see cref="Readings"/>) equals a known
+    /// tab title, both in the <see cref="Canonical"/> form (so titles longer than <see cref="MaxCompared"/> compare by
+    /// their first 200 characters). A title that merely starts with a known one ("受注管理メニュー" for "受注管理") is
+    /// another page. Null otherwise.</summary>
     public string? SiteOf(string? browserExe, string? windowTitle)
     {
         if (browserExe == null || string.IsNullOrWhiteSpace(windowTitle)) return null;
         var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
-        var candidates = Stripped(windowTitle).Select(Canonical).ToList();
+        var text = Collapse(windowTitle).Trim();
         lock (_lock)
         {
             if (!_byBrowser.TryGetValue(exe, out var list)) return null;
             var now = _clock();
             list.RemoveAll(x => now - x.at > MaxAge);
+            if (list.Count == 0) return null;
+            var candidates = Readings(exe, text).Select(r => Canonical(r.head)).ToList();
             foreach (var (title, site, _) in list.AsEnumerable().Reverse())
                 if (candidates.Contains(title)) return site;
         }
@@ -60,11 +115,12 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     /// <summary>
     /// <paramref name="label"/> (a desktop name or title of a <paramref name="browserExe"/> window, already redacted as a
     /// label) with a known AI chat tab title replaced by the site's name where the browser shows the conversation's
-    /// title outside the window title: the tab strip's item (the whole name), the root pane and other windows' titles
-    /// ("&lt;title&gt; - Microsoft Edge", also with " and N more pages" and a profile's name). Only a whole name, or a
-    /// name that is the title followed by such a browser suffix, is replaced — never a part of another name
-    /// ("受注一覧 - 受注管理 - Microsoft Edge" and "受注管理メニュー" stay for the title "受注管理"). Compared in the
-    /// <see cref="Canonical"/> form; the label is returned unchanged when it does not show a known title.
+    /// title outside the window title: the tab strip's item (the whole name, or before tab states such as
+    /// " - Audio playing"), the root pane and other windows' titles ("&lt;title&gt; - Microsoft Edge", also with
+    /// " and N more pages" and a profile's name, <see cref="IsProfile"/>). Never a part of another name
+    /// ("受注一覧 - 受注管理 - Microsoft Edge", "受注管理メニュー" and "受注管理 - 受注一覧 - Microsoft Edge" stay for the
+    /// title "受注管理"). Compared in the <see cref="Canonical"/> form (long titles by their first 200 characters); the
+    /// label is returned unchanged when it does not show a known title.
     /// </summary>
     public string Scrub(string? browserExe, string label)
     {
@@ -76,13 +132,11 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
             if (!_byBrowser.TryGetValue(exe, out var list)) return label;
             var now = _clock();
             list.RemoveAll(x => now - x.at > MaxAge);
-            // longer titles first: "見積 - 確認" before "見積"
-            foreach (var (title, site, _) in list.OrderByDescending(x => x.title.Length))
-            {
-                if (title.Length == 0 || title == site) continue;
-                if (text == title) return site;
-                if (text.StartsWith(title, StringComparison.Ordinal) && BrowserTail().IsMatch(text[title.Length..])) return site + text[title.Length..];
-            }
+            if (list.Count == 0) return label;
+            var titles = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (title, site, _) in list) if (title.Length > 0 && title != site) titles[title] = site;
+            foreach (var (head, tail) in Readings(exe, text))
+                if (titles.TryGetValue(Canonical(head), out var site)) return site + tail;
         }
         return label;
     }
@@ -136,10 +190,9 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     [GeneratedRegex(@"^(?<rest>.*?)\s+[-–—]\s+(Microsoft​?\s?Edge|Google Chrome|Chromium|Brave|Opera|Vivaldi|Mozilla Firefox|Arc)$")]
     private static partial Regex BrowserSuffix();
 
-    /// <summary>What a browser appends to a page title in its window title and root pane: optionally the other pages of
-    /// a tab group, optionally a profile's name (one segment), then the browser's name.</summary>
-    [GeneratedRegex(@"^(?: and [0-9]+ more pages?|、?他 ?[0-9]+ ?(?:個の)?ページ|とその他 ?[0-9]+ ?ページ)?(?: - (?:(?! - )[^\r\n]){1,64})? - (?:Microsoft\u200b? ?Edge|Google Chrome|Chromium|Brave|Opera|Vivaldi|Mozilla Firefox|Arc)$")]
-    private static partial Regex BrowserTail();
+    /// <summary>States Chromium appends to a tab's accessible name in the tab strip.</summary>
+    [GeneratedRegex(@"^(?<head>.+?)(?<tail>(?: - (?:Audio playing|Audio muted|Media recording|Recording|Tab capture|Desktop capture|Sharing screen|Paused|Pinned|Crashed|Network error|Unresponsive|Bluetooth device connected|USB device connected|Serial port connected|HID device connected|VR presenting|Part of group (?:(?! - ).){0,64}|Memory usage - [0-9.,]+ ?[KMGT]?B))+)$")]
+    private static partial Regex TabStates();
 
     [GeneratedRegex(@"\s*(and \d+ more pages?|他 ?\d+ ?(個の)?ページ|、他 ?\d+ ?ページ|とその他 ?\d+ ?ページ)\s*$")]
     private static partial Regex MorePages();

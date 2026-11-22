@@ -74,7 +74,8 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy };
         var privacy = new PrivacyFilter(options.Privacy);
         var linker = new LineageLinker();
-        var identity = new ElementAliases(options.Elements);
+        // a browser profile learned from a fused click: AI tab titles read " - <profile> - Microsoft Edge" as a profile
+        var identity = new ElementAliases(options.Elements) { ProfileLearned = (exe, profile) => options.Privacy.AiTabTitles?.NoteProfile(exe, profile) };
         var enabled = new EnabledTracker(identity.AliasesOf);
         var apps = new AppSeenTracker(options.AppVersion);
         var encoder = new EventEncoder(options.RecordingId);

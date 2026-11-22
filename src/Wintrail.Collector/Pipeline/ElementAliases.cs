@@ -53,11 +53,16 @@ public sealed partial class BrowserTabs
     /// the window title carries (" - Profile 1 - Microsoft Edge" → "Profile 1"), "" when none. A window keeps its
     /// profile: the caller compares it with the one seen when the window was linked, so a page title that merely ends
     /// in " - something" is not taken for another page plus a profile once the window is known.</summary>
-    public static bool TitleMatches(string windowTitle, string pageTitle, out string profile)
+    public static bool TitleMatches(string windowTitle, string pageTitle, out string profile) =>
+        TitleMatches(windowTitle, PrivacyFilter.Redact(windowTitle), pageTitle, out profile);
+
+    /// <summary>As <see cref="TitleMatches(string, string, out string)"/> with the window title already redacted (callers
+    /// comparing one window title with many tabs redact it once).</summary>
+    public static bool TitleMatches(string windowTitle, string redactedWindowTitle, string pageTitle, out string profile)
     {
         profile = "";
         if (pageTitle.Length == 0) return false;
-        foreach (var w in new[] { windowTitle, PrivacyFilter.Redact(windowTitle) })
+        foreach (var w in new[] { windowTitle, redactedWindowTitle })
         {
             if (w == pageTitle) return true;
             if (w.StartsWith(pageTitle, StringComparison.Ordinal) && WindowSuffix().Match(w[pageTitle.Length..]) is { Success: true } m)
@@ -239,7 +244,14 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         {
             if (!string.IsNullOrEmpty(s.Name)) Remember(_windowTitle, w, s.Name);
             if (e.Verb == "foreground" && e.App is { } fa) _foreground = (w, fa.Pid, e.Time);
-            if (e.Verb == "window_destroy") { _windowTab.Remove(w); _windowTitle.Remove(w); _fusedLinks.Remove(w); _windowProfile.Remove(w); }
+            if (e.App is { } wa && e.Verb != "window_destroy") RememberPid(w, wa.Pid);
+            if (e.Verb == "window_destroy")
+            {
+                _windowTab.Remove(w); _windowTitle.Remove(w); _fusedLinks.Remove(w); _windowProfile.Remove(w);
+                // the browser's last window known here is gone (it may have exited; its pid can be reused): its
+                // profiles are learned again
+                if (_windowPid.Remove(w, out var gonePid) && !_windowPid.ContainsValue(gonePid)) _pidProfiles.Remove(gonePid);
+            }
         }
         if ((e.Source != SourceNames.Browser && !f.Sources.Contains(SourceNames.Browser)) || e.App is not { } app) return;
         if (TabOf(s) is not { } tab) return;
@@ -252,50 +264,68 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         // (a) a click both sides reported: the hook's window shows the page's tab
         if (s.FusedWith?.TopLevelRef is { } hookWindow && hookWindow.StartsWith('w'))
         {
-            Map(hookWindow, tab, app.Pid, fused: true);
+            Map(hookWindow, tab, app, fused: true);
             if (_windowTab.ContainsKey(hookWindow)) { if (_fusedLinks.Count > 4096) _fusedLinks.Clear(); _fusedLinks.Add(hookWindow); }
         }
         // (b) the tab came to the front, or the user acted in it, right after a window of that browser came to the front
         // (the same switch seen from both sides); a fused click (a) is the stronger evidence and is preferred
         else if (e.Verb is "tab_activate" or "focus" or "click" or "double_click" && _foreground is { } fg && fg.pid == app.Pid
                  && fg.window.StartsWith('w') && e.Time >= fg.at && e.Time - fg.at <= ForegroundLink && !_fusedLinks.Contains(fg.window))
-            Map(fg.window, tab, app.Pid, fused: false);
+            Map(fg.window, tab, app, fused: false);
     }
 
-    private void Map(string window, string tab, int pid, bool fused)
+    private void Map(string window, string tab, RawApp app, bool fused)
     {
+        int pid = app.Pid;
         // the title is required as well: the window's title must show the tab's
-        if (_windowTitle.GetValueOrDefault(window) is { } wt && _tabs.TitleOf(pid, tab) is { Length: > 0 } tt && BrowserTabs.TitleMatches(wt, tt, out var profile)
-            && ProfileAccepted(wt, tab, pid, profile, fused))
+        if (_windowTitle.GetValueOrDefault(window) is { } wt && _tabs.TitleOf(pid, tab) is { Length: > 0 } tt)
         {
-            Remember(_windowTab, window, tab);
-            Remember(_windowProfile, window, profile);
-            if (fused && profile.Length > 0)
+            var redacted = PrivacyFilter.Redact(wt); // once per link attempt, not per tab compared
+            if (BrowserTabs.TitleMatches(wt, redacted, tt, out var profile) && ProfileAccepted(wt, redacted, tab, pid, profile, fused))
             {
-                if (_pidProfiles.Count > 256 && !_pidProfiles.ContainsKey(pid)) _pidProfiles.Clear();
-                if (!_pidProfiles.TryGetValue(pid, out var set)) _pidProfiles[pid] = set = [];
-                if (set.Count < 16) set.Add(profile);
+                Remember(_windowTab, window, tab);
+                Remember(_windowProfile, window, profile);
+                if (fused && profile.Length > 0)
+                {
+                    if (_pidProfiles.Count > 256 && !_pidProfiles.ContainsKey(pid)) _pidProfiles.Clear();
+                    if (!_pidProfiles.TryGetValue(pid, out var set)) _pidProfiles[pid] = set = [];
+                    if (set.Count < 16 && set.Add(profile)) ProfileLearned?.Invoke(app.Exe, profile);
+                }
+                return;
             }
         }
-        else _windowTab.Remove(window);
+        _windowTab.Remove(window);
     }
 
-    /// <summary>Profile names (window-title segments) of each browser process, learned from fused clicks only.</summary>
+    /// <summary>A browser profile's name learned from a fused click (executable, profile): the privacy filter's AI tab
+    /// titles use it to read " - &lt;profile&gt; - Microsoft Edge" in window titles.</summary>
+    public Action<string, string>? ProfileLearned { get; init; }
+
+    /// <summary>Profile names (window-title segments) of each browser process, learned from fused clicks only; dropped
+    /// when the last window of the process known here is destroyed.</summary>
     private readonly Dictionary<int, HashSet<string>> _pidProfiles = [];
+    private readonly Dictionary<string, int> _windowPid = [];
+
+    private void RememberPid(string window, int pid)
+    {
+        if (_windowPid.Count > 4096 && !_windowPid.ContainsKey(window)) _windowPid.Clear();
+        _windowPid[window] = pid;
+    }
 
     /// <summary>
-    /// Whether a window title's profile segment can be trusted for this link. A segment is ambiguous on its own
-    /// ("Orders - Sato - Microsoft Edge": the page "Orders" in profile "Sato", or the page "Orders - Sato"), so:
-    /// an exact match wins — when another tab of the browser has the window's whole title (no profile), the window shows
-    /// that one; a profile is learned from a fused click (the strongest evidence) and, once the browser process has
-    /// profiles, a link by a weaker evidence needs one of them, and a window title without any is not linked.
+    /// Whether a window title's profile segment (<paramref name="profile"/>, "" = none) can be trusted for this link.
+    /// A segment is ambiguous on its own ("Orders - Sato - Microsoft Edge": the page "Orders" in profile "Sato", or the
+    /// page "Orders - Sato"). Rules: (1) a title without a profile segment links only while no profile is known for the
+    /// browser process; (2) with a segment, an exact reading wins — when another tab of the process matches the window
+    /// title without a profile segment, the link is refused; (3) otherwise a fused click links (and teaches the
+    /// profile), weaker evidence only with a profile already learned for the process.
     /// </summary>
-    private bool ProfileAccepted(string windowTitle, string tab, int pid, string profile, bool fused)
+    private bool ProfileAccepted(string windowTitle, string redactedWindowTitle, string tab, int pid, string profile, bool fused)
     {
         var known = _pidProfiles.GetValueOrDefault(pid);
         if (profile.Length == 0) return known == null || known.Count == 0;
         foreach (var (other, title) in _tabs.TitlesOf(pid))
-            if (other != tab && BrowserTabs.TitleMatches(windowTitle, title, out var p) && p.Length == 0) return false;
+            if (other != tab && BrowserTabs.TitleMatches(windowTitle, redactedWindowTitle, title, out var p) && p.Length == 0) return false;
         return fused || known?.Contains(profile) == true;
     }
 

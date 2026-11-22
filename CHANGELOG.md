@@ -44,10 +44,12 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 ### Fixed (Edge 158 on a Windows test machine)
 
 - Privacy: URLs inside recorded labels (UI Automation names, window titles, element-path steps, the element table,
-  page titles and element names from the extension) are reduced like page URLs — query strings and fragments dropped
-  with the rest of the text up to a delimiter (query values may contain spaces), identifier-like segments templated,
-  credentials dropped; also scheme-less hosts with a common top-level domain, other schemes (`ftp`, `file`, `edge`,
-  `mailto`, `data`, …). Edge's address-bar dropdown had recorded history entries with full query strings
+  page titles and element names from the extension) are reduced conservatively: queries (`?k=v`, `#k=v`, `&k=v`,
+  percent-encoded too) in URL-like text are dropped up to a delimiter whatever the host, recognised URLs (`scheme://`,
+  `//host`, localhost, IPs, ASCII hosts with a common top-level domain) get their path templated, credentials are
+  dropped. A label is cut to 512 characters and scanned once; it never throws (a page URL whose host .NET cannot
+  convert no longer throws either). Shared vectors and a generated 2,000-label corpus keep the extension and the
+  recorder identical. Edge's address-bar dropdown had recorded history entries with full query strings
   (`…/orders?token=…`); its rows and everything inside them are now recorded without names.
 - Web element paths seen through UI Automation are rebased onto the page in Edge 158 as well: the page's `Document`
   is also recognised by Chromium's root web area id below the browser's view panes, or as the render widget host
@@ -57,8 +59,10 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
   profile segment it was linked with.
 - The title of an AI chat tab is replaced by the site's name in the browser's desktop names outside the value window
   (tab strip, the browser's root pane in element paths, other windows' titles, the element table), not only in its
-  window title — as a whole name or before the browser's suffix only. A window title that merely starts with an AI
-  tab's title is no longer taken for that tab.
+  window title — as a whole name, before the browser's suffix or before tab-strip states (" - Audio playing") only;
+  a segment before " - Microsoft Edge" is a profile only when Chromium names profiles that way or one was learned
+  from a fused click; long titles compare by their first 200 characters. A window title that merely starts with an
+  AI tab's title is no longer taken for that tab.
 
 ### Lineage
 

@@ -192,26 +192,37 @@ The content script turns the event target into a small description; nothing else
 * The page title is redacted like window titles (URLs, e-mail addresses, 7+ digit runs, 200 characters).
 * **URLs inside labels** — page titles, element names, link texts here, and every UI Automation name, window title
   and element-path step the desktop sources record (the browser's tab strip, history, its address-bar dropdown) — are
-  reduced by the same rule:
-  * any `scheme://` — `http(s)` by the page-URL rule; `ftp`, `file`, `edge`, `chrome`, … keep scheme, host and the
-    templated path; credentials (`user:pass@`) are dropped;
-  * scheme-less `host/…`, `host?…`, `host#…` — `localhost`, an IPv4 address (not a CIDR block such as
-    `10.0.0.0/24`), a bracketed IPv6 address, or a dotted name whose top-level domain is a common one or an
-    internationalised one (`README.md#install` and `main.py#L10` are file names, not hosts), with an optional port;
-    a `user@` before it is dropped;
-  * `mailto:` and `about:` lose their query, `data:` keeps only its media type, `javascript:` nothing.
+  reduced conservatively, in layers:
+  1. **Safety.** A label is cut to 512 characters first and scanned once, forward by whole characters, without a URL
+     parser and without converting host names (no punycode); anything unexpected gives `[url]`. A label never stops
+     the recording.
+  2. **Queries, whatever the host.** A `?`, `#`, `&` or `;` (also `%3F`, `%23`, `%26`) in text that looks like part of
+     a URL (its run of non-space text, or an earlier one since the last `" - "`, has `/`, `.` or `:`) and that starts
+     parameters (`k=v`, `k=`) — or, for `?` / `#`, a token of 16+ URL characters — is dropped **up to the next
+     delimiter**: `" - "`, `" | "`, `" – "`, `" — "`, a line break, a quote, an angle bracket, a closing CJK bracket or
+     the end. Query values may contain spaces (`?q=sato taro`); `bit.ly/x?token=…`, `intranet/a?t=…` and
+     `server01:8080/app?t=…` lose their query without being recognised as URLs.
+  3. **URLs whose path is templated** like a page URL's (`:id`, `:name`, `:email`, `:q`): an explicit `scheme://` (any
+     letter case, also full-width `ｈｔｔｐｓ：／／`; for http(s) also `http:/` and backslashes), `//host`, and
+     scheme-less `localhost`, IP addresses and ASCII host names with a common top-level domain followed by a path
+     (`README.md#install`, `main.py#L10`, `10.0.0.0/24`, `東京.大阪/名古屋` are not URLs). Hosts keep their text
+     (ASCII lower-cased); non-ASCII hosts are left as written (their query still goes by layer 2). A recognised
+     URL's query goes to the next delimiter; its fragment too, unless it is a hash route (`#/orders/48213` →
+     `#/orders/:id`). A path ends at whitespace, quotes, CJK punctuation and at Japanese text glued to an ASCII
+     segment (`…/48213を開く` → `…/:idを開く`); words after a space in a path (`/files/my annual report.pdf`) are kept
+     as text.
+  4. **Credentials** (`user:pass@`, also `admin:p@ss@intranet.corp/x` without a scheme) are dropped.
+  5. `javascript:` keeps nothing up to the next delimiter, `data:` only its media type.
 
-  A path ends at whitespace unless the next word continues it (contains `/ ? # = &`: `/a b?token=…`), at quotes and
-  angle brackets, at CJK punctuation, and at Japanese text glued to an ASCII segment (`…/48213を開く`). **Once a
-  query or fragment starts, everything up to a clear delimiter** (`" - "`, `" | "`, a line break, a tab, a quote or
-  the end of the label) **belongs to it and is dropped** — query values can contain spaces (`?q=sato taro`). A URL
-  that does not parse becomes `[url]`.
   The rows of Chromium's address-bar dropdown (`OmniboxResultView` and the other `Omnibox…` classes, not the address
   bar itself) and every element inside them are recorded without names, and element paths carry no names from the
   dropdown down: they list history, open tabs and search suggestions — sites that are not allowed and the text being
   typed.
 * The same reduction runs in the extension (TypeScript) and again in the recorder (C#); both are tested against the
-  same vectors (`browser-extension/test/vectors/url.json`, and `labels.json` for URLs inside labels).
+  same vectors (`browser-extension/test/vectors/url.json`; `labels.json` for URLs inside labels; and
+  `label-fuzz.json`, a fixed-seed corpus of 2,000 generated labels with astral, zero-width and combining characters —
+  both sides must give the same output, idempotently, each in under 50 ms; regenerate it with
+  `node test/gen-label-fuzz.ts` after an intended rule change).
 
 ### JS dialogs: main-world trade-off
 
@@ -386,7 +397,8 @@ different elements under one ref) is worse for a replaying consumer than two ref
   (`"Orders - Sato - Microsoft Edge"`: the page `"Orders"` in profile `Sato`, or the page `"Orders - Sato"`), so:
   an exact match wins (another reported tab of the browser titled `"Orders - Sato"` means the window shows that
   one); a profile is learned only from a fused click, and once a browser process has profiles, a link by weaker
-  evidence needs one of them, and a window title without one is not linked. A window keeps the profile segment it
+  evidence needs one of them, and a window title without one is not linked. The profiles learned are forgotten when
+  the last window of that browser process seen by the recorder is destroyed. A window keeps the profile segment it
   had when it was linked: a later title `"<tab title> - X - Microsoft Edge"` in a window linked without one is
   another page (titled `"<tab title> - X"`), not a profile, and drops the link. The mapping is dropped when the window's title
   stops showing the tab's, when the window is destroyed, and on `tab_leave` for that tab: the service worker reports (tab id

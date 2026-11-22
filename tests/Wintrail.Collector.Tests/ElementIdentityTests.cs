@@ -182,6 +182,29 @@ public class ElementIdentityTests
     }
 
     [Fact]
+    public void ALearnedProfileIsReportedAndForgottenWithTheBrowsersLastWindow()
+    {
+        var learned = new List<(string, string)>();
+        var a = new ElementAliases(new Catalog().Web("e4", root: "Orders")) { ProfileLearned = (exe, p) => learned.Add((exe, p)) };
+        a.Learn(TitledTab("t1", "Orders"));
+        a.Apply(Foreground(title: "Orders - Profile 1 - Microsoft Edge"));
+        var click = FusedClick("t1", "Orders");
+        a.Learn(click.Event);
+        a.Apply(click);
+        Assert.Equal([("msedge.exe", "Profile 1")], learned);
+        // known: a tab activation links another window of that profile
+        a.Apply(Foreground("w7", "Orders - Profile 1 - Microsoft Edge", at: 0.5));
+        a.Apply(Fused(TitledTab("t1", "Orders", at: 1)));
+        Assert.Equal("t1", a.TabOfWindow("w7"));
+        // both windows destroyed: the process may be gone (its pid reused), the profile is learned again
+        foreach (var w in new[] { "w9", "w7" })
+            a.Apply(new FusedEvent(new RawEvent(SourceNames.WinEvent, T0.AddSeconds(2), "window_destroy", new RawSubject("Window") { Ref = w }) { App = EdgeWindow }, [SourceNames.WinEvent], 1));
+        a.Apply(Foreground("w5", "Orders - Profile 1 - Microsoft Edge", at: 3));
+        a.Apply(Fused(TitledTab("t1", "Orders", at: 3.5)));
+        Assert.Null(a.TabOfWindow("w5"));
+    }
+
+    [Fact]
     public void AnAmbiguousProfileSegmentDoesNotLinkAWindow()
     {
         // tab "Orders"; the window shows "Orders - Sato - Microsoft Edge": the page "Orders - Sato" or "Orders" in profile "Sato"

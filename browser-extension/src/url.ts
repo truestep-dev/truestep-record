@@ -45,11 +45,11 @@ export function reducePath(path: string): string {
   const out: string[] = [];
   for (let i = 0; i < raw.length; i++) {
     let s = segment(raw[i]);
-    const prev = i > 0 ? decode(raw[i - 1].split(';')[0]).toLowerCase() : '';
+    const prev = i > 0 ? asciiLower(decode(raw[i - 1].split(';')[0])) : '';
     if (s !== '' && s !== ID_TOKEN && s !== EMAIL_TOKEN) {
       if (NAME_COLLECTIONS.has(prev)) s = NAME_TOKEN;
       else if (QUERY_COLLECTIONS.has(prev)) s = QUERY_TOKEN;
-      else if (isPluralCollection(prev) && /^[A-Za-z][A-Za-z._-]*$/.test(s) && !ROUTE_WORDS.has(s.toLowerCase())) s = ID_TOKEN;
+      else if (isPluralCollection(prev) && /^[A-Za-z][A-Za-z._-]*$/.test(s) && !ROUTE_WORDS.has(asciiLower(s))) s = ID_TOKEN;
     }
     out.push(s);
   }
@@ -64,168 +64,337 @@ export function reduceUrl(href: string): string | null {
   return `${u.protocol}//${u.host}${path === '' ? '/' : path}${hashRoute(u.hash)}`;
 }
 
-/** Where a URL starts in text (UrlReducer.cs has the same pattern): a `scheme://`, an opaque scheme, or a scheme-less
- * host (optionally after `user@`) with an optional port, followed by `/ ? #`. */
-const URL_START = /(?<![A-Za-z0-9+.\-])(?:(?<scheme>[A-Za-z][A-Za-z0-9+.\-]*):\/\/|(?<opaque>mailto|about|data|javascript):)|(?<![\p{L}\p{N}_@.\/\-])(?<bare>(?:[A-Za-z0-9._%+~!$&*=\-]+(?::[A-Za-z0-9._%+~!$&*=\-]*)?@)?(?<hostport>(?<host>localhost|\[[0-9A-Fa-f:.]+\]|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|(?:[\p{L}\p{N}](?:[\p{L}\p{N}\-]*[\p{L}\p{N}])?\.)+[\p{L}\p{N}\-]{2,63})(?::[0-9]{1,5})?))(?=[\/?#])/gu;
-const IPV4 = /^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/;
+/** A label is cut to this many UTF-16 code units (not inside a surrogate pair) before URLs in it are looked for. */
+export const MAX_LABEL_SCAN = 512;
 
-/** Top-level domains a scheme-less host may end in (lower case). Not file extensions that are also country codes
- * (md, py, sh, rs, pl, ps, …). Same list as UrlReducer.cs. */
+/** Top-level domains a scheme-less host may end in (lower case). Not those that are also file extensions (md, py,
+ * sh, rs, pl, ps, zip, mov, …). Same list as UrlReducer.cs. */
 export const TLDS = new Set([
   'com', 'net', 'org', 'edu', 'gov', 'mil', 'int', 'info', 'biz', 'name', 'pro', 'mobi', 'app', 'dev', 'io', 'ai',
-  'co', 'me', 'tv', 'cc', 'us', 'uk', 'jp', 'de', 'fr', 'it', 'es', 'nl', 'ru', 'cn', 'kr', 'tw', 'hk', 'sg', 'au',
-  'ca', 'in', 'br', 'mx', 'ch', 'se', 'no', 'fi', 'dk', 'be', 'at', 'nz', 'ie', 'il', 'za', 'ar', 'cl', 'id', 'my',
-  'th', 'vn', 'ph', 'tr', 'gr', 'cz', 'hu', 'ro', 'pt', 'ua', 'eu', 'asia', 'online', 'site', 'tech', 'cloud',
-  'store', 'shop', 'blog', 'xyz', 'top', 'club', 'live', 'news', 'example', 'test', 'invalid', 'local', 'internal',
-  'intranet', 'corp', 'lan', 'home', 'arpa',
+  'co', 'me', 'tv', 'cc', 'fm', 'to', 'ly', 'ms', 'so', 'gg', 'gle', 'page', 'link', 'site', 'online', 'tech',
+  'cloud', 'store', 'shop', 'blog', 'xyz', 'top', 'club', 'live', 'news', 'media', 'studio', 'design', 'art',
+  'tokyo', 'osaka', 'nagoya', 'yokohama', 'kyoto', 'jp', 'us', 'uk', 'de', 'fr', 'it', 'es', 'nl', 'ru', 'cn',
+  'kr', 'tw', 'hk', 'sg', 'au', 'ca', 'in', 'br', 'mx', 'ch', 'se', 'no', 'fi', 'dk', 'be', 'at', 'nz', 'ie', 'il',
+  'za', 'ar', 'cl', 'id', 'my', 'th', 'vn', 'ph', 'tr', 'gr', 'cz', 'hu', 'ro', 'pt', 'ua', 'eu', 'asia', 'global',
+  'world', 'today', 'work', 'works', 'network', 'systems', 'solutions', 'services', 'company', 'group', 'email',
+  'support', 'help', 'zone', 'space', 'website', 'digital', 'agency', 'jobs', 'careers', 'events', 'team', 'chat',
+  'example', 'test', 'invalid', 'localhost', 'local', 'internal', 'intranet', 'corp', 'lan', 'home', 'arpa',
 ]);
 
-/** Every URL inside a label (an element's name, a page title, link text) reduced by the page-URL rule (`reduceUrl`).
- * Recognised: any `scheme://` (http(s): the page-URL rule; others: scheme, host and the templated path), credentials
- * dropped; scheme-less `host/…`, `host?…`, `host#…` with localhost, an IPv4 address (not a CIDR block), a bracketed
- * IPv6 address or a dotted name with a known (`TLDS`) or internationalised top-level domain, `user@` dropped;
- * `mailto:` / `about:` (query dropped), `data:` (media type only), `javascript:` (nothing). A path ends at whitespace
- * unless the next word continues it (has `/ ? # = &`), at quotes, angle brackets, CJK punctuation, and at non-ASCII
- * letters glued to an ASCII segment. Once a query or fragment starts, everything up to a clear delimiter (" - ",
- * " | ", a line break, a tab, a quote, the end) belongs to it and is dropped. A URL that does not parse becomes
- * `[url]`; one the rule leaves as it is (apart from ASCII case) is not touched. The recorder does the same
- * (UrlReducer.ReduceUrlsIn); both are tested against test/vectors/labels.json. */
+/** URLs inside a label (an element's name, a page title, link text), conservatively and in layers — exactly as the
+ * recorder's UrlReducer.ReduceUrlsIn (see its documentation; both run test/vectors/labels.json and label-fuzz.json):
+ * the label is cut to MAX_LABEL_SCAN and scanned once, forward by whole code points, without a URL parser;
+ * a `?`/`#`/`&`/`;` (or `%3F`/`%23`/`%26`) in URL-like text (`/`, `.` or `:` in its run, or in an earlier run since the last delimiter) that starts
+ * parameters (or, for `?`/`#`, a 16+ character token) is dropped up to the next delimiter, whatever the host;
+ * explicit `scheme://` URLs, `//host`, localhost, IP addresses and ASCII hosts with a common TLD get their path
+ * templated (`reducePath`), their query dropped and their fragment unless a hash route; credentials are dropped;
+ * `javascript:` keeps nothing, `data:` its media type. Never throws: anything unexpected gives `[url]`. */
 export function reduceUrlsIn(label: string): string {
-  if (!/[:/?#]/.test(label)) return label;
-  let out = '';
-  let copied = 0;
-  let at = 0;
-  while (at < label.length) {
-    URL_START.lastIndex = at;
-    const m = URL_START.exec(label);
-    if (!m) break;
-    const r = rewriteUrl(label, m);
-    if (r === null) {
-      at = m.index + 1;
+  try {
+    return scanLabel(label);
+  } catch {
+    return '[url]';
+  }
+}
+
+function scanLabel(label: string): string {
+  const s = label.length <= MAX_LABEL_SCAN ? label : label.slice(0, isHigh(label.charCodeAt(MAX_LABEL_SCAN - 1)) ? MAX_LABEL_SCAN - 1 : MAX_LABEL_SCAN);
+  const f = fold(s);
+  if (!/[:/\\?#&;%]/.test(f)) return s;
+  const n = s.length;
+  let o = '';
+  let i = 0;
+  let credStart = 0;
+  // runUrlish: the current run of non-space text has '/', '.', ':' or '\\' (or a URL) so far; segUrlish: an earlier
+  // run did, since the last delimiter (" - ", " | ", …): text after a URL with spaces in its path
+  let runUrlish = false;
+  let segUrlish = false;
+  while (i < n) {
+    if (isSpace(s.charCodeAt(i))) {
+      if (delimiterAt(s, i)) segUrlish = false;
+      else segUrlish ||= runUrlish;
+      runUrlish = false;
+      o += s[i];
+      i++;
+      credStart = o.length;
       continue;
     }
-    out += label.slice(copied, m.index) + r.text;
-    copied = at = r.end;
+    const r = opaque(s, f, i) ?? schemeUrl(s, f, i) ?? slashSlashUrl(s, f, i) ?? bareUrl(s, f, i);
+    if (r !== null) {
+      if (r.cred) o = o.slice(0, credStart); // "admin:pw@host/…": the user part goes
+      o += r.text;
+      i = Math.max(r.end, i + 1);
+      runUrlish = true;
+      continue;
+    }
+    const ml = queryMarker(f, i);
+    if (ml > 0 && (runUrlish || segUrlish) && queryQualifies(f, i, ml)) {
+      i = queryEnd(s, i);
+      continue;
+    }
+    const c = f[i];
+    if (isHigh(s.charCodeAt(i)) && i + 1 < n && isLow(s.charCodeAt(i + 1))) {
+      o += s.slice(i, i + 2);
+      i += 2;
+    } else {
+      o += s[i];
+      i++;
+    }
+    if (c === '(' || c === '[' || c === '<' || c === '=' || c === '"' || c === "'") credStart = o.length;
+    if (c === '/' || c === '.' || c === ':' || c === '\\') runUrlish = true;
   }
-  if (copied === 0) return label;
-  return out + label.slice(copied);
+  return o;
 }
 
-function rewriteUrl(s: string, m: RegExpExecArray): { text: string; end: number } | null {
-  const g = m.groups!;
-  let end = m.index + m[0].length;
-  if (g.opaque !== undefined) return opaque(s, g.opaque, end);
-  const bare = g.bare !== undefined;
-  let scheme: string;
-  let hostPort: string;
-  let restStart: number;
-  if (bare) {
-    if (!hostLooksReal(g.host!)) return null;
-    scheme = 'http';
-    hostPort = g.hostport!;
-    restStart = end;
+type Hit = { text: string; end: number; cred?: boolean };
+
+function isHigh(c: number): boolean {
+  return c >= 0xd800 && c <= 0xdbff;
+}
+
+function isLow(c: number): boolean {
+  return c >= 0xdc00 && c <= 0xdfff;
+}
+
+/** Full-width ASCII forms (U+FF01–U+FF5E) as ASCII, one code unit each (indexes stay the same). */
+export function fold(s: string): string {
+  let out = '';
+  for (let k = 0; k < s.length; k++) {
+    const c = s.charCodeAt(k);
+    out += c >= 0xff01 && c <= 0xff5e ? String.fromCharCode(c - 0xfee0) : s[k];
+  }
+  return out;
+}
+
+function asciiAlnum(c: string | undefined): boolean {
+  return c !== undefined && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'));
+}
+
+function startsWithAscii(f: string, i: number, word: string): boolean {
+  if (i + word.length > f.length) return false;
+  return asciiLower(f.slice(i, i + word.length)) === word;
+}
+
+/** `javascript:` (nothing kept up to a delimiter) and `data:` (the media type kept). */
+function opaque(s: string, f: string, i: number): Hit | null {
+  if (i > 0 && (asciiAlnum(f[i - 1]) || '+.-'.includes(f[i - 1]))) return null;
+  if (startsWithAscii(f, i, 'javascript:')) return { text: s.slice(i, i + 11), end: queryEnd(s, i + 11, false) };
+  if (!startsWithAscii(f, i, 'data:')) return null;
+  let p = i + 5;
+  while (p < f.length && (asciiAlnum(f[p]) || '.+/-'.includes(f[p]))) p++;
+  let end = p;
+  if (p < f.length && (f[p] === ';' || f[p] === ',')) while (end < f.length && !isSpace(s.charCodeAt(end))) end++;
+  return { text: s.slice(i, p), end };
+}
+
+function isLetter(c: string | undefined): boolean {
+  return c !== undefined && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'));
+}
+
+/** A `scheme://` URL (http(s) also with one slash or backslashes). */
+function schemeUrl(s: string, f: string, i: number): Hit | null {
+  const n = f.length;
+  if (!isLetter(f[i])) return null;
+  if (i > 0 && (asciiAlnum(f[i - 1]) || '+.-'.includes(f[i - 1]))) return null;
+  let j = i + 1;
+  while (j < n && (asciiAlnum(f[j]) || '+.-'.includes(f[j]))) j++;
+  if (j - i < 2 || j >= n || f[j] !== ':') return null; // one letter: a drive (C:\)
+  const scheme = asciiLower(f.slice(i, j));
+  let k = j + 1;
+  let seps = 0;
+  while (k < n && seps < 2 && (f[k] === '/' || f[k] === '\\')) {
+    k++;
+    seps++;
+  }
+  const web = scheme === 'http' || scheme === 'https';
+  if (!((seps === 2 && (f[j + 1] === '/' || web)) || (web && seps === 1))) return null;
+  // credentials: the last '@' before the path (a password may contain spaces when it follows "user:")
+  let hostStart = k;
+  let limit = k;
+  while (limit < n && limit - k < 128 && !'/\\?'.includes(f[limit]) && !delimiterAt(s, limit) && !'\r\n\t"<>'.includes(s[limit])) limit++;
+  const at = limit > k ? f.lastIndexOf('@', limit - 1) : -1;
+  if (at >= k && userInfo(s, f, k, at)) hostStart = at + 1;
+  let hostEnd = hostStart;
+  while (hostEnd < n && !isSpace(s.charCodeAt(hostEnd)) && !'/\\?#'.includes(f[hostEnd]) && !isStop(s.charCodeAt(hostEnd), f[hostEnd])) hostEnd++;
+  const host = f.slice(hostStart, hostEnd);
+  if (/[^\x00-\x7f]/.test(host) || (host === '' && scheme !== 'file')) {
+    // not templated (a non-ASCII host): only the credentials go; the query rule still applies to the rest
+    return { text: s.slice(i, k) + s.slice(hostStart, hostEnd), end: hostEnd };
+  }
+  return finish(s, f, i, `${scheme}://`, host, hostEnd, scheme);
+}
+
+/** Text between "scheme://" and '@' that is a user part: no whitespace, or "user:pass" with spaces in the password and
+ * no dot before the '@'. */
+function userInfo(s: string, f: string, from: number, at: number): boolean {
+  let space = false;
+  let dot = false;
+  let colon = false;
+  for (let p = from; p < at; p++) {
+    if (isSpace(s.charCodeAt(p))) {
+      if (!colon) return false;
+      space = true;
+    } else if (f[p] === '.') dot = true;
+    else if (f[p] === ':' && !space) colon = true;
+  }
+  return !space || !dot;
+}
+
+/** A protocol-relative `//host/…`. */
+function slashSlashUrl(s: string, f: string, i: number): Hit | null {
+  if (i + 2 >= f.length || f[i] !== '/' || f[i + 1] !== '/') return null;
+  if (i > 0 && (asciiAlnum(f[i - 1]) || ':/\\._-'.includes(f[i - 1]))) return null;
+  const hostEnd = hostAt(f, i + 2);
+  if (hostEnd < 0) return null;
+  return finish(s, f, i, '//', f.slice(i + 2, hostEnd), hostEnd, '');
+}
+
+const IPV4 = /^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/;
+
+/** A scheme-less `host/…` (`cred`: right after '@', the user part before it goes). */
+function bareUrl(s: string, f: string, i: number): Hit | null {
+  if (i > 0 && (asciiAlnum(f[i - 1]) || '_.-/\\'.includes(f[i - 1]))) return null;
+  const hostEnd = hostAt(f, i);
+  if (hostEnd < 0 || hostEnd >= f.length || (f[hostEnd] !== '/' && f[hostEnd] !== '\\')) return null;
+  const host = f.slice(i, hostEnd);
+  // "10.0.0.0/24": an address block
+  if (IPV4.test(host)) {
+    let p = hostEnd + 1;
+    let d = 0;
+    while (p < f.length && f[p] >= '0' && f[p] <= '9') {
+      p++;
+      d++;
+    }
+    if ((d === 1 || d === 2) && (p === f.length || isSpace(s.charCodeAt(p)))) return null;
+  }
+  const hit = finish(s, f, i, '', host, hostEnd, '');
+  hit.cred = i > 0 && f[i - 1] === '@';
+  return hit;
+}
+
+function isHex(c: string): boolean {
+  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+/** The end of a host at `i` (with an optional port; a trailing dot allowed), or -1: localhost, an IPv4 address, a
+ * bracketed IPv6 address, or an ASCII name with a top-level domain in TLDS. */
+function hostAt(f: string, i: number): number {
+  const n = f.length;
+  let p = i;
+  if (p < n && f[p] === '[') {
+    let q = p + 1;
+    while (q < n && (isHex(f[q]) || f[q] === ':' || f[q] === '.')) q++;
+    if (q >= n || f[q] !== ']' || q === p + 1) return -1;
+    p = q + 1;
   } else {
-    scheme = asciiLower(g.scheme!);
-    let a = end;
-    while (a < s.length && !'/?#'.includes(s[a]) && !isSpace(s.charCodeAt(a)) && !isStop(s.charCodeAt(a))) a++;
-    const authority = s.slice(end, a);
-    if (authority === '' && scheme !== 'file') return null;
-    const userEnd = authority.lastIndexOf('@');
-    hostPort = userEnd >= 0 ? authority.slice(userEnd + 1) : authority;
-    restStart = a;
+    let labels = 0;
+    let lastStart = p;
+    for (;;) {
+      let q = p;
+      while (q < n && (asciiAlnum(f[q]) || f[q] === '_' || f[q] === '-')) q++;
+      if (q === p) break;
+      labels++;
+      lastStart = p;
+      p = q;
+      if (p + 1 < n && f[p] === '.' && (asciiAlnum(f[p + 1]) || f[p + 1] === '_' || f[p + 1] === '-')) {
+        p++;
+        continue;
+      }
+      break;
+    }
+    if (labels === 0) return -1;
+    const name = f.slice(i, p);
+    const tld = asciiLower(f.slice(lastStart, p));
+    const ok = asciiLower(name) === 'localhost' || IPV4.test(name) || (labels >= 2 && TLDS.has(tld) && /^[a-z]+$/.test(tld));
+    if (!ok) return -1;
+    if (p < n && f[p] === '.') p++; // "example.com./"
   }
-  const scanned = scanRest(s, restStart);
-  end = scanned.end;
-  if (bare && !scanned.query && isCidr(g.host!, hostPort, s.slice(restStart, end))) return null;
-  let original = s.slice(m.index, end);
-  let rest = s.slice(restStart, end);
-  if (!scanned.query) {
-    // trailing sentence punctuation is not part of a URL that ended in its path
-    let t = rest.length;
-    while (t > 0 && '.,;:!)]}'.includes(rest[t - 1])) t--;
-    end -= rest.length - t;
-    original = original.slice(0, original.length - (rest.length - t));
-    rest = rest.slice(0, t);
+  if (p < n && f[p] === ':') {
+    let q = p + 1;
+    while (q < n && q - p <= 5 && f[q] >= '0' && f[q] <= '9') q++;
+    if (q > p + 1) p = q;
   }
-  const encoded = encodeSpaces(rest);
-  let reduced: string | null;
-  if (scheme === 'http' || scheme === 'https') {
-    reduced = reduceUrl(`${scheme}://${hostPort}${encoded}`);
-    if (reduced === null) return { text: '[url]', end };
-    if (bare) reduced = reduced.slice(scheme.length + 3);
-    if ((rest === '' || rest[0] !== '/') && reduced.endsWith('/')) reduced = reduced.slice(0, -1); // none added
-  } else {
-    const q = encoded.search(/[?#]/);
-    reduced = `${scheme}://${asciiLower(hostPort)}${reducePath(q >= 0 ? encoded.slice(0, q) : encoded)}`;
-  }
-  return { text: asciiLower(reduced) === asciiLower(original) ? original : reduced, end };
+  return p;
 }
 
-/** `mailto:` / `about:` / `data:` / `javascript:`. */
-function opaque(s: string, kind: string, start: number): { text: string; end: number } {
-  let p = start;
-  switch (kind) {
-    case 'mailto': {
-      while (p < s.length && s[p] !== '?' && s[p] !== '#' && !isSpace(s.charCodeAt(p)) && !isStop(s.charCodeAt(p))) p++;
-      const end = p < s.length && (s[p] === '?' || s[p] === '#') ? queryEnd(s, p) : p;
-      return { text: `mailto:${s.slice(start, p)}`, end };
-    }
-    case 'about': {
-      while (p < s.length && /[A-Za-z0-9-]/.test(s[p])) p++;
-      const end = p < s.length && (s[p] === '?' || s[p] === '#') ? queryEnd(s, p) : p;
-      return { text: `about:${s.slice(start, p)}`, end };
-    }
-    case 'data': {
-      while (p < s.length && /[A-Za-z0-9.+/-]/.test(s[p])) p++;
-      let end = p;
-      if (p < s.length && (s[p] === ';' || s[p] === ',')) while (end < s.length && !isSpace(s.charCodeAt(end)) && !isStop(s.charCodeAt(end))) end++;
-      return { text: `data:${s.slice(start, p)}`, end };
-    }
-    default: // javascript
-      return { text: 'javascript:', end: queryEnd(s, p) };
-  }
-}
-
-/** The end of a URL's path, query and fragment starting at `p`; `query`: a query or fragment started (everything up
- * to a delimiter belongs to it). */
-function scanRest(s: string, p: number): { end: number; query: boolean } {
+/** A recognised URL from its host on: path templated, query dropped to a delimiter, fragment dropped unless a hash
+ * route; the original text when nothing changes but ASCII letter case. */
+function finish(s: string, f: string, start: number, prefix: string, host: string, hostEnd: number, scheme: string): Hit {
+  const n = f.length;
+  let p = hostEnd;
   let segStart = true;
   let segNonAscii = false;
-  while (p < s.length) {
-    const c = s.charCodeAt(p);
-    if (c === 0x3f || c === 0x23) return { end: queryEnd(s, p), query: true };
-    if (isSpace(c)) {
-      if (delimiterAt(s, p)) return { end: p, query: false };
-      let q = p;
-      while (q < s.length && isSpace(s.charCodeAt(q))) q++;
-      let w = q;
-      while (w < s.length && !isSpace(s.charCodeAt(w))) w++;
-      if (q === s.length || !/[/?#=&]/.test(s.slice(q, w))) return { end: p, query: false };
-      p = q; // the next word continues the path ("/a b?token=…")
-      continue;
-    }
-    if (isStop(c)) return { end: p, query: false };
-    if (c === 0x2f) {
+  while (p < n) {
+    const c = f[p];
+    if (isSpace(s.charCodeAt(p)) || isStop(s.charCodeAt(p), c) || c === '?' || c === '#') break;
+    if (c === '/' || c === '\\') {
       segStart = true;
       segNonAscii = false;
       p++;
       continue;
     }
-    if (c > 0x7f) {
-      if (!segStart && !segNonAscii) return { end: p, query: false }; // text glued to the URL
+    if (c.charCodeAt(0) > 0x7f) {
+      if (!segStart && !segNonAscii) break; // text glued to the URL
       segNonAscii = true;
     }
     segStart = false;
-    p++;
+    p += isHigh(s.charCodeAt(p)) && p + 1 < n && isLow(s.charCodeAt(p + 1)) ? 2 : 1;
   }
-  return { end: p, query: false };
+  let pathEnd = p;
+  let suffix = '';
+  let end: number;
+  if (p < n && f[p] === '?') end = queryEnd(s, p);
+  else if (p < n && f[p] === '#') {
+    let q = p;
+    while (q < n && !isSpace(s.charCodeAt(q)) && !isStop(s.charCodeAt(q), f[q])) q++;
+    const fragment = f.slice(p, q);
+    if (/^#(!?)(\/.*)$/s.test(fragment)) {
+      // a hash route: kept reduced (cut at its own query, which goes to the next delimiter)
+      suffix = hashRoute(fragment);
+      end = /[?&;]|%3f|%26|%3d/i.test(fragment) ? queryEnd(s, p) : q;
+    } else end = fragment.includes('=') ? queryEnd(s, p) : q; // parameters, or an anchor (dropped)
+  } else {
+    // trailing sentence punctuation is not part of the URL
+    while (pathEnd > hostEnd && '.,;:!)]}'.includes(f[pathEnd - 1])) pathEnd--;
+    end = pathEnd;
+  }
+  const path = f.slice(hostEnd, pathEnd).replace(/\\/g, '/');
+  const reducedPath = scheme === 'file' && /^\/[A-Za-z]:(\/|$)/.test(path) ? path.slice(0, 3) + reducePath(path.slice(3)) : reducePath(path);
+  const reduced = prefix + asciiLower(host) + reducedPath + suffix;
+  return { text: asciiLower(reduced) === asciiLower(f.slice(start, end)) ? s.slice(start, end) : reduced, end };
 }
 
-/** Where a query or fragment starting at `p` ends: at a clear delimiter or the end. */
-function queryEnd(s: string, p: number): number {
+/** A query marker at `i`: its length (1, or 3 for %3F / %23 / %26), else 0. */
+function queryMarker(f: string, i: number): number {
+  if ('?#&;'.includes(f[i])) return 1;
+  if (f[i] === '%' && i + 2 < f.length && ((f[i + 1] === '3' && (f[i + 2] === 'F' || f[i + 2] === 'f')) || (f[i + 1] === '2' && (f[i + 2] === '3' || f[i + 2] === '6')))) return 3;
+  return 0;
+}
+
+/** The query rule (the caller checked the marker is in or after URL-ish text): the marker starts parameters, or
+ * (`?`, `#`) a long token. */
+function queryQualifies(f: string, i: number, ml: number): boolean {
+  const t = i + ml;
+  let e = t;
+  let eq = false;
+  let token = true;
+  while (e < f.length && !isSpace(f.charCodeAt(e))) {
+    const c = f[e];
+    if (c === '=' || (c === '%' && e + 2 < f.length && f[e + 1] === '3' && (f[e + 2] === 'D' || f[e + 2] === 'd'))) eq = true;
+    if (!(asciiAlnum(c) || '._~%+/-'.includes(c))) token = false;
+    e++;
+  }
+  const question = f[i] === '?' || f[i] === '#' || (ml === 3 && f[i + 1] === '3') || (ml === 3 && f[i + 2] === '3');
+  return eq || (question && token && e - t >= 16);
+}
+
+/** Where a query starting at `p` ends: at a delimiter, a line break, a quote, an angle bracket, a closing CJK
+ * bracket, or the end. */
+function queryEnd(s: string, p: number, quotes = true): number {
   while (p < s.length && !delimiterAt(s, p)) {
     const c = s.charCodeAt(p);
-    if (c === 0x0d || c === 0x0a || c === 0x09 || c === 0x85 || c === 0x2028 || c === 0x2029 || c === 0x22 || c === 0x3c || c === 0x3e) break;
+    if (c === 0x0d || c === 0x0a || c === 0x85 || c === 0x2028 || c === 0x2029) break;
+    if (quotes && (c === 0x22 || c === 0x27 || c === 0x3c || c === 0x3e || c === 0x300d || c === 0x300f || c === 0x3011 || c === 0x3009 || c === 0x300b || c === 0xff09)) break;
     p++;
   }
   return p;
@@ -239,38 +408,19 @@ function delimiterAt(s: string, p: number): boolean {
 }
 
 /** The whitespace both reducers know (the same explicit list in UrlReducer.cs). */
-function isSpace(c: number): boolean {
+export function isSpace(c: number): boolean {
   return (c >= 0x09 && c <= 0x0d) || c === 0x20 || c === 0x85 || c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a)
     || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 || c === 0xfeff;
 }
 
-/** Characters that end a URL in text: quotes, angle brackets, backtick, CJK and full-width punctuation. */
-function isStop(c: number): boolean {
-  return c === 0x22 || c === 0x27 || c === 0x3c || c === 0x3e || c === 0x60
-    || (c >= 0x3000 && c <= 0x303f)
-    || (c >= 0xff01 && c <= 0xff0f) || (c >= 0xff1a && c <= 0xff20) || (c >= 0xff3b && c <= 0xff40) || (c >= 0xff5b && c <= 0xff65);
-}
-
-function encodeSpaces(s: string): string {
-  let out = '';
-  for (let i = 0; i < s.length; i++) out += isSpace(s.charCodeAt(i)) ? '%20' : s[i];
-  return out;
-}
-
-/** A scheme-less host is a URL's host: localhost, an IP address, a known or internationalised top-level domain. */
-function hostLooksReal(host: string): boolean {
-  if (host === 'localhost' || host.startsWith('[') || IPV4.test(host)) return true;
-  const tld = host.slice(host.lastIndexOf('.') + 1);
-  return TLDS.has(asciiLower(tld)) || asciiLower(tld).startsWith('xn--') || /[^\x00-\x7f]/.test(tld);
-}
-
-/** "192.168.1.0/24": an IPv4 block, not a URL. */
-function isCidr(host: string, hostPort: string, rest: string): boolean {
-  return host === hostPort && IPV4.test(host) && (rest.length === 2 || rest.length === 3) && rest[0] === '/' && /^[0-9]+$/.test(rest.slice(1));
+/** Characters that end a URL's host or path: quotes, angle brackets, backtick, CJK punctuation, a full-width closing
+ * parenthesis (also where a dropped query ends). */
+function isStop(original: number, folded: string): boolean {
+  return folded === '"' || folded === "'" || folded === '<' || folded === '>' || folded === '`' || (original >= 0x3000 && original <= 0x303f) || original === 0xff09;
 }
 
 /** Lower-cases ASCII letters only (the same in UrlReducer.cs; no Unicode case folding). */
-function asciiLower(s: string): string {
+export function asciiLower(s: string): string {
   return s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
 }
 

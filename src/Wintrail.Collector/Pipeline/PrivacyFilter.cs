@@ -313,8 +313,15 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// <summary>A label (title, name, dialog text, …) as recorded: the profile directory written as "~", URLs reduced,
     /// patterns redacted, length capped. <paramref name="aiScrub"/>: the browser whose AI chat tab titles are replaced
     /// by the site's name (<see cref="Sources.Lineage.AiTabTitles.Scrub"/>), null = none.</summary>
-    internal string? Text(string? s, string? aiScrub = null) =>
-        s == null ? null : Cap(aiScrub != null && Options.AiTabTitles is { } ai ? ai.Scrub(aiScrub, Redact(Tilde(s))) : Redact(Tilde(s)));
+    internal string? Text(string? s, string? aiScrub = null)
+    {
+        if (s == null) return null;
+        // cut first (any UI Automation name can be huge): the label cap is far below it, so nothing kept is lost
+        int max = Math.Max(UrlReducer.MaxLabelScan, Options.MaxTextLength + 1);
+        if (s.Length > max) s = s[..(char.IsHighSurrogate(s[max - 1]) ? max - 1 : max)];
+        var r = Redact(Tilde(s));
+        return Cap(aiScrub != null && Options.AiTabTitles is { } ai ? ai.Scrub(aiScrub, r) : r);
+    }
 
     /// <summary>A recorded label of a browser window still shows an AI chat tab's title (kept in the value window).</summary>
     private bool HasAiTabTitle(string exe, string? recorded) =>

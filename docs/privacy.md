@@ -85,8 +85,9 @@ and values of value-allowlisted applications)
 goes through the same filter: the profile directory becomes `~`, URLs inside the text are reduced like page URLs
 (query string and fragment dropped, identifier-like path segments templated: `http://host/orders/48213?token=…` →
 `http://host/orders/:id`; see [browser.md](browser.md#urls-and-titles)), e-mail addresses become `[email]`, runs of 7 or more
-digits (phone, account and card numbers) become `[number]`, and every string is capped at 200 characters. Once a
-URL's query starts, the rest of the text up to a delimiter (" - ", a line break, a quote) goes with it. The rows of
+digits (phone, account and card numbers) become `[number]`, and every string is capped at 200 characters. A query
+(`?k=v`, `#k=v`, `&k=v`, also percent-encoded) in URL-like text is dropped with the rest of the text up to a delimiter
+(" - ", a line break, a quote), whether or not the host is recognised; credentials in URLs are dropped. The rows of
 a Chromium browser's address-bar dropdown (history, open tabs, search suggestions) and everything inside them are
 recorded without names, and element paths carry no names from the dropdown down. The only
 payload strings left as they are are identifiers wintrail produces itself (window handles, refs, keyed hashes,
