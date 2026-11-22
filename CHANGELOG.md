@@ -56,3 +56,18 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 
 - `wintrail-mcp` (stdio, read-only): `recordings`, `events`, `snapshot`, `digest`, `wait_for`, `context`, `lineage`,
   `quality`; optional Claude Code channel notifications (`--channels`).
+
+### Fixed (pre-release check on a real machine)
+
+- Message boxes: the icon is recognised also when the box shows its own copy of a system icon (compared by picture);
+  an OK-only box reports its single button as `defaultButton`.
+- A click that closes a message box is attributed to the box's button (it was recorded on the control underneath,
+  because the box had closed before the element was looked up).
+- Value window: only the value a typing burst ended with is written (the states in between are prefixes the value
+  rule cannot recognise, e.g. the first digits of a My Number); an e-mail address begun and digits in groups of four
+  are masked too.
+- XES: events within a trace are in time order (late Excel COM events broke the order).
+- `source_health` and the other recorder bookkeeping never get a `causedBy`; the quality report ignores such causes.
+- Context pack: the keyboard focus under *Current situation* is shown only when it belongs to the foreground
+  application.
+- `wintrail --version` / `-V`.

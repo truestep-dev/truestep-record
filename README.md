@@ -93,6 +93,7 @@ wintrail report quality [--lang ja|en] [--json] [--then <program>]   # steps obs
 wintrail lineage --excel "Book!Sheet!B3" | --seq <n> | --ref <eNN> [--lang ja|en] [--json]   # where a value came from
 wintrail feedback                     # what you left out or edited in context packs
 wintrail values --for 15 | --stop     # record typed values as text for a limited time (the running recorder)
+wintrail --version                    # the version (also -V)
 wintrail browser install|uninstall|status   # native host for the browser extension (Chrome / Edge)
 ```
 
