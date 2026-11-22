@@ -203,15 +203,17 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     private void Rebuild(Pending x, IEnumerable<RawEvent> reports)
     {
         _pending.Remove(x);
-        bool first = true;
+        var made = new List<Pending>();
         foreach (var r in reports)
         {
             int before = _pending.Count;
             Place(r);
-            // the rebuilt event's first part keeps what was known about its start
-            if (first && _pending.Count > before && x.HideBefore) _pending[^1].HideBefore = true;
-            first = false;
+            if (_pending.Count > before) made.Add(_pending[^1]);
         }
+        // the parts keep what was known about the start and the end of the event they were split from
+        if (made.Count == 0) return;
+        if (x.HideBefore) made[0].HideBefore = true;
+        if (x.LimitCut) made.MaxBy(p => p.LastTime)!.LimitCut = true;
     }
 
     /// <summary>True for a hook click in a browser process whose page reports arrive through a connected browser host:
