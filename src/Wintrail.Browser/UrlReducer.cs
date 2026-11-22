@@ -82,10 +82,11 @@ public static partial class UrlReducer
     /// are not templated. A recognised URL's query is dropped to the next delimiter, its fragment unless it is a hash
     /// route (<c>#/…</c>, reduced). A path ends at whitespace, quotes, CJK punctuation and at non-ASCII text glued to an
     /// ASCII segment ("…/48213を開く").</item>
-    /// <item><b>Credentials</b> (<c>user:pass@</c> before anything host-like, recognised or not; <c>admin@host/…</c>
-    /// before a recognised host) are dropped.</item>
-    /// <item>Scheme-less single-label hosts with a path (<c>intranet/…</c>, <c>server01:8080/…</c>): path segments that
-    /// are long tokens (16+ letters and digits, 20+ mixed-case letters) become <c>:id</c>.</item>
+    /// <item><b>Credentials</b> (<c>user:pass@</c> before a host in a URL or with a password-looking password,
+    /// <see cref="Credentials"/>; <c>admin@host/…</c> before a recognised host) are dropped — never across a path
+    /// separator ("node_modules/@types/node").</item>
+    /// <item>Scheme-less single-label hosts with a port or a query (<c>server01:8080/…</c>, <c>intranet/x?…</c>): path
+    /// segments that are long tokens (16+ letters and digits, 20+ mixed-case letters) become <c>:id</c>.</item>
     /// <item><c>javascript:</c> keeps nothing up to the next delimiter, <c>data:</c> only its media type.</item>
     /// </list>
     /// Not covered: text after a delimiter that has no query marker ("… - token=x"), words after a space in a path, the
@@ -129,22 +130,31 @@ public static partial class UrlReducer
         var f = Fold(s);
         if (f.IndexOfAny([':', '/', '\\', '?', '#', '&', ';', '%']) < 0) return s;
         var o = new System.Text.StringBuilder(s.Length);
-        int n = s.Length, i = 0, credStart = 0, credStartIn = 0, runStart = 0;
+        int n = s.Length, i = 0, runStart = 0;
+        // the output length before input index k was handled: what was written from k on can be taken back
+        var outAt = new int[n + 1];
+        // credStartIn: where a user name may start; colonSeen: a ':' since then (the password part, where characters
+        // that end a user name no longer do); prevCredStartIn: the previous run's start of "user:pass…" (a space in
+        // the password)
+        int credStartIn = 0, prevCredStartIn = -1;
+        bool colonSeen = false;
         // runUrlish: the current run of non-space text has '/', '.', a host:port or scheme ':' or '\' (or a URL) so
         // far; segUrlish: an earlier run did, since the last delimiter (" - ", " | ", …): text after a URL with spaces
         // in its path; dropped: a query was dropped somewhere in the label — later parameters go too, delimiter or not
         bool runUrlish = false, segUrlish = false, dropped = false;
         while (i < n)
         {
+            outAt[i] = o.Length;
             if (IsSpace(s[i]))
             {
                 if (DelimiterAt(s, i)) segUrlish = false;
                 else segUrlish |= runUrlish;
                 runUrlish = false;
+                prevCredStartIn = colonSeen && credStartIn < i && !DelimiterAt(s, i) ? credStartIn : -1;
                 o.Append(s[i]);
                 i++;
-                credStart = o.Length;
                 credStartIn = runStart = i;
+                colonSeen = false;
                 continue;
             }
             string? r;
@@ -152,13 +162,16 @@ public static partial class UrlReducer
             bool cred = false;
             if ((r = Opaque(s, f, i, out end)) != null || (r = SchemeUrl(s, f, i, out end)) != null
                 || (r = SlashSlashUrl(s, f, i, out end)) != null || (r = BareUrl(s, f, i, out end, out cred)) != null
-                || (r = HostPathUrl(s, f, i, out end, out cred)) != null)
+                || (r = HostPathUrl(s, f, i, out end)) != null)
             {
-                if (cred) o.Length = credStart; // "admin:pw@host/…": the user part goes
+                // "sato@example.com/x": the user part before a recognised host goes (not "@types/node": no '/' in it)
+                if (cred && credStartIn < i - 1) o.Length = outAt[credStartIn];
                 o.Append(r);
                 end = Math.Max(end, i + 1);
                 if (s.AsSpan(i, end - i).IndexOfAny("?#&") >= 0) dropped = true;
                 i = end;
+                credStartIn = i;
+                colonSeen = false;
                 runUrlish = true;
                 continue;
             }
@@ -167,25 +180,40 @@ public static partial class UrlReducer
             {
                 i = QueryEnd(s, i);
                 dropped = true;
+                credStartIn = i;
+                colonSeen = false;
                 continue;
             }
             char c = f[i];
             // "user:password@" before anything host-like, recognised or not ("admin:hunter2@intranet/app")
-            if (c == '@' && CredentialsEnd(f, credStartIn, i) is var at and > 0)
+            if (c == '@' && Credentials(s, f, credStartIn, prevCredStartIn, i, runUrlish, out int from, out int last))
             {
-                o.Length = credStart;
-                i = at + 1;
+                o.Length = outAt[from];
+                i = last + 1;
                 credStartIn = i;
+                colonSeen = false;
+                prevCredStartIn = -1;
                 runUrlish = true;
                 continue;
             }
+            char orig = s[i];
             o.Append(s[i]);
             if (char.IsHighSurrogate(s[i]) && i + 1 < n && char.IsLowSurrogate(s[i + 1])) { o.Append(s[i + 1]); i += 2; }
             else i++;
-            if (c is '(' or '[' or '<' or '=' or '"' or '\'') { credStart = o.Length; credStartIn = i; }
+            if (EndsUserName(orig, c, colonSeen)) { credStartIn = i; colonSeen = false; }
+            else if (c == ':') colonSeen = true;
             if (c is '/' or '.' or '\\' || c == ':' && ColonIsUrlish(f, i - 1)) runUrlish = true;
         }
         return o.ToString();
+    }
+
+    /// <summary>A character after which a user name may start: a path separator, a quote, a bracket, '=', ',', ';',
+    /// '|', CJK punctuation; before the user part's ':' also any character a user name cannot have ("接続先", "→").</summary>
+    private static bool EndsUserName(char original, char folded, bool colonSeen)
+    {
+        if (folded is '/' or '\\' or '(' or '[' or '{' or '<' or '"' or '\'' or '`' or '=' or ',' or ';' or '|' or ')' or ']' or '}' or '>') return true;
+        if (original is >= '\u3000' and <= '\u303F' || original is >= '\u2190' and <= '\u21FF') return true;
+        return !colonSeen && !(AsciiAlnum(folded) || folded is '.' or '_' or '%' or '+' or '~' or '-' or ':' or '@');
     }
 
     /// <summary>A ':' that belongs to a URL: a scheme's ("x:/") or a port's after a host name or address
@@ -218,54 +246,121 @@ public static partial class UrlReducer
         return true;
     }
 
-    /// <summary>"user:password@" from <paramref name="from"/> with its first '@' at <paramref name="at"/>: the
-    /// position of the last '@' of the credentials (a password may contain '@') when a host-like character follows,
-    /// else -1. Not "mailto:".</summary>
-    private static int CredentialsEnd(string f, int from, int at)
+    /// <summary>Not user names before "name:…@": schemes whose part after ':' is an address ("mailto:taro@…").</summary>
+    private static readonly HashSet<string> AddressSchemes = ["mailto", "sip", "sips", "tel", "sms", "xmpp", "im", "callto"];
+
+    /// <summary>
+    /// "user:password@" whose '@' is at <paramref name="at"/>: <paramref name="from"/> where it starts (the user part
+    /// may start at <paramref name="credStartIn"/> or right after one of the next two ':' — "接続先:taro:…", or in the
+    /// previous run when the password has a space), <paramref name="last"/> its last '@' (a password may contain '@').
+    /// The user part is a name (a letter, then letters, digits, '.', '_', '-'), not an address scheme; the password at
+    /// most 128 characters. Taken when what follows looks like a host in a URL — a '/' or a port after it, a
+    /// recognised host (<see cref="HostAt"/>) — or the password looks like one (4+ characters with a digit or a symbol,
+    /// not a time or a version: "hunter2", "p@ss"). Not "Meeting:10:30@RoomA", "app.py:12@main", "Status:OK@server01".
+    /// </summary>
+    private static bool Credentials(string s, string f, int credStartIn, int prevCredStartIn, int at, bool urlRun, out int from, out int last)
     {
-        if (at <= from || !(f[from] is >= 'a' and <= 'z' or >= 'A' and <= 'Z')) return -1;
-        int colon = -1;
-        for (int p = from; p < at; p++)
+        from = last = -1;
+        int tries = 0;
+        for (int st = credStartIn; st < at && tries < 3; tries++)
         {
-            if (f[p] == ':') { colon = p; break; }
-            if (!(AsciiAlnum(f[p]) || f[p] is '.' or '_' or '%' or '+' or '~' or '-')) return -1;
+            if (CredentialsFrom(s, f, st, at, spaced: false, urlRun, out last)) { from = st; return true; }
+            int next = f.IndexOf(':', st, at - st);
+            if (next < 0) break;
+            st = next + 1;
         }
-        if (colon < 0 || colon + 1 == at || AsciiLower(f[from..colon]) == "mailto") return -1;
-        // the last '@' before whitespace or a path that a host-like character follows
-        int last = -1;
-        for (int p = at; p < f.Length && p - from <= 160 && !IsSpace(f[p]) && f[p] is not ('/' or '\\'); p++)
-            if (f[p] == '@' && p + 1 < f.Length && (AsciiAlnum(f[p + 1]) || f[p + 1] == '[')) last = p;
-        return last;
+        if (prevCredStartIn >= 0 && prevCredStartIn < at && CredentialsFrom(s, f, prevCredStartIn, at, spaced: true, urlRun, out last)) { from = prevCredStartIn; return true; }
+        return false;
     }
 
-    /// <summary>A scheme-less single-label host with an optional port and a path ("intranet/…", "server01:8080/…"):
-    /// not a recognised URL, but its path segments that are long tokens (16+ letters and digits, or 20+ mixed-case
-    /// letters) become <c>:id</c>.</summary>
-    private static string? HostPathUrl(string s, string f, int i, out int end, out bool cred)
+    private static bool CredentialsFrom(string s, string f, int st, int at, bool spaced, bool urlRun, out int last)
+    {
+        last = -1;
+        if (!(f[st] is >= 'a' and <= 'z' or >= 'A' and <= 'Z')) return false;
+        int colon = st;
+        while (colon < at && (AsciiAlnum(f[colon]) || f[colon] is '.' or '_' or '-')) colon++;
+        if (colon >= at || f[colon] != ':' || AddressSchemes.Contains(AsciiLower(f[st..colon]))) return false;
+        int pwStart = colon + 1;
+        if (at - pwStart is < 1 or > 128) return false;
+        int spaces = 0;
+        for (int p = pwStart; p < at; p++)
+        {
+            if (f[p] is '/' or '\\') return false;
+            if (IsSpace(s[p])) { if (!spaced || p > pwStart && IsSpace(s[p - 1])) return false; spaces++; }
+        }
+        if (spaced != (spaces == 1)) return false;
+        // the last '@' before whitespace or a path that a host-like character follows
+        for (int p = at; p < f.Length && p - st <= 200 && !IsSpace(s[p]) && f[p] is not ('/' or '\\'); p++)
+            if (f[p] == '@' && p + 1 < f.Length && HostChar(s[p + 1], f[p + 1])) last = p;
+        int hostStart;
+        if (last >= 0) hostStart = last + 1;
+        else if (!spaced && at + 2 < f.Length && IsSpace(s[at + 1]) && HostChar(s[at + 2], f[at + 2]) && PasswordLike(f[pwStart..at])) { last = at; return true; } // "taro:hunter2@ intranet/app"
+        // nothing host-like after it, in text that is already a URL ("…/intranet/a:b@&t=1"): the user part goes anyway
+        else if (!spaced && urlRun && (at + 1 >= f.Length || !HostChar(s[at + 1], f[at + 1]))) { last = at; return true; }
+        else return false;
+        int hostEnd = hostStart;
+        while (hostEnd < f.Length && (HostChar(s[hostEnd], f[hostEnd]) || f[hostEnd] is '.' or '-' or '_' or ':' && hostEnd > hostStart && f[hostEnd - 1] != ':')) hostEnd++;
+        // a port belongs to the host; the URL context is a path after it, or a port
+        bool port = false;
+        int colonIn = f.IndexOf(':', hostStart, hostEnd - hostStart);
+        if (colonIn >= 0)
+        {
+            port = colonIn + 1 < hostEnd && f[colonIn + 1] is >= '0' and <= '9';
+            hostEnd = colonIn;
+        }
+        bool path = hostEnd < f.Length && f[hostEnd] is '/' or '\\';
+        if (spaced) return path || port;
+        return path || port || HostAt(f, hostStart) >= 0 || PasswordLike(f[pwStart..at]);
+    }
+
+    /// <summary>A character a host can start with or contain: an ASCII letter or digit, '[' (IPv6), or a non-ASCII
+    /// letter ("社内サーバ") — not CJK punctuation or full-width symbols.</summary>
+    private static bool HostChar(char original, char folded) =>
+        AsciiAlnum(folded) || folded == '[' || original > 0x7F && folded > 0x7F && !IsSpace(original) && char.IsLetterOrDigit(original);
+
+    /// <summary>A password-looking text: 4+ characters with a digit or a symbol other than ':' and '.', not only
+    /// digits, ':' and '.' (a time, a version).</summary>
+    private static bool PasswordLike(string pw)
+    {
+        if (pw.Length < 4) return false;
+        bool digit = false, symbol = false, other = false;
+        foreach (var ch in pw)
+        {
+            if (ch is >= '0' and <= '9') digit = true;
+            else if (!(AsciiAlnum(ch) || ch is ':' or '.' || IsSpace(ch))) symbol = true;
+            if (!(ch is >= '0' and <= '9' or ':' or '.')) other = true;
+        }
+        return (digit || symbol) && other;
+    }
+
+    /// <summary>A scheme-less single-label host with a port and a path ("server01:8080/…"), or with a path and a query
+    /// ("intranet/x?…"): not a recognised URL, but its path segments that are long tokens (16+ letters and digits, or
+    /// 20+ mixed-case letters) become <c>:id</c>. Relative paths ("refs/heads/…", "src/LongName/x.cs") are left alone.</summary>
+    private static string? HostPathUrl(string s, string f, int i, out int end)
     {
         end = i;
-        cred = false;
         if (!(f[i] is >= 'a' and <= 'z' or >= 'A' and <= 'Z')) return null;
         if (i > 0 && (AsciiAlnum(f[i - 1]) || f[i - 1] is '_' or '.' or '-' or '/' or '\\')) return null;
         int p = i + 1;
         while (p < f.Length && p - i < 63 && (AsciiAlnum(f[p]) || f[p] is '_' or '-')) p++;
+        bool port = false;
         if (p < f.Length && f[p] == ':')
         {
             int q = p + 1;
             while (q < f.Length && q - p <= 5 && f[q] is >= '0' and <= '9') q++;
-            if (q > p + 1) p = q;
+            if (q > p + 1) { p = q; port = true; }
         }
         if (p >= f.Length || f[p] is not ('/' or '\\')) return null;
         int pathEnd = PathEnd(s, f, p);
+        bool query = pathEnd < f.Length && f[pathEnd] is '?' or '#';
+        if (!port && !query) return null;
         while (pathEnd > p && f[pathEnd - 1] is '.' or ',' or ';' or ':' or '!' or ')' or ']' or '}') pathEnd--;
-        var path = f[p..pathEnd];
-        var segments = path.Split('/', '\\');
+        var segments = f[p..pathEnd].Split('/', '\\');
         bool changed = false;
         for (int k = 0; k < segments.Length; k++)
             if (LongToken(segments[k])) { segments[k] = IdToken; changed = true; }
         end = pathEnd;
-        cred = i > 0 && f[i - 1] == '@';
-        if (!changed) return cred ? s[i..pathEnd] : null;
+        if (!changed) return null;
         return s[i..p] + string.Join('/', segments);
     }
 
@@ -659,7 +754,6 @@ public static partial class UrlReducer
         if (Digits().IsMatch(decoded) || Uuid().IsMatch(decoded) || Hex().IsMatch(decoded)) return IdToken;
         if (decoded.Length >= 16 && Token().IsMatch(decoded) && decoded.Any(char.IsAsciiLetter) && decoded.Any(char.IsAsciiDigit)) return IdToken;
         if (MixedLetters(decoded)) return IdToken; // "AbCdEfGhIjKlMnOpQrStUv": a generated key
-        // free text: non-ASCII, spaces or long slugs are names, titles or search terms, not routes
         // free text: non-ASCII, spaces, other special characters or long slugs are names, titles or search terms
         if (!SafeSegment().IsMatch(decoded) || decoded.Length > 24) return NameToken;
         return raw;

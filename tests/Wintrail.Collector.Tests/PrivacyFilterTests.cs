@@ -404,6 +404,20 @@ public class PrivacyFilterTests
     }
 
     [Fact]
+    public void AiTabTitlesBeforeTabStatesAndAProfileAndInFirefoxAreReplaced()
+    {
+        var titles = new Sources.Lineage.AiTabTitles();
+        titles.Add("msedge.exe", "Q3 plan for Sato", "ChatGPT");
+        titles.Add("firefox.exe", "Q3 plan for Sato", "ChatGPT");
+        Assert.Equal("ChatGPT - Audio playing - Taro - Microsoft\u200b Edge", titles.Scrub("msedge.exe", "Q3 plan for Sato - Audio playing - Taro - Microsoft\u200b Edge"));
+        Assert.Equal("ChatGPT - Audio playing - Work - Microsoft Edge", titles.Scrub("msedge.exe", "Q3 plan for Sato - Audio playing - Work - Microsoft Edge"));
+        Assert.Equal("ChatGPT - Audio playing - Microsoft Edge", titles.Scrub("msedge.exe", "Q3 plan for Sato - Audio playing - Microsoft Edge"));
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "Q3 plan for Sato - Audio playing - Work - Microsoft Edge"));
+        Assert.Equal("ChatGPT \u2014 Mozilla Firefox Private Browsing", titles.Scrub("firefox.exe", "Q3 plan for Sato \u2014 Mozilla Firefox Private Browsing"));
+        Assert.Equal("ChatGPT", titles.SiteOf("firefox.exe", "Q3 plan for Sato \u2014 Mozilla Firefox Private Browsing"));
+    }
+
+    [Fact]
     public void ARestoredAiTabsWindowWithACustomProfileLosesItsTitleOutsideTheWindow()
     {
         var titles = new Sources.Lineage.AiTabTitles();

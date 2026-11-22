@@ -117,9 +117,14 @@ function scanLabel(label: string): string {
   const n = s.length;
   let o = '';
   let i = 0;
-  let credStart = 0;
-  let credStartIn = 0;
   let runStart = 0;
+  // the output length before input index k was handled: what was written from k on can be taken back
+  const outAt = new Array<number>(n + 1).fill(0);
+  // credStartIn: where a user name may start; colonSeen: a ':' since then (the password part, where characters that
+  // end a user name no longer do); prevCredStartIn: the previous run's start of "user:pass…" (a space in the password)
+  let credStartIn = 0;
+  let prevCredStartIn = -1;
+  let colonSeen = false;
   // runUrlish: the current run of non-space text has '/', '.', a host:port or scheme ':' or '\\' (or a URL) so far;
   // segUrlish: an earlier run did, since the last delimiter (" - ", " | ", …): text after a URL with spaces in its
   // path; dropped: a query was dropped somewhere in the label — later parameters go too, delimiter or not
@@ -127,23 +132,28 @@ function scanLabel(label: string): string {
   let segUrlish = false;
   let dropped = false;
   while (i < n) {
+    outAt[i] = o.length;
     if (isSpace(s.charCodeAt(i))) {
       if (delimiterAt(s, i)) segUrlish = false;
       else segUrlish ||= runUrlish;
       runUrlish = false;
+      prevCredStartIn = colonSeen && credStartIn < i && !delimiterAt(s, i) ? credStartIn : -1;
       o += s[i];
       i++;
-      credStart = o.length;
       credStartIn = runStart = i;
+      colonSeen = false;
       continue;
     }
     const r = opaque(s, f, i) ?? schemeUrl(s, f, i) ?? slashSlashUrl(s, f, i) ?? bareUrl(s, f, i) ?? hostPathUrl(s, f, i);
     if (r !== null) {
-      if (r.cred) o = o.slice(0, credStart); // "admin:pw@host/…": the user part goes
+      // "sato@example.com/x": the user part before a recognised host goes (not "@types/node": no '/' in it)
+      if (r.cred && credStartIn < i - 1) o = o.slice(0, outAt[credStartIn]);
       o += r.text;
       const end = Math.max(r.end, i + 1);
       if (/[?#&]/.test(s.slice(i, end))) dropped = true;
       i = end;
+      credStartIn = i;
+      colonSeen = false;
       runUrlish = true;
       continue;
     }
@@ -151,20 +161,25 @@ function scanLabel(label: string): string {
     if (ml > 0 && (runUrlish || segUrlish || dropped || (f[i] === '?' && asciiWord(f, runStart, i))) && queryQualifies(f, i, ml)) {
       i = queryEnd(s, i);
       dropped = true;
+      credStartIn = i;
+      colonSeen = false;
       continue;
     }
     const c = f[i];
     // "user:password@" before anything host-like, recognised or not ("admin:hunter2@intranet/app")
     if (c === '@') {
-      const at = credentialsEnd(f, credStartIn, i);
-      if (at > 0) {
-        o = o.slice(0, credStart);
-        i = at + 1;
+      const cr = credentials(s, f, credStartIn, prevCredStartIn, i, runUrlish);
+      if (cr !== null) {
+        o = o.slice(0, outAt[cr.from]);
+        i = cr.last + 1;
         credStartIn = i;
+        colonSeen = false;
+        prevCredStartIn = -1;
         runUrlish = true;
         continue;
       }
     }
+    const orig = s.charCodeAt(i);
     if (isHigh(s.charCodeAt(i)) && i + 1 < n && isLow(s.charCodeAt(i + 1))) {
       o += s.slice(i, i + 2);
       i += 2;
@@ -172,13 +187,21 @@ function scanLabel(label: string): string {
       o += s[i];
       i++;
     }
-    if (c === '(' || c === '[' || c === '<' || c === '=' || c === '"' || c === "'") {
-      credStart = o.length;
+    if (endsUserName(orig, c, colonSeen)) {
       credStartIn = i;
-    }
+      colonSeen = false;
+    } else if (c === ':') colonSeen = true;
     if (c === '/' || c === '.' || c === '\\' || (c === ':' && colonIsUrlish(f, i - 1))) runUrlish = true;
   }
   return o;
+}
+
+/** A character after which a user name may start: a path separator, a quote, a bracket, '=', ',', ';', '|', CJK
+ * punctuation; before the user part's ':' also any character a user name cannot have ("接続先", "→"). */
+function endsUserName(original: number, folded: string, colonSeen: boolean): boolean {
+  if ('/\\([{<"\'`=,;|)]}>'.includes(folded)) return true;
+  if ((original >= 0x3000 && original <= 0x303f) || (original >= 0x2190 && original <= 0x21ff)) return true;
+  return !colonSeen && !(asciiAlnum(folded) || '._%+~-:@'.includes(folded));
 }
 
 /** A ':' that belongs to a URL: a scheme's ("x:/") or a port's after a host name or address ("server01:8080",
@@ -208,40 +231,110 @@ function asciiWord(f: string, from: number, to: number): boolean {
   return true;
 }
 
-/** "user:password@" from `from` with its first '@' at `at`: the position of the last '@' of the credentials (a
- * password may contain '@') when a host-like character follows, else -1. Not "mailto:". */
-function credentialsEnd(f: string, from: number, at: number): number {
-  if (at <= from || !isLetter(f[from])) return -1;
-  let colon = -1;
-  for (let p = from; p < at; p++) {
-    if (f[p] === ':') {
-      colon = p;
-      break;
-    }
-    if (!(asciiAlnum(f[p]) || '._%+~-'.includes(f[p]))) return -1;
+/** Not user names before "name:…@": schemes whose part after ':' is an address ("mailto:taro@…"). */
+const ADDRESS_SCHEMES = new Set(['mailto', 'sip', 'sips', 'tel', 'sms', 'xmpp', 'im', 'callto']);
+
+/** "user:password@" whose '@' is at `at` (UrlReducer.Credentials documents the rule): where it starts and its last
+ * '@', or null. */
+function credentials(s: string, f: string, credStartIn: number, prevCredStartIn: number, at: number, urlRun: boolean): { from: number; last: number } | null {
+  let st = credStartIn;
+  for (let tries = 0; st < at && tries < 3; tries++) {
+    const last = credentialsFrom(s, f, st, at, false, urlRun);
+    if (last >= 0) return { from: st, last };
+    const next = f.indexOf(':', st);
+    if (next < 0 || next >= at) break;
+    st = next + 1;
   }
-  if (colon < 0 || colon + 1 === at || asciiLower(f.slice(from, colon)) === 'mailto') return -1;
-  // the last '@' before whitespace or a path that a host-like character follows
-  let last = -1;
-  for (let p = at; p < f.length && p - from <= 160 && !isSpace(f.charCodeAt(p)) && f[p] !== '/' && f[p] !== '\\'; p++)
-    if (f[p] === '@' && p + 1 < f.length && (asciiAlnum(f[p + 1]) || f[p + 1] === '[')) last = p;
-  return last;
+  if (prevCredStartIn >= 0 && prevCredStartIn < at) {
+    const last = credentialsFrom(s, f, prevCredStartIn, at, true, urlRun);
+    if (last >= 0) return { from: prevCredStartIn, last };
+  }
+  return null;
 }
 
-/** A scheme-less single-label host with an optional port and a path ("intranet/…", "server01:8080/…"): not a
- * recognised URL, but its path segments that are long tokens become `:id`. */
+function credentialsFrom(s: string, f: string, st: number, at: number, spaced: boolean, urlRun: boolean): number {
+  if (!isLetter(f[st])) return -1;
+  let colon = st;
+  while (colon < at && (asciiAlnum(f[colon]) || '._-'.includes(f[colon]))) colon++;
+  if (colon >= at || f[colon] !== ':' || ADDRESS_SCHEMES.has(asciiLower(f.slice(st, colon)))) return -1;
+  const pwStart = colon + 1;
+  if (at - pwStart < 1 || at - pwStart > 128) return -1;
+  let spaces = 0;
+  for (let p = pwStart; p < at; p++) {
+    if (f[p] === '/' || f[p] === '\\') return -1;
+    if (isSpace(s.charCodeAt(p))) {
+      if (!spaced || (p > pwStart && isSpace(s.charCodeAt(p - 1)))) return -1;
+      spaces++;
+    }
+  }
+  if (spaced !== (spaces === 1)) return -1;
+  // the last '@' before whitespace or a path that a host-like character follows
+  let last = -1;
+  for (let p = at; p < f.length && p - st <= 200 && !isSpace(s.charCodeAt(p)) && f[p] !== '/' && f[p] !== '\\'; p++)
+    if (f[p] === '@' && p + 1 < f.length && hostChar(s.charCodeAt(p + 1), f[p + 1])) last = p;
+  let hostStart: number;
+  if (last >= 0) hostStart = last + 1;
+  else if (!spaced && at + 2 < f.length && isSpace(s.charCodeAt(at + 1)) && hostChar(s.charCodeAt(at + 2), f[at + 2]) && passwordLike(f.slice(pwStart, at))) return at; // "taro:hunter2@ intranet/app"
+  // nothing host-like after it, in text that is already a URL ("…/intranet/a:b@&t=1"): the user part goes anyway
+  else if (!spaced && urlRun && (at + 1 >= f.length || !hostChar(s.charCodeAt(at + 1), f[at + 1]))) return at;
+  else return -1;
+  let hostEnd = hostStart;
+  while (hostEnd < f.length && (hostChar(s.charCodeAt(hostEnd), f[hostEnd]) || ('.-_:'.includes(f[hostEnd]) && hostEnd > hostStart && f[hostEnd - 1] !== ':'))) hostEnd++;
+  // a port belongs to the host; the URL context is a path after it, or a port
+  let port = false;
+  const colonIn = f.slice(hostStart, hostEnd).indexOf(':');
+  if (colonIn >= 0) {
+    const c = hostStart + colonIn;
+    port = c + 1 < hostEnd && f[c + 1] >= '0' && f[c + 1] <= '9';
+    hostEnd = c;
+  }
+  const path = hostEnd < f.length && (f[hostEnd] === '/' || f[hostEnd] === '\\');
+  if (spaced) return path || port ? last : -1;
+  return path || port || hostAt(f, hostStart) >= 0 || passwordLike(f.slice(pwStart, at)) ? last : -1;
+}
+
+/** A character a host can start with or contain: an ASCII letter or digit, '[' (IPv6), or a non-ASCII letter
+ * ("社内サーバ") — not CJK punctuation or full-width symbols. */
+function hostChar(original: number, folded: string): boolean {
+  return asciiAlnum(folded) || folded === '[' || (original > 0x7f && folded.charCodeAt(0) > 0x7f && !isSpace(original) && /[\p{L}\p{Nd}]/u.test(String.fromCharCode(original)));
+}
+
+/** A password-looking text: 4+ characters with a digit or a symbol other than ':' and '.', not only digits, ':' and
+ * '.' (a time, a version). */
+function passwordLike(pw: string): boolean {
+  if (pw.length < 4) return false;
+  let digit = false;
+  let symbol = false;
+  let other = false;
+  for (const ch of pw.split('')) {
+    if (ch >= '0' && ch <= '9') digit = true;
+    else if (!(asciiAlnum(ch) || ch === ':' || ch === '.' || isSpace(ch.charCodeAt(0)))) symbol = true;
+    if (!((ch >= '0' && ch <= '9') || ch === ':' || ch === '.')) other = true;
+  }
+  return (digit || symbol) && other;
+}
+
+/** A scheme-less single-label host with a port and a path ("server01:8080/…"), or with a path and a query
+ * ("intranet/x?…"): its path segments that are long tokens become `:id`. Relative paths ("refs/heads/…",
+ * "src/LongName/x.cs") are left alone. */
 function hostPathUrl(s: string, f: string, i: number): Hit | null {
   if (!isLetter(f[i])) return null;
   if (i > 0 && (asciiAlnum(f[i - 1]) || '_.-/\\'.includes(f[i - 1]))) return null;
   let p = i + 1;
   while (p < f.length && p - i < 63 && (asciiAlnum(f[p]) || f[p] === '_' || f[p] === '-')) p++;
+  let port = false;
   if (p < f.length && f[p] === ':') {
     let q = p + 1;
     while (q < f.length && q - p <= 5 && f[q] >= '0' && f[q] <= '9') q++;
-    if (q > p + 1) p = q;
+    if (q > p + 1) {
+      p = q;
+      port = true;
+    }
   }
   if (p >= f.length || (f[p] !== '/' && f[p] !== '\\')) return null;
   let pathEnd = pathEndAt(s, f, p);
+  const query = pathEnd < f.length && (f[pathEnd] === '?' || f[pathEnd] === '#');
+  if (!port && !query) return null;
   while (pathEnd > p && '.,;:!)]}'.includes(f[pathEnd - 1])) pathEnd--;
   const segments = f.slice(p, pathEnd).split(/[/\\]/);
   let changed = false;
@@ -250,9 +343,8 @@ function hostPathUrl(s: string, f: string, i: number): Hit | null {
       segments[k] = ID_TOKEN;
       changed = true;
     }
-  const cred = i > 0 && f[i - 1] === '@';
-  if (!changed) return cred ? { text: s.slice(i, pathEnd), end: pathEnd, cred } : null;
-  return { text: s.slice(i, p) + segments.join('/'), end: pathEnd, cred };
+  if (!changed) return null;
+  return { text: s.slice(i, p) + segments.join('/'), end: pathEnd };
 }
 
 /** A path segment that is a key, not a word: 16+ letters, digits, '_' or '-' with a digit and a letter, or 20+

@@ -83,6 +83,9 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
                 var headB = MorePages().Replace(rest[..dash], "");
                 list.Add((headB, text[headB.Length..]));
             }
+            // tab states before the suffix ("… - Audio playing - Taro - Microsoft Edge")
+            foreach (var (h, _) in list.ToList())
+                if (TabStates().Match(h) is { Success: true } ts) list.Add((ts.Groups["head"].Value, text[ts.Groups["head"].Length..]));
         }
         var t = TabStates().Match(text);
         if (t.Success) list.Add((t.Groups["head"].Value, t.Groups["tail"].Value));
@@ -118,10 +121,11 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     /// label) with a known AI chat tab title replaced by the site's name where the browser shows the conversation's
     /// title outside the window title: the tab strip's item (the whole name, or before tab states such as
     /// " - Audio playing"), the root pane and other windows' titles ("&lt;title&gt; - Microsoft Edge", also with
-    /// " and N more pages" and a profile's name, <see cref="IsProfile"/>). Never a part of another name
-    /// ("受注一覧 - 受注管理 - Microsoft Edge", "受注管理メニュー" and "受注管理 - 受注一覧 - Microsoft Edge" stay for the
-    /// title "受注管理"). Compared in the <see cref="Canonical"/> form (long titles by their first 200 characters); the
-    /// label is returned unchanged when it does not show a known title.
+    /// " and N more pages", tab states, and any one segment before the browser's name read as a profile — a custom
+    /// profile must not leak the title, so "受注管理 - 受注一覧 - Microsoft Edge" becomes "ChatGPT - 受注一覧 - …").
+    /// Never a part of another name ("受注一覧 - 受注管理 - Microsoft Edge", "受注管理メニュー" stay for the title
+    /// "受注管理"). Compared in the <see cref="Canonical"/> form (long titles by their first 200 characters); the label
+    /// is returned unchanged when it does not show a known title.
     /// </summary>
     public string Scrub(string? browserExe, string label)
     {
@@ -190,7 +194,7 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         return list;
     }
 
-    [GeneratedRegex(@"^(?<rest>.*?)\s+[-–—]\s+(Microsoft​?\s?Edge|Google Chrome|Chromium|Brave|Opera|Vivaldi|Mozilla Firefox|Arc)$")]
+    [GeneratedRegex(@"^(?<rest>.*?)\s+[-–—]\s+(Microsoft​?\s?Edge|Google Chrome|Chromium|Brave|Opera|Vivaldi|Mozilla Firefox(?: Private Browsing)?|Arc)$")]
     private static partial Regex BrowserSuffix();
 
     /// <summary>States Chromium appends to a tab's accessible name in the tab strip.</summary>

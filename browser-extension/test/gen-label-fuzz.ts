@@ -26,7 +26,7 @@ const pieces = [
   ' - ', ' | ', ' – ', ' — ', '"', "'", '<', '>', '(', ')', '）', '」', '、', '。', '…', '受注', '管理', '東京.大阪', '株式会社',
   '例え', 'テスト', '𠮷野家', '😀', 'é', 'e\u0301', '\u0301', 'İ', 'K', 'ß', 'ｃｏｍ', '١٢', 'א', '.', '..', '-', '_',
   'README.md', 'main.py', 'Node.js', 'v1.2', '3/4', 'C:\\Users\\taro', 'Microsoft Edge', 'Profile 1', 'and 1 more page',
-  'abcdef0123456789abcdef', 'Zx9kQ2mNpL', '\ufe56', 'Re: ', '10:30', 'admin:hunter2@', 'intranet/', 'server01:8080/', "O'Brien&", '#案件=', 'AbCdEfGhIjKlMnOpQrStUv', 'report final v2.pdf', 'sato@example.com', 'xn--', '.jp', '.example',
+  'abcdef0123456789abcdef', 'Zx9kQ2mNpL', '\ufe56', 'Re: ', '10:30', 'admin:hunter2@', 'intranet/', 'server01:8080/', "O'Brien&", '#案件=', 'AbCdEfGhIjKlMnOpQrStUv', 'node_modules/@types/', 'taro:hunter2@', 'taro:hunter 2@', 'Meeting:10:30@', '社内サーバ', '「', '{', '`', 'report final v2.pdf', 'sato@example.com', 'xn--', '.jp', '.example',
 ];
 
 const inputs: string[] = [];

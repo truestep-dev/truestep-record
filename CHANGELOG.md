@@ -47,7 +47,8 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
   page titles and element names from the extension) are reduced conservatively: queries (`?k=v`, `#k=v`, `&k=v`,
   percent-encoded too) in URL-like text are dropped up to a delimiter whatever the host, recognised URLs (`scheme://`,
   `//host`, localhost, IPs, ASCII hosts with a common top-level domain) get their path templated, credentials are
-  dropped (also `user:pass@` before unrecognised hosts), a `:` counts as URL-like only for schemes and ports, query
+  dropped (also `user:pass@` before unrecognised and non-ASCII hosts, wherever it starts, never across a path
+  separator, not times or versions such as `Meeting:10:30@RoomA`), a `:` counts as URL-like only for schemes and ports, query
   keys must be ASCII, and a dropped query makes later parameters in the label go too. A label is cut to 512
   characters and scanned until it no longer changes (idempotent); it never throws (a page URL whose host .NET cannot
   convert no longer throws either). Shared vectors and a generated 2,000-label corpus keep the extension and the

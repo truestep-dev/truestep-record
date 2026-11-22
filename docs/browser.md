@@ -215,10 +215,16 @@ The content script turns the event target into a small description; nothing else
      `#/orders/:id`). A path ends at whitespace, quotes, CJK punctuation and at Japanese text glued to an ASCII
      segment (`…/48213を開く` → `…/:idを開く`); words after a space in a path (`/files/my annual report.pdf`) are kept
      as text.
-  4. **Credentials** (`user:pass@` before anything host-like, recognised or not: `admin:hunter2@intranet/app`,
-     `ssh deploy:Pa55w0rd@10.0.0.5`; `admin@` before a recognised host) are dropped. After a single-label host
-     (`intranet/…`, `server01:8080/…`), path segments that are long tokens (16+ letters and digits, or 20+
-     mixed-case letters) become `:id`; the paths of non-ASCII hosts are kept as written (a known limit).
+  4. **Credentials** are dropped: `user:pass@` when the user part is a name (not `mailto:`, `sip:`, `tel:`) and what
+     follows is a host in a URL (a path or a port after it, a recognised host) or the password looks like one (4+
+     characters with a digit or a symbol: `taro:hunter2@intranet`, `admin:hunter2@社内サーバ/app`,
+     `ssh deploy:Pa55w0rd@10.0.0.5`), wherever it starts (`、taro:…`, `接続先:taro:…`, `{taro:…}`, `「taro:…」`), also
+     with one space in the password before a path or port (`taro:hunter 2@db01/x`); `admin@` before a recognised
+     host. Never across a path separator (`node_modules/@types/node`, `packages/@scope/pkg` stay), and not
+     `Meeting:10:30@RoomA`, `app.py:12@main`, `Version:1.2@beta`, `Status:OK@server01`. After a single-label host
+     with a port or followed by a query (`server01:8080/…`, `intranet/x?…`), path segments that are long tokens (16+
+     letters and digits, or 20+ mixed-case letters) become `:id`; relative paths (`refs/heads/…`,
+     `src/LongName/x.cs`, `x/IMG_20261122_103015`) and the paths of non-ASCII hosts are kept as written.
   5. `javascript:` keeps nothing up to the next delimiter, `data:` only its media type.
 
   The rows of Chromium's address-bar dropdown (`OmniboxResultView` and the other `Omnibox…` classes, not the address

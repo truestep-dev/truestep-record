@@ -179,8 +179,8 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
   the names and titles the desktop sources record of that browser (tab strip items, the root pane "… - Microsoft
   Edge" in element paths, other windows' titles, the element table) have a known AI tab title replaced by the site's
   name, whichever tab is in front — only a whole name, a name that is the title followed by the browser's suffix
-  (" - Microsoft Edge", with " and N more pages" / a profile's name), or a tab-strip item followed by its states
-  (" - Audio playing", " - Part of group …"); never part of another name ("受注一覧 - 受注管理 - Microsoft Edge"
+  (" - Microsoft Edge", " — Mozilla Firefox Private Browsing", with " and N more pages", tab states and / or a
+  profile's name), or a tab-strip item followed by its states (" - Audio playing", " - Part of group …"); never part of another name ("受注一覧 - 受注管理 - Microsoft Edge"
   and "受注管理メニュー" stay for the title "受注管理"). When names are replaced, any one segment before
   " - Microsoft Edge" may be a profile's name (a custom profile "Taro" must not leak the title before the recorder
   learned it), so "受注管理 - 受注一覧 - Microsoft Edge" becomes "ChatGPT - 受注一覧 - Microsoft Edge" — the safer
