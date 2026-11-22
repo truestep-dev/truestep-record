@@ -511,7 +511,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// moniker names) lose anything path-like, and every other string is treated as a label.</summary>
     internal string? PayloadString(string key, string s) => key switch
     {
-        "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" or "since" or "aiTurn" or "windowRef" or "elementRef" or "via" => s,
+        "kind" or "hwnd" or "ownerRef" or "hash" or "textHash" or "keyboardLayout" or "address" or "since" or "aiTurn" or "windowRef" or "elementRef" or "via" or "enabledAt" or "cursor" => s,
         "tool" => s == "PrintScreen" ? s : Path.GetFileName(s.Replace('\\', '/')),
         "exe" or "ownerExe" => Path.GetFileName(s.Replace('\\', '/')),
         "oldPath" => PathOf(s),

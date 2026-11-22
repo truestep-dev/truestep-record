@@ -71,3 +71,11 @@ IsIconic
 MonitorFromWindow
 GetMonitorInfo
 MONITORINFO
+GetDlgItem
+LoadIcon
+LoadCursor
+GetCursorInfo
+CURSORINFO
+EnumDisplayMonitors
+GetDpiForSystem
+IsWow64Process

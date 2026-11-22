@@ -21,6 +21,8 @@ internal sealed class UiaWorker : IDisposable
         public required IUIAutomationCacheRequest NamesOnly;
         /// <summary>Name + control type with a live reference (dialog containers are queried further).</summary>
         public required IUIAutomationCacheRequest NamesLive;
+        /// <summary>RuntimeId only, with a live reference (uniqueness counting walks into the matches).</summary>
+        public required IUIAutomationCacheRequest Ids;
     }
 
     private sealed class Item(Func<Ctx, object?> work)
@@ -72,7 +74,7 @@ internal sealed class UiaWorker : IDisposable
             lock (Uia.InitLock)
             {
                 var auto = Uia.Automation();
-                ctx = new Ctx { Auto = auto, Cache = Uia.ElementCache(auto, live: true), NamesOnly = Uia.NamesCache(auto), NamesLive = Uia.NamesCache(auto, live: true) };
+                ctx = new Ctx { Auto = auto, Cache = Uia.ElementCache(auto, live: true), NamesOnly = Uia.NamesCache(auto), NamesLive = Uia.NamesCache(auto, live: true), Ids = Uia.IdsCache(auto) };
             }
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
@@ -177,6 +179,8 @@ internal static class Uia
         UiaIds.IsPassword, UiaIds.NativeWindowHandle, UiaIds.FrameworkId, UiaIds.IsValuePatternAvailable,
         UiaIds.IsExpandCollapsePatternAvailable, UiaIds.ExpandCollapseState, UiaIds.ItemStatus,
         UiaIds.IsInvokePatternAvailable, UiaIds.IsTogglePatternAvailable, UiaIds.IsSelectionItemPatternAvailable,
+        // replay facts (target): state and pattern availability as properties; patterns are never acquired
+        UiaIds.IsEnabled, UiaIds.IsOffscreen, UiaIds.IsScrollItemPatternAvailable, UiaIds.ValueIsReadOnly,
     ];
 
     /// <summary>The event's own element only (TreeScope_Element): one round trip, no tree walk (screenpipe #4350).
@@ -200,6 +204,80 @@ internal static class Uia
         return c;
     }
 
+    public static IUIAutomationCacheRequest IdsCache(IUIAutomation auto)
+    {
+        var c = auto.CreateCacheRequest();
+        c.AddProperty(UiaIds.RuntimeId);
+        c.TreeScope = TreeScope.TreeScope_Element;
+        c.AutomationElementMode = AutomationElementMode.AutomationElementMode_Full;
+        return c;
+    }
+
+    /// <summary>Counts of <c>uniqueness</c> and, when siblings were enumerated, the path with sibling indexes.</summary>
+    public sealed record UniquenessCounts(int? AutomationId, int? Name, int? Path, IReadOnlyList<Pipeline.PathStepInfo>? IndexedPath);
+
+    /// <summary>
+    /// W1 <c>uniqueness</c> of a clicked element (docs/event-schema.md#replay-facts): within its scope — the top-level
+    /// window, or for web content the page (the innermost Document above it) — the elements with the same control type
+    /// and the same AutomationId, the same Name (one <c>FindAll</c> over descendants each, with an id-only cache), and
+    /// those its path matches (<see cref="UniquenessCounter.CountPath"/>, children-only queries). Reads only; the caller
+    /// bounds it with a short timeout.
+    /// </summary>
+    public static UniquenessCounts Uniqueness(UiaWorker.Ctx c, IUIAutomationElement target, ElementInfo info, string? name,
+        long topLevelHwnd, bool webContent, IReadOnlyList<Pipeline.PathStepInfo>? path)
+    {
+        var walker = c.Auto.ControlViewWalker;
+        var chain = new List<(IUIAutomationElement el, string? id)>();
+        IUIAutomationElement? root = null;
+        var cur = walker.GetParentElementBuildCache(target, c.Cache);
+        chain.Add((target, info.RuntimeId));
+        for (int i = 0; cur != null && i < 24; i++)
+        {
+            var ci = Extract(cur);
+            chain.Add((cur, ci.RuntimeId));
+            if ((webContent && ci.ControlTypeId == UiaIds.DocumentType) || (!webContent && ci.NativeHwnd == topLevelHwnd)) { root = cur; break; }
+            cur = walker.GetParentElementBuildCache(cur, c.Cache);
+        }
+        if (root == null)
+        {
+            if (webContent || topLevelHwnd == 0) return new UniquenessCounts(null, null, null, null);
+            root = c.Auto.ElementFromHandle((nint)topLevelHwnd);
+            chain.Clear();
+            if (root == null) return new UniquenessCounts(null, null, null, null);
+        }
+        var type = c.Auto.CreatePropertyCondition(UiaIds.ControlType, info.ControlTypeId);
+        int? Count(int property, string? value)
+        {
+            if (string.IsNullOrEmpty(value) || info.ControlTypeId == 0) return null;
+            var found = root.FindAllBuildCache(TreeScope.TreeScope_Descendants,
+                c.Auto.CreateAndCondition(type, c.Auto.CreatePropertyCondition(property, value)), c.Ids);
+            return found?.Length ?? 0;
+        }
+        int? byId = Count(UiaIds.AutomationId, info.AutomationId);
+        int? byName = Count(UiaIds.Name, name);
+        int? byPath = null;
+        IReadOnlyList<Pipeline.PathStepInfo>? indexed = null;
+        if (path != null && chain.Count > 0)
+        {
+            // the element's own node at each step, outermost first (chain: target … root)
+            var own = chain.Take(chain.Count - 1).Reverse().Select(x => x.id).ToList();
+            var r = UniquenessCounter.CountPath(root, path, (node, step) =>
+            {
+                IUIAutomationCondition cond = c.Auto.CreatePropertyCondition(UiaIds.ControlType, UiaIds.ControlTypeId(step.ControlType));
+                if (!string.IsNullOrEmpty(step.AutomationId)) cond = c.Auto.CreateAndCondition(cond, c.Auto.CreatePropertyCondition(UiaIds.AutomationId, step.AutomationId));
+                else if (!string.IsNullOrEmpty(step.Name)) cond = c.Auto.CreateAndCondition(cond, c.Auto.CreatePropertyCondition(UiaIds.Name, step.Name));
+                var found = node.FindAllBuildCache(TreeScope.TreeScope_Children, cond, c.Ids);
+                int n = Math.Min(found?.Length ?? 0, UniquenessCounter.MaxLevelNodes + 1);
+                var list = new List<IUIAutomationElement>(n);
+                for (int k = 0; k < n; k++) list.Add(found!.GetElement(k));
+                return list;
+            }, node => node.GetCachedPropertyValue(UiaIds.RuntimeId) is int[] rid ? string.Join('.', rid) : null, own);
+            byPath = r.Count;
+            if (r.Steps.Zip(path).Any(p => p.First.Index != p.Second.Index)) indexed = r.Steps;
+        }
+        return new UniquenessCounts(byId, byName, byPath, indexed);
+    }
+
     private static string? Str(IUIAutomationElement e, int p) => e.GetCachedPropertyValue(p) is string s && s.Length > 0 ? s : null;
 
     /// <summary>Cached properties only: never a cross-process call.</summary>
@@ -219,10 +297,15 @@ internal static class Uia
         if (e.GetCachedPropertyValue(UiaIds.IsExpandCollapsePatternAvailable) is true && e.GetCachedPropertyValue(UiaIds.ExpandCollapseState) is int es)
             info.ExpandState = es;
         info.ItemStatus = Str(e, UiaIds.ItemStatus);
-        info.IsActionable = e.GetCachedPropertyValue(UiaIds.IsInvokePatternAvailable) is true
-                            || e.GetCachedPropertyValue(UiaIds.IsTogglePatternAvailable) is true
-                            || e.GetCachedPropertyValue(UiaIds.IsSelectionItemPatternAvailable) is true
-                            || e.GetCachedPropertyValue(UiaIds.IsExpandCollapsePatternAvailable) is true;
+        info.HasInvoke = e.GetCachedPropertyValue(UiaIds.IsInvokePatternAvailable) is true;
+        info.HasToggle = e.GetCachedPropertyValue(UiaIds.IsTogglePatternAvailable) is true;
+        info.HasSelectionItem = e.GetCachedPropertyValue(UiaIds.IsSelectionItemPatternAvailable) is true;
+        info.HasExpandCollapse = e.GetCachedPropertyValue(UiaIds.IsExpandCollapsePatternAvailable) is true;
+        info.HasScrollItem = e.GetCachedPropertyValue(UiaIds.IsScrollItemPatternAvailable) is true;
+        info.IsActionable = info.HasInvoke || info.HasToggle || info.HasSelectionItem || info.HasExpandCollapse;
+        if (e.GetCachedPropertyValue(UiaIds.IsEnabled) is bool enabled) info.IsEnabled = enabled;
+        if (e.GetCachedPropertyValue(UiaIds.IsOffscreen) is bool offscreen) info.IsOffscreen = offscreen;
+        if (info.HasValue && e.GetCachedPropertyValue(UiaIds.ValueIsReadOnly) is bool ro) info.IsReadOnly = ro;
         return info;
     }
 

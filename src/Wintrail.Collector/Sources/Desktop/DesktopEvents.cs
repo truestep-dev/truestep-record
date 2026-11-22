@@ -95,8 +95,10 @@ public static class DesktopEvents
     }
 
     /// <summary>Dialog payload: buttons = Button children, text = Text children (non-blank names, at most
-    /// <see cref="MaxDialogItems"/> in total), owner = the owning application, modal = the owner is disabled.</summary>
-    public static JsonObject DialogPayload(string? title, string? className, IEnumerable<DialogChild> children, RawApp? owner, bool? modal)
+    /// <see cref="MaxDialogItems"/> in total), owner = the owning application, modal = the owner is disabled; icon and
+    /// defaultButton (replay facts) when they could be read.</summary>
+    public static JsonObject DialogPayload(string? title, string? className, IEnumerable<DialogChild> children, RawApp? owner, bool? modal,
+        string? icon = null, string? defaultButton = null)
     {
         var buttons = new JsonArray();
         var text = new JsonArray();
@@ -118,13 +120,15 @@ public static class DesktopEvents
             o["owner"] = ow;
         }
         if (modal != null) o["modal"] = modal.Value;
+        if (icon != null) o["icon"] = icon;
+        if (!string.IsNullOrWhiteSpace(defaultButton)) o["defaultButton"] = defaultButton;
         return o;
     }
 
     /// <summary>A window / dialog event. <c>window_show</c> of a <c>#32770</c> window becomes <c>dialog_open</c>; dialog
     /// subjects get <c>d</c> refs. Window and dialog subjects have no topLevelRef (they are the top level).</summary>
     public static RawEvent Window(string source, DateTimeOffset t, string verb, WindowFact w, RefRegistry refs,
-        IEnumerable<DialogChild>? dialogChildren = null, RawApp? owner = null)
+        IEnumerable<DialogChild>? dialogChildren = null, RawApp? owner = null, (string? icon, string? defaultButton) dialogFacts = default)
     {
         bool dialog = verb is "dialog_open" or "dialog_close" || refs.IsDialog(w.Hwnd) || WinEventMap.IsDialogClass(w.ClassName);
         if (dialog && verb == "window_show") verb = "dialog_open";
@@ -135,7 +139,7 @@ public static class DesktopEvents
         };
         string? ownerRef = w.OwnerHwnd != 0 ? refs.TopLevel(w.OwnerHwnd) : null;
         JsonObject payload = verb is "dialog_open" or "dialog_close"
-            ? DialogPayload(w.Title, w.ClassName, dialogChildren ?? [], owner, w.OwnerDisabled)
+            ? DialogPayload(w.Title, w.ClassName, dialogChildren ?? [], owner, w.OwnerDisabled, dialogFacts.icon, dialogFacts.defaultButton)
             : WindowPayload(w.Hwnd, ownerRef, w.OwnerHwnd != 0 ? w.OwnerDisabled : null);
         return new RawEvent(source, t, verb, subject)
         {

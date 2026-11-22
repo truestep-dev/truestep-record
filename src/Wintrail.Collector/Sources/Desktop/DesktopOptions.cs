@@ -75,5 +75,17 @@ public sealed class DesktopOptions
     /// On by default; these tools need not be in the allow list (their clipboard is recorded as formats and number only).</summary>
     public bool ObserveCaptures { get; init; } = true;
 
+    /// <summary>Count <c>uniqueness</c> of clicked elements (docs/event-schema.md#replay-facts): a few UIA FindAll
+    /// queries under the clicked element's window (or page) per click, on the click worker, bounded by
+    /// <see cref="UniquenessTimeout"/>. On by default.</summary>
+    public bool CountUniqueness { get; init; } = true;
+    public TimeSpan UniquenessTimeout { get; init; } = TimeSpan.FromMilliseconds(150);
+    /// <summary>After a counting timeout, the application is not counted again for this long.</summary>
+    public TimeSpan UniquenessBackoff { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Poll the cursor shape for <c>busy_start</c> / <c>busy_end</c> (wait / app-starting cursor over the
+    /// foreground application for at least 300 ms). 0 = off.</summary>
+    public TimeSpan BusyPoll { get; init; } = TimeSpan.FromMilliseconds(100);
+
     public Action<string> Log { get; init; } = static _ => { };
 }

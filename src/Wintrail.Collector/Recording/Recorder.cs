@@ -138,6 +138,7 @@ public sealed class Recorder : IDisposable
                 Log = log,
             });
             sources.Add(browser);
+            desktop.PageReports = pid => browser.HasConnection(pid); // the page counts uniqueness for web content itself
 
             store.Log ??= log;
             // the lists captures for context packs follow (docs/context.md): the same as this recording's
@@ -164,6 +165,9 @@ public sealed class Recorder : IDisposable
                 WaitForPage = e => e.App is { Pid: > 0 } a && browser.HasConnection(a.Pid),
                 // a hook copy waits for the page's copy only on an AI chat page with a working adapter
                 WaitForPageCopy = e => e.App is { Pid: > 0 } a && browser.HasActiveAiPage(a.Pid),
+                // replay facts: where the recording is made, and each application's version (docs/event-schema.md#replay-facts)
+                Environment = OperatingSystem.IsWindows() ? Wintrail.Collector.Sources.Desktop.Os.ReplayOs.Environment : null,
+                AppVersion = OperatingSystem.IsWindows() ? Wintrail.Collector.Sources.Desktop.Os.ReplayOs.AppVersion : null,
                 Log = log,
             };
             var recorder = new Recorder(@lock, () => store.OpenWriter(id, new StoreWriterOptions { Retention = config.Retention with { AllowValuesApps = string.Join(",", config.ValueApps) }, Log = log }), Options, id, store, sources);

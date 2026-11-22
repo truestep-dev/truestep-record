@@ -117,7 +117,7 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         JsonObject Payload(string? property) => new JsonObject { ["kind"] = "Element", ["property"] = property, ["frameworkId"] = "DOM" }.WithoutNulls();
         return verb switch
         {
-            "click" or "double_click" => ev0 with { Payload = new JsonObject { ["kind"] = "Input" } },
+            "click" or "double_click" => ev0 with { Payload = ReplayFacts.WithFacts(new JsonObject { ["kind"] = "Input" }, Uniqueness(ev["uniq"]), Target(ev["target"])) },
             "invoke" or "submit" or "focus" => ev0 with { Payload = Payload(null) },
             "value_change" => ev0 with
             {
@@ -258,6 +258,28 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
             HasContentNames = hasContent, LabelOnlyName = hasContent ? labelName : null, LabelOnlyPath = hasContent ? labelPath : null,
         };
     }
+
+    /// <summary>W1 <c>uniqueness</c> as the content script counted it in the page (<c>{automationId?, name?, path?}</c>,
+    /// whole numbers, capped at 2); anything else is dropped.</summary>
+    internal static JsonObject? Uniqueness(JsonNode? n)
+    {
+        if (n is not JsonObject o) return null;
+        int? Count(string key) => Num(o[key]) is { } v && v >= 0 ? (int)Math.Min(v, ReplayFacts.Cap) : null;
+        return ReplayFacts.Uniqueness(Count("automationId"), Count("name"), Count("path"));
+    }
+
+    /// <summary>W2 <c>target</c> as the content script read it from the DOM (<c>{enabled, offscreen, readOnly?,
+    /// patterns}</c>); malformed = dropped, unknown pattern names are left out.</summary>
+    internal static JsonObject? Target(JsonNode? n)
+    {
+        if (n is not JsonObject o || Bool(o["enabled"]) is not { } enabled || Bool(o["offscreen"]) is not { } offscreen) return null;
+        var patterns = o["patterns"] is JsonArray a
+            ? a.Take(10).Select(p => Str(p, 20)).OfType<string>().Where(ReplayFacts.PatternNames.Contains)
+            : [];
+        return ReplayFacts.Target(enabled, offscreen, Bool(o["readOnly"]), patterns);
+    }
+
+    private static bool? Bool(JsonNode? n) => n is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
 
     /// <summary>Tabs are keyed by browser kind as well as pid: when the host could not find the browser process (pid 0),
     /// Chrome's tab 5 and Edge's tab 5 must still differ. (Fusion with the hook's click needs the real pid.)</summary>

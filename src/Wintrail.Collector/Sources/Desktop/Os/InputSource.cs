@@ -397,10 +397,15 @@ public sealed class InputSource(DesktopContext context) : ISource
         var topClass = Win.ClassName(top);
         var topRef = context.Refs.TopLevel(top, topClass);
         RawSubject subject;
+        System.Text.Json.Nodes.JsonObject? target = null, uniqueness = null;
         if (res != null && res.Info.Pid == pid)
         {
             subject = DesktopEvents.ElementSubject(res.Info, context.Refs, topRef, exe, topClass, app?.Title) with { AncestorRefs = [.. res.Inner, .. res.Ancestors] };
             context.Refs.NoteTopLevel(subject.Ref!, top);
+            target = TargetFacts.Of(res.Info);
+            (uniqueness, var countPartial) = CountUniqueness(res, subject, pid, top, worker);
+            partial ??= countPartial;
+            if (context.Refs.PathOf(subject.Ref!) is { } indexed) subject = subject with { Path = indexed }; // sibling indexes learned while counting
         }
         else subject = WindowSubject(top);
         return new RawEvent(SourceNames.Input, t, verb, subject)
@@ -408,8 +413,30 @@ public sealed class InputSource(DesktopContext context) : ISource
             App = app == null ? null : app with { Tech = AppTechMap.Classify(topClass, res?.Info.FrameworkId) },
             AlsoFrom = res != null ? [SourceNames.Uia] : [],
             PartialReason = partial,
-            Payload = DesktopEvents.InputPayload(null),
+            Payload = ReplayFacts.WithFacts(DesktopEvents.InputPayload(null), uniqueness, target),
         };
+    }
+
+    /// <summary>W1 <c>uniqueness</c> of a clicked element (docs/event-schema.md#replay-facts), on the click worker with a
+    /// short timeout. Not counted: when turned off, for a slow application or one where counting timed out recently,
+    /// and for web content whose page reports its own clicks (the browser probe counts in the page). On a timeout the
+    /// click carries no <c>uniqueness</c> and <c>partialReason</c> = <c>uniqueness_timeout</c>.</summary>
+    private (System.Text.Json.Nodes.JsonObject? counts, string? partial) CountUniqueness(Resolved res, RawSubject subject, int pid, nint top, UiaWorker worker)
+    {
+        var now = context.Clock();
+        if (!_opt.CountUniqueness || res.Live is not Interop.UIAutomationClient.IUIAutomationElement live || subject.Ref is not { } r) return (null, null);
+        bool web = context.Refs.IsWebContent(r);
+        if ((web && context.PageReports(pid)) || !context.MayCount(pid, now) || context.Ping.IsSlow(pid, now)) return (null, null);
+        var path = context.Refs.Describe(r)?.Path;
+        var info = res.Info;
+        var name = subject.Name;
+        if (!worker.TryRun(c => Uia.Uniqueness(c, live, info, name, top, web, path), out var u, out var err, _opt.UniquenessTimeout) || u == null)
+        {
+            if (err == "uia_timeout") context.CountTimedOut(pid, now);
+            return (null, err == "uia_timeout" ? "uniqueness_timeout" : null);
+        }
+        if (u.IndexedPath != null) context.Refs.SetPath(r, u.IndexedPath, web);
+        return (ReplayFacts.Uniqueness(u.AutomationId, u.Name, u.Path), null);
     }
 
     // ------------------------------------------------------------------ screen captures (docs/lineage.md#screen-captures)
