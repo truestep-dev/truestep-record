@@ -55,7 +55,7 @@ jobs:
           Copy-Item LICENSE, THIRD-PARTY-NOTICES.md, README.md, README.ja.md $out
           Get-ChildItem $out -Filter *.pdb | Remove-Item
           # XML documentation is not published (Directory.Build.props); fail rather than ship it if that ever changes
-          if (Get-ChildItem $out -Filter *.xml) { Write-Error "XML documentation files in $out"; exit 1 }
+          if (Get-ChildItem $out -Filter *.xml -Recurse) { Write-Error "XML documentation files in $out"; exit 1 }
           # TODO: sign the executables here (signtool / Azure Trusted Signing) before zipping.
           Compress-Archive -Path "$out/*" -DestinationPath "$out.zip"
 
