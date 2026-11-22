@@ -179,9 +179,9 @@ public class ReplayFactsTests
         ((JsonObject)shadow["el"]!)["inShadow"] = true;
         var ss = map.Map(shadow, BrowserEventMapTests.Edge)!.Subject;
         Assert.Equal((true, (int?)null), (ss.InShadow, ss.IdCount));
-        // tab_leave: no URL needed, no tab ref, no title — the recorder's window mapping only
+        // tab_leave: no URL needed, no title — the tab that left, for the recorder's window mapping only
         var leave = map.Map(new JsonObject { ["verb"] = "tab_leave", ["t"] = BrowserEventMapTests.Ms(BrowserEventMapTests.Now), ["tab"] = 99, ["doc"] = "" }, BrowserEventMapTests.Edge)!;
-        Assert.Equal(("tab_leave", (string?)null, (string?)null), (leave.Verb, leave.Subject.Ref, leave.App!.Title));
+        Assert.Equal(("tab_leave", 't', (string?)null, (string?)null), (leave.Verb, leave.Subject.Ref![0], leave.Subject.Url, leave.App!.Title)); // the tab that left
         Assert.Equal("d1", With(1).Document);
         Assert.Equal(0L, With(1).Frame);
     }

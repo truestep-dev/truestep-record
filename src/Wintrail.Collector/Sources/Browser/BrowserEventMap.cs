@@ -67,10 +67,10 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         if (verb == null || !Verbs.Contains(verb)) return null;
         if (verb == TabLeave)
         {
-            // a tab the probe does not report came to the front: no URL, no title, no tab ref — only for the recorder's
-            // window ↔ tab mapping (ElementAliases); never written
-            if (Num(ev["tab"]) is null) return null;
-            return new RawEvent(SourceNames.Browser, TimeOf(ev["t"], clock()).time, TabLeave, new RawSubject("Window"))
+            // a reported tab is no longer in front of its window: no URL, no title — only for the recorder's window ↔
+            // tab mapping (ElementAliases drops the windows linked to that tab); never written
+            if (Num(ev["tab"]) is not { } leftTab) return null;
+            return new RawEvent(SourceNames.Browser, TimeOf(ev["t"], clock()).time, TabLeave, new RawSubject("Window") { Ref = TabRef(client, leftTab) })
             {
                 App = new RawApp(client.Pid, client.Exe, null, "Chromium"),
             };

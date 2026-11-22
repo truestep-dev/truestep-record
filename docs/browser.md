@@ -118,7 +118,7 @@ polling of the page.
 | Fact | DOM signal | Verb | Notes |
 |---|---|---|---|
 | page shown | content script start (a prerendered page: once it is activated), `pageshow` (back/forward cache), Navigation API `navigatesuccess` / `popstate` / `hashchange` for single-page applications when the reduced URL (path or `#/` route) changes | `navigate` | URL reduced (below); title redacted |
-| tab activated | `chrome.tabs.onActivated`, `chrome.windows.onFocusChanged` (service worker) | `tab_activate` | only for tabs on allowed origins (the extension cannot even read other tabs' URLs: no `tabs` permission); for any other tab only `tab_leave` (tab id and time; also when the active tab starts loading a site that is not allowed), which the recorder uses for its window ↔ tab mapping and never writes |
+| tab activated | `chrome.tabs.onActivated`, `chrome.windows.onFocusChanged` (service worker) | `tab_activate` | only for tabs on allowed origins (the extension cannot even read other tabs' URLs: no `tabs` permission); `tab_leave` for the reported tab that was in front before (tab id and time; also when the active tab starts loading a site that is not allowed), which the recorder uses for its window ↔ tab mapping and never writes |
 | title changed | `MutationObserver` on `<title>` | `title_change` | redacted like window titles; debounced 1 s |
 | mouse click | `click` with `isTrusted` and `detail ≥ 1`; time = the preceding `pointerdown` on it | `click` (`detail` 1, 3, …), `double_click` (`detail` 2, 4, …: the second press, as the input hook classifies it; the `dblclick` event is not used) | the element is described, not the pointer position; with the [replay facts](#replay-facts-of-a-click) `uniq` and `target` |
 | keyboard activation | `click` with `isTrusted` and `detail = 0` (Enter / Space on a button or link) | `invoke` | the hook already reports the key |
@@ -351,15 +351,17 @@ different elements under one ref) is worse for a replaying consumer than two ref
 * **Which tab a window shows — direct evidence only.** A title is never enough (a tab on a site that is not allowed
   is unknown to the recorder and can have the same title). A browser window (`w…`) is mapped to a tab only:
   1. by a click both the input hook (in that window) and the page (in that tab) reported, or
-  2. by the probe's `tab_activate`, `focus` or click in a tab of that browser process while that window is the
-     foreground window (the events are compared in time order, after the reorder hold);
+  2. by the probe's `tab_activate`, `focus` or click in a tab of that browser process within 2 s after that window
+     came to the front (the same switch seen from both sides; compared in time order, after the reorder hold). A link
+     made by a fused click is not replaced this way;
 
   and only while the window's title shows the tab's title: equal, or followed by one of Chromium's literal suffixes
   (`" - Google Chrome"`, `" - Microsoft Edge"` also with Edge's zero-width space, optionally after `" and 2 more pages"`
   / `"、他 2 ページ"`; no profile segment, no other tail). The mapping is dropped when the window's title stops
-  showing the tab's, when the window is destroyed, and on `tab_leave`: the service worker reports (tab id and time
-  only, never written) that a tab it does not report came to the front, or that the active tab started loading a site
-  that is not allowed. Without a mapping: no tab `topLevelRef`, no matching by id, name or path (a fused click still
+  showing the tab's, when the window is destroyed, and on `tab_leave` for that tab: the service worker reports (tab id
+  and time only, not rate-limited, never written) that a reported tab is no longer in front of its window — another
+  tab came to the front (reported or not), or it started loading a site that is not allowed. Every window linked to
+  that tab loses its link. Without a mapping: no tab `topLevelRef`, no matching by id, name or path (a fused click still
   aliases: it carries both sides itself).
 * **Which page.** The UI Automation element's page `Document` must be named exactly like the tab's title (both
   redacted alike) — DevTools, side panels and other pages are not.
@@ -377,7 +379,10 @@ different elements under one ref) is worse for a replaying consumer than two ref
      page said the id is unique in its document: every element description carries `idCount` (1, or 2 = two or
      more; `querySelectorAll('[id="…"]')` over the document and its open shadow roots, within 5 ms), and an element
      without it (an older extension, a failed query, the budget exceeded) or inside a shadow root (`inShadow`: its id
-     is unique only there) is not matched by id.
+     is unique only there) is not matched by id. **Closed** shadow roots cannot be read by an extension: an id
+     repeated inside one is not counted, so an element of the document whose id is also used inside a closed shadow
+     root can still be counted unique. Such ids are rare (closed roots belong to self-contained widgets), but it is a
+     known limit.
 
   A rule by the same page-relative path or name exists, but it needs UI Automation's own count of 1 as well, and
   browsers are not counted on the desktop: **in practice only rules 1 and 2 make aliases.**

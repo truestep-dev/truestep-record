@@ -4,8 +4,8 @@
 export type Verb =
   | 'navigate'
   | 'tab_activate'
-  /** Service worker: a tab the probe does not report (another site) came to the front, or the active tab left an
-   * allowed site. Only the tab id and the time; tells the recorder that its window no longer shows a known tab. */
+  /** Service worker: this reported tab is no longer in front of its window (an unreported tab came to the front, or it
+   * started loading a site that is not allowed). Only the tab id and the time; the recorder drops its window links. */
   | 'tab_leave'
   | 'title_change'
   | 'click'

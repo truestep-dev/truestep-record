@@ -115,14 +115,14 @@ public class ElementIdentityTests
         Assert.True(BrowserTabs.TitleMatches("受注 1234567 - 受注管理 - Google Chrome", PageTitle)); // compared redacted
     }
 
-    private static FusedEvent Foreground(string window = "w9", string title = "受注 1234567 - 受注管理 - Microsoft Edge", double at = -3) =>
+    private static FusedEvent Foreground(string window = "w9", string title = "受注 1234567 - 受注管理 - Microsoft Edge", double at = -6) =>
         new(new RawEvent(SourceNames.WinEvent, T0.AddSeconds(at), "foreground", new RawSubject("Window") { Ref = window, Name = title }) { App = EdgeWindow with { Title = title } },
             [SourceNames.WinEvent], 1);
 
     private static FusedEvent Fused(RawEvent e) => new(e, [e.Source], 1);
 
-    private static RawEvent TabLeave(double at) =>
-        new(SourceNames.Browser, T0.AddSeconds(at), "tab_leave", new RawSubject("Window")) { App = Edge with { Title = null } };
+    private static RawEvent TabLeave(double at, string tab = "t1") =>
+        new(SourceNames.Browser, T0.AddSeconds(at), "tab_leave", new RawSubject("Window") { Ref = tab }) { App = Edge with { Title = null } };
 
     [Fact]
     public void ATitleAloneNeverMapsAWindowToATab()
@@ -160,6 +160,51 @@ public class ElementIdentityTests
         c.Apply(Foreground(title: "Other page - Microsoft Edge"));
         c.Apply(Fused(Tab()));
         Assert.Null(c.TabOfWindow("w9"));
+    }
+
+    [Fact]
+    public void OnlyATabActivationRightAfterTheWindowCameToTheFrontLinksIt()
+    {
+        foreach (var (fgAt, linked) in new[] { (-6.0, true), (-8.0, false), (-4.0, false) }) // 1 s after; 3 s after; before it
+        {
+            var a = new ElementAliases(new Catalog().Web("e4"));
+            a.Learn(Tab());
+            a.Apply(Foreground(at: fgAt));
+            a.Apply(Fused(Tab()));                                     // at -5
+            Assert.Equal(linked ? "t1" : null, a.TabOfWindow("w9"));
+        }
+    }
+
+    [Fact]
+    public void ATabLeaveDropsEveryWindowLinkedToThatTabOnly()
+    {
+        var a = new ElementAliases(new Catalog().Web("e4"));
+        a.Learn(Tab());
+        a.Apply(Foreground("w9"));
+        a.Apply(Fused(Tab()));
+        var other = Tab() with { Subject = Tab().Subject with { Ref = "t2", Name = "Other" }, App = Edge with { Title = "Other" }, Time = T0.AddSeconds(-2) };
+        a.Learn(other);
+        a.Apply(Foreground("w7", "Other - Microsoft Edge", at: -2.5));
+        a.Apply(Fused(other));
+        Assert.Equal(("t1", "t2"), (a.TabOfWindow("w9"), a.TabOfWindow("w7")));
+        a.Apply(Fused(TabLeave(-1, "t1")));                       // w7 is in front, but t1 is the tab that left
+        Assert.Equal(((string?)null, "t2"), (a.TabOfWindow("w9"), a.TabOfWindow("w7")));
+    }
+
+    [Fact]
+    public void AFusedClickLinkIsNotReplacedByAForegroundGuess()
+    {
+        var a = new ElementAliases(new Catalog().Web("e4"));
+        a.Learn(Tab());
+        var t3 = Tab() with { Subject = Tab().Subject with { Ref = "t3" }, Time = T0.AddSeconds(2) }; // same title, another tab
+        a.Learn(t3);
+        a.Apply(Foreground(at: -10));
+        var click = Dom("click");
+        a.Apply(new FusedEvent(click with { Subject = click.Subject with { FusedWith = new RawSubject("Element") { Ref = "e4", TopLevelRef = "w9", ControlType = "Button", Name = "請求書発行" } } },
+            [SourceNames.Browser, SourceNames.Input], 1));
+        a.Apply(Foreground(at: 1.5));
+        a.Apply(Fused(t3));
+        Assert.Equal("t1", a.TabOfWindow("w9"));
     }
 
     [Fact]
@@ -442,7 +487,7 @@ public class ElementIdentityTests
         {
             Foreground().Event,
             Tab() with { Subject = Tab().Subject with { Url = "https://orders.example.com/orders/:id" } },
-            TabLeave(-0.5) with { Time = T0.AddSeconds(-4) },        // internal: never written
+            TabLeave(-4, "t8"),                                      // another tab left: internal, never written
             Dom("click", payload: ClickWith(id: 1, name: 1, path: 1)),
             // the catalog knows e4 is the page's content; the event itself does not say so (a UIA subscription event)
             new(SourceNames.Uia, T0.AddMilliseconds(40), "invoke", new RawSubject("Element") { Ref = "e4", TopLevelRef = "w9", ControlType = "Button", AutomationId = "issue" }) { App = EdgeWindow },

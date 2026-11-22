@@ -193,8 +193,15 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
     // ---- which tab a browser window shows: direct evidence only ----
 
     private readonly Dictionary<string, string> _windowTab = [];
+    /// <summary>Windows whose link came from a fused click: a later foreground-based link does not replace it (a fused
+    /// click does, and so does losing the link).</summary>
+    private readonly HashSet<string> _fusedLinks = [];
     private readonly Dictionary<string, string> _windowTitle = [];
-    private (string window, int pid)? _foreground;
+    private (string window, int pid, DateTimeOffset at)? _foreground;
+
+    /// <summary>A tab_activate / focus / click links the window in front only when that window came to the front at
+    /// most this long before it (the browser's own report of the same switch).</summary>
+    public static readonly TimeSpan ForegroundLink = TimeSpan.FromSeconds(2);
 
     /// <summary>The window ↔ tab mappings made so far (tests, health).</summary>
     public string? TabOfWindow(string windowRef) => _windowTab.GetValueOrDefault(windowRef);
@@ -213,20 +220,27 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         if (s.Ref is { } w && (s.Kind is "Window" or "Dialog") && e.Source != SourceNames.Browser)
         {
             if (!string.IsNullOrEmpty(s.Name)) Remember(_windowTitle, w, s.Name);
-            if (e.Verb == "foreground" && e.App is { } fa) _foreground = (w, fa.Pid);
-            if (e.Verb == "window_destroy") { _windowTab.Remove(w); _windowTitle.Remove(w); }
+            if (e.Verb == "foreground" && e.App is { } fa) _foreground = (w, fa.Pid, e.Time);
+            if (e.Verb == "window_destroy") { _windowTab.Remove(w); _windowTitle.Remove(w); _fusedLinks.Remove(w); }
         }
         if ((e.Source != SourceNames.Browser && !f.Sources.Contains(SourceNames.Browser)) || e.App is not { } app) return;
+        if (TabOf(s) is not { } tab) return;
         if (e.Verb == Sources.Browser.BrowserEventMap.TabLeave)
         {
-            if (_foreground is { } fg && fg.pid == app.Pid) _windowTab.Remove(fg.window);
+            // that tab is no longer in front: no window shows it now
+            foreach (var linked in _windowTab.Where(kv => kv.Value == tab).Select(kv => kv.Key).ToList()) { _windowTab.Remove(linked); _fusedLinks.Remove(linked); }
             return;
         }
-        if (TabOf(s) is not { } tab) return;
         // (a) a click both sides reported: the hook's window shows the page's tab
-        if (s.FusedWith?.TopLevelRef is { } hookWindow && hookWindow.StartsWith('w')) Map(hookWindow, tab, app.Pid);
-        // (b) the tab came to the front, or the user acted in it, while a window of that browser was in front
-        else if (e.Verb is "tab_activate" or "focus" or "click" or "double_click" && _foreground is { } fg && fg.pid == app.Pid && fg.window.StartsWith('w'))
+        if (s.FusedWith?.TopLevelRef is { } hookWindow && hookWindow.StartsWith('w'))
+        {
+            Map(hookWindow, tab, app.Pid);
+            if (_windowTab.ContainsKey(hookWindow)) { if (_fusedLinks.Count > 4096) _fusedLinks.Clear(); _fusedLinks.Add(hookWindow); }
+        }
+        // (b) the tab came to the front, or the user acted in it, right after a window of that browser came to the front
+        // (the same switch seen from both sides); a fused click (a) is the stronger evidence and is preferred
+        else if (e.Verb is "tab_activate" or "focus" or "click" or "double_click" && _foreground is { } fg && fg.pid == app.Pid
+                 && fg.window.StartsWith('w') && e.Time >= fg.at && e.Time - fg.at <= ForegroundLink && !_fusedLinks.Contains(fg.window))
             Map(fg.window, tab, app.Pid);
     }
 
@@ -252,6 +266,7 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         var title = app.Title ?? _windowTitle.GetValueOrDefault(window);
         if (title != null && _tabs.TitleOf(app.Pid, tab) is { Length: > 0 } tt && BrowserTabs.TitleMatches(title, tt)) return tab;
         _windowTab.Remove(window);
+        _fusedLinks.Remove(window);
         return null;
     }
 
