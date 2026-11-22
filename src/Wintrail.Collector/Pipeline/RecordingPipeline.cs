@@ -96,7 +96,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             TitleForTabs = options.Privacy.AiTabTitles is { } aiTitles ? (app, title) => aiTitles.Scrub(aiTitles.StoreKey(app.Exe, app.Pid), title) : null,
         };
         // a field is its element's canonical ref (a web element seen by UI Automation and by the probe is one field)
-        var settle = new ValueSettle(privacy.KeepsValueText, options.ValueSettleGap, e => e.Subject.Ref is { } r ? identity.CanonicalOf(r) : e.Subject.Key, options.Monotonic);
+        var settle = new ValueSettle(privacy.KeepsValueText, options.ValueSettleGap, elapsed: options.Monotonic);
         var lag = new LagTracker();
         var enabled = new EnabledTracker(identity.AliasesOf);
         var apps = new AppSeenTracker(options.AppVersion);
@@ -109,9 +109,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
 
         void Emit(FusedEvent f)
         {
-            f = WithKnownPath(f, options.Elements);
-            if (f.TitleNeutralized) f = f with { Event = FusionStage.Untitled(f.Event) };
-            f = linker.Apply(enabled.Apply(identity.Apply(f)));
+            f = linker.Apply(enabled.Apply(f));
             foreach (var r in identity.TakeChanged()) elements?.Touch(r); // aliases changed: save the entry again
             if (f.Event.Verb == Sources.Browser.BrowserEventMap.TabLeave) return; // internal: the window ↔ tab mapping only
             if (privacy.Apply(f) is not { } ok) return;
@@ -145,7 +143,9 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                 // a lock settles nothing: what was settled before it (fusion releases in time order: nothing older than
                 // the lock is still in fusion) is decided first, the rest is cut
                 if (EndsValuePermission(f.Event.Verb)) Cut(f.Event.Time);
-                foreach (var s in settle.Push(f)) Emit(s);
+                var withPath = WithKnownPath(f, options.Elements);
+                if (withPath.TitleNeutralized) withPath = withPath with { Event = FusionStage.Untitled(withPath.Event) };
+                foreach (var s in settle.Push(identity.Apply(withPath))) Emit(s);
             }
         }
         // a cut: first the values the watermark settles now (at most <paramref name="upTo"/>), then the rest not settled

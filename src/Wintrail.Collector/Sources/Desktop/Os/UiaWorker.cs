@@ -199,7 +199,7 @@ internal static class Uia
         UiaIds.RuntimeId, UiaIds.ProcessId, UiaIds.ControlType, UiaIds.Name, UiaIds.AutomationId, UiaIds.ClassName,
         UiaIds.IsPassword, UiaIds.NativeWindowHandle, UiaIds.FrameworkId, UiaIds.IsValuePatternAvailable,
         UiaIds.IsExpandCollapsePatternAvailable, UiaIds.ExpandCollapseState, UiaIds.ItemStatus,
-        UiaIds.IsInvokePatternAvailable, UiaIds.IsTogglePatternAvailable, UiaIds.IsSelectionItemPatternAvailable,
+        UiaIds.IsInvokePatternAvailable, UiaIds.IsTogglePatternAvailable, UiaIds.IsSelectionItemPatternAvailable, UiaIds.SelectionItemIsSelected,
         // replay facts (target): state and pattern availability as properties; patterns are never acquired
         UiaIds.IsEnabled, UiaIds.IsOffscreen, UiaIds.IsScrollItemPatternAvailable, UiaIds.ValueIsReadOnly,
     ];
@@ -295,6 +295,8 @@ internal static class Uia
         info.HasInvoke = e.GetCachedPropertyValue(UiaIds.IsInvokePatternAvailable) is true;
         info.HasToggle = e.GetCachedPropertyValue(UiaIds.IsTogglePatternAvailable) is true;
         info.HasSelectionItem = e.GetCachedPropertyValue(UiaIds.IsSelectionItemPatternAvailable) is true;
+        if (info.HasSelectionItem && e.GetCachedPropertyValue(UiaIds.SelectionItemIsSelected) is bool selected)
+            info.IsSelected = selected;
         info.HasExpandCollapse = e.GetCachedPropertyValue(UiaIds.IsExpandCollapsePatternAvailable) is true;
         info.HasScrollItem = e.GetCachedPropertyValue(UiaIds.IsScrollItemPatternAvailable) is true;
         info.IsActionable = info.HasInvoke || info.HasToggle || info.HasSelectionItem || info.HasExpandCollapse;

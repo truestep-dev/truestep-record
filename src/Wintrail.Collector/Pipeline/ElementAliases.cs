@@ -135,11 +135,14 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
     private readonly BrowserTabs _tabs = new();
     /// <summary>Per tab: the last few documents it showed, oldest first.</summary>
     private readonly Dictionary<string, List<Span>> _dom = [];
-    private readonly Dictionary<string, (string dom, Rule rule)> _canonical = [];
+    private readonly Dictionary<string, (string dom, Rule rule, string tab)> _canonical = [];
     private readonly Dictionary<string, List<string>> _aliases = [];
     private readonly HashSet<string> _banned = [];
     private readonly HashSet<string> _domRefs = [];
     private readonly HashSet<string> _changed = [];
+
+    // The reorder hold can make a close's activation available before the desktop focus is emitted.
+    private readonly List<(int pid, DateTimeOffset time, string tab, string verb, string? title)> _tabTransitions = [];
 
     public BrowserTabs Tabs => _tabs;
 
@@ -173,6 +176,11 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
     {
         if (e.Source != SourceNames.Browser || TabOf(e.Subject) is not { } tab) return;
         var s = e.Subject;
+        if (e.App is { } browser && (e.Verb is "tab_activate" or "tab_leave" || e.Verb == "navigate" && s.Frame == 0))
+        {
+            _tabTransitions.Add((browser.Pid, e.Time, tab, e.Verb, s.Name ?? browser.Title));
+            if (_tabTransitions.Count > 512) _tabTransitions.RemoveAt(0);
+        }
         if (e.App is { } app && e.Verb != "ai_answer")
             _tabs.Note(app.Pid, tab, s.Kind == "Window" ? s.Name ?? app.Title : app.Title, e.Time, activated: e.Verb == "tab_activate");
         if (s.Frame is not 0 || string.IsNullOrEmpty(s.Document)) return; // iframes are not matched; tab_activate has no document
@@ -213,73 +221,172 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
 
     // ---- which tab a browser window shows: direct evidence only ----
 
-    private readonly Dictionary<string, string> _windowTab = [];
-    /// <summary>Windows whose link came from a fused click: a later foreground-based link does not replace it (a fused
-    /// click does, and so does losing the link).</summary>
-    private readonly HashSet<string> _fusedLinks = [];
-    private readonly Dictionary<string, string> _windowTitle = [];
-    /// <summary>The profile segment of a linked window's title when it was linked ("" = none).</summary>
-    private readonly Dictionary<string, string> _windowProfile = [];
-    private (string window, int pid, DateTimeOffset at)? _foreground;
+    private sealed record WindowLink(string Tab, string Profile, string Title, DateTimeOffset? MismatchSince = null);
 
-    /// <summary>A tab_activate / focus / click links the window in front only when that window came to the front at
-    /// most this long before it (the browser's own report of the same switch).</summary>
+    private readonly Dictionary<string, WindowLink> _windowLinks = [];
+    private readonly Dictionary<string, string> _windowTitle = [];
+    private (string window, int pid, DateTimeOffset at)? _foreground;
+    private sealed record TabSwitch(string Window, DateTimeOffset At, string? OldTitle, bool Closing,
+        string? PendingTab = null, string? PendingTitle = null);
+
+    private TabSwitch? _tabSwitch;
+
+    /// <summary>The maximum event-time gap for pairing a desktop switch with a browser activation.</summary>
     public static readonly TimeSpan ForegroundLink = TimeSpan.FromSeconds(2);
 
     /// <summary>The window ↔ tab mappings made so far (tests, health).</summary>
-    public string? TabOfWindow(string windowRef) => _windowTab.GetValueOrDefault(windowRef);
+    public string? TabOfWindow(string windowRef) => _windowLinks.GetValueOrDefault(windowRef)?.Tab;
 
-    /// <summary>
-    /// Evidence about which tab a browser window shows, from events in time order. Title equality is required but never
-    /// enough: a window is mapped to a tab only (a) by a click the hook (in that window) and the page (in that tab) both
-    /// reported, or (b) by the probe's <c>tab_activate</c> / <c>focus</c> / click in a tab of the browser process whose
-    /// window is in front at that moment. A <c>tab_leave</c> (a tab the probe does not report came to the front, or the
-    /// probe's tab left the front) or the window's destruction drops the mapping; while the window's title does not show
-    /// the tab's title the mapping is not used (<see cref="WindowTab"/>).
-    /// </summary>
+    private void DropLink(string window)
+    {
+        _windowLinks.Remove(window);
+        if (_foreground is { } fg && fg.window == window)
+            _foreground = (window, fg.pid, DateTimeOffset.MinValue);
+    }
+
     private void Observe(FusedEvent f)
     {
         var e = f.Event;
         var s = e.Subject;
-        if (s.Ref is { } w && (s.Kind is "Window" or "Dialog") && e.Source != SourceNames.Browser)
+        if (e.App is not { } app) return;
+        if (_tabSwitch is { } expired && e.Time - expired.At > ForegroundLink)
+            _tabSwitch = null;
+        if (e.Source != SourceNames.Browser && !f.Sources.Contains(SourceNames.Browser))
         {
-            if (!string.IsNullOrEmpty(s.Name)) Remember(_windowTitle, w, s.Name);
-            if (e.Verb == "foreground" && e.App is { } fa) _foreground = (w, fa.Pid, e.Time);
-            if (e.App is { } wa && e.Verb != "window_destroy") RememberPid(w, wa.Pid);
+            var window = s.Kind is "Window" or "Dialog" ? s.Ref : s.TopLevelRef;
+            if (window is not { } w || !w.StartsWith('w')) return;
             if (e.Verb == "window_destroy")
             {
-                _windowTab.Remove(w); _windowTitle.Remove(w); _fusedLinks.Remove(w); _windowProfile.Remove(w); _mismatchSince.Remove(w);
-                // the browser's last window known here is gone (it may have exited; its pid can be reused): its
-                // profiles are learned again
+                _windowLinks.Remove(w);
+                _windowTitle.Remove(w);
+                if (_foreground?.window == w) _foreground = null;
+                if (_tabSwitch?.Window == w) _tabSwitch = null;
                 if (_windowPid.Remove(w, out var gonePid) && !_windowPid.ContainsValue(gonePid)) _pidProfiles.Remove(gonePid);
+                return;
             }
+            if (e.Verb == "foreground")
+            {
+                _windowLinks.Remove(w);
+                _foreground = (w, app.Pid, e.Time);
+                _tabSwitch = null;
+            }
+            if (s.Kind is "Window" or "Dialog")
+            {
+                RememberPid(w, app.Pid);
+                if (s.Name is { Length: > 0 } title) Remember(_windowTitle, w, title);
+            }
+            var chord = e.Verb == "shortcut" && e.Payload?["keys"] is JsonValue keys && keys.TryGetValue<string>(out var shortcut)
+                ? shortcut : null;
+            if (chord != null && IsTabShortcut(chord)
+                || s.ControlType == "TabItem" && !s.WebContent && (e.Verb == "selection_change"
+                    || s.IsSelected == false && e.Verb is "click" or "double_click"))
+            {
+                DropLink(w);
+                _tabSwitch = _foreground?.window == w
+                    ? new TabSwitch(w, e.Time, app.Title ?? _windowTitle.GetValueOrDefault(w), chord is "Ctrl+W" or "Ctrl+F4") : null;
+                return;
+            }
+            var link = _windowLinks.GetValueOrDefault(w);
+            var currentTab = WindowTab(w, app, e.Time);
+            // Chromium can report a caption change when switching between tabs with identical page titles.
+            if (e.Verb == "title_change" && currentTab != null && link?.Title == _tabs.TitleOf(app.Pid, currentTab))
+                DropLink(w);
+            if (f.TitleNeutralized) return;
+            if (e.Verb == "title_change")
+                TryLinkAfterClose(w, app, e.Time);
+            if (e.Verb is "title_change" or "focus" or "click" or "double_click")
+                RetryTabSwitch(w, app, e.Time, windowTitle: e.Verb == "title_change" ? null : app.Title);
+            return;
         }
-        if ((e.Source != SourceNames.Browser && !f.Sources.Contains(SourceNames.Browser)) || e.App is not { } app) return;
         if (TabOf(s) is not { } tab) return;
         if (e.Verb == Sources.Browser.BrowserEventMap.TabLeave)
         {
-            // that tab is no longer in front: no window shows it now
-            foreach (var linked in _windowTab.Where(kv => kv.Value == tab).Select(kv => kv.Key).ToList()) { _windowTab.Remove(linked); _fusedLinks.Remove(linked); }
+            if (_foreground?.pid == app.Pid && _tabSwitch?.PendingTab != null)
+                _tabSwitch = null;
+            foreach (var linked in _windowLinks.Where(kv => kv.Value.Tab == tab).Select(kv => kv.Key).ToList())
+                _windowLinks.Remove(linked);
+            if (_foreground is { } current && current.pid == app.Pid)
+                _foreground = (current.window, current.pid, DateTimeOffset.MinValue);
             return;
         }
-        // (a) a click both sides reported: the hook's window shows the page's tab
         if (s.FusedWith?.TopLevelRef is { } hookWindow && hookWindow.StartsWith('w'))
         {
-            Map(hookWindow, tab, app, fused: true);
-            if (_windowTab.ContainsKey(hookWindow)) { if (_fusedLinks.Count > 4096) _fusedLinks.Clear(); _fusedLinks.Add(hookWindow); }
+            bool switching = _tabSwitch?.Window == hookWindow;
+            if (Map(hookWindow, tab, app, fused: true, dropOnFailure: !switching) && switching)
+                _tabSwitch = null;
+            return;
         }
-        // (b) the tab came to the front, or the user acted in it, right after a window of that browser came to the front
-        // (the same switch seen from both sides); a fused click (a) is the stronger evidence and is preferred
-        else if (e.Verb is "tab_activate" or "focus" or "click" or "double_click" && _foreground is { } fg && fg.pid == app.Pid
-                 && fg.window.StartsWith('w') && e.Time >= fg.at && e.Time - fg.at <= ForegroundLink && !_fusedLinks.Contains(fg.window))
+        if (_foreground is not { } fg || fg.pid != app.Pid) return;
+        if (e.Verb == "navigate" && s.Frame == 0 && _tabSwitch is { PendingTab: { } pending } && pending != tab)
+            _tabSwitch = null;
+        if ((e.Verb == "tab_activate" || e.Verb == "navigate" && s.Frame == 0)
+            && TabOfWindow(fg.window) is { } linkedTab && linkedTab != tab)
+        {
+            if (e.Verb == "tab_activate") _windowLinks.Remove(fg.window);
+            else DropLink(fg.window);
+        }
+
+        if (e.Verb == "tab_activate" && _tabSwitch is { } change && change.Window == fg.window && e.Time >= change.At)
+        {
+            if (change.Closing) TryLinkAfterClose(fg.window, app, e.Time);
+            else
+            {
+                _tabSwitch = change with { PendingTab = tab, PendingTitle = s.Name ?? app.Title };
+                RetryTabSwitch(fg.window, app, e.Time);
+            }
+        }
+        else if (e.Verb is "focus" or "click" or "double_click" && _tabSwitch?.PendingTab != null)
+            RetryTabSwitch(fg.window, app, e.Time, eventTab: tab);
+        else if (e.Verb is "tab_activate" or "focus" or "click" or "double_click" && e.Time >= fg.at
+            && e.Time - fg.at <= ForegroundLink && !_windowLinks.ContainsKey(fg.window))
             Map(fg.window, tab, app, fused: false);
     }
 
-    private void Map(string window, string tab, RawApp app, bool fused)
+    private void RetryTabSwitch(string window, RawApp app, DateTimeOffset time, string? eventTab = null, string? windowTitle = null)
+    {
+        if (_tabSwitch is not { PendingTab: { } tab, PendingTitle: { Length: > 0 } title } change
+            || change.Window != window || time < change.At || eventTab != null && eventTab != tab)
+            return;
+        if (Map(window, tab, app, fused: false, reportedTitle: title, windowTitle: windowTitle, dropOnFailure: false))
+            _tabSwitch = null;
+    }
+
+    private void TryLinkAfterClose(string window, RawApp app, DateTimeOffset time)
+    {
+        if (_tabSwitch is not { Closing: true } change || change.Window != window
+            || time < change.At
+            || change.OldTitle is not { } oldTitle || _windowTitle.GetValueOrDefault(window) == oldTitle)
+            return;
+
+        var transitions = _tabTransitions.Where(x => x.pid == app.Pid && x.time >= change.At
+            && x.time <= change.At + ForegroundLink).OrderBy(x => x.time).ToList();
+        var next = transitions.FirstOrDefault(x => x.verb != "tab_leave");
+        if (next.verb != "tab_activate" || next.title is not { Length: > 0 } title) return;
+        // A leave for the closed tab can precede the activation. Conflicting evidence or another possible desktop
+        // window makes the pair ambiguous. This also covers an activation buffered ahead of the desktop focus.
+        if (transitions.Any(x => x.time >= next.time && x.time <= time
+                && (x.verb == "tab_leave" ? x.tab == next.tab : x.tab != next.tab))
+            || transitions.Any(x => x.verb == "tab_leave" && x.time > time && x.time <= next.time)
+            || _windowTitle.Any(x => x.Key != window && _windowPid.GetValueOrDefault(x.Key) == app.Pid
+                && BrowserTabs.TitleMatches(x.Value, title)))
+            return;
+
+        Map(window, next.tab, app, fused: false, reportedTitle: title);
+        if (_windowLinks.ContainsKey(window)) _tabSwitch = null;
+    }
+
+    private static bool IsTabShortcut(string chord) =>
+        chord is "Ctrl+Tab" or "Ctrl+Shift+Tab" or "Ctrl+PageUp" or "Ctrl+PageDown" or "Ctrl+W" or "Ctrl+F4"
+            or "Ctrl+T" or "Ctrl+Shift+T"
+        || chord.Length is 7 or 12 && chord[^1] is >= '1' and <= '9' && chord[..^1] is "Ctrl+D" or "Ctrl+NumPad";
+
+    private bool Map(string window, string tab, RawApp app, bool fused, string? reportedTitle = null,
+        string? windowTitle = null, bool dropOnFailure = true)
     {
         int pid = app.Pid;
         // the title is required as well: the window's title must show the tab's
-        if (_windowTitle.GetValueOrDefault(window) is { } raw && _tabs.TitleOf(pid, tab) is { Length: > 0 } tt)
+        if ((windowTitle ?? _windowTitle.GetValueOrDefault(window)) is { } raw
+            && (reportedTitle ?? _tabs.TitleOf(pid, tab)) is { Length: > 0 } tt)
         {
             // an AI chat tab is recorded with the site's name outside the value window: the window title is compared
             // with its AI tab titles replaced as well
@@ -288,19 +395,19 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
                 (wt, redacted) = (scrubbed, PrivacyFilter.Redact(scrubbed));
             if (BrowserTabs.TitleMatches(wt, redacted, tt, out var profile) && ProfileAccepted(wt, redacted, tab, pid, profile, fused))
             {
-                Remember(_windowTab, window, tab);
-                Remember(_windowProfile, window, profile);
-                _mismatchSince.Remove(window);
+                if (_windowLinks.Count > 4096 && !_windowLinks.ContainsKey(window)) _windowLinks.Clear();
+                _windowLinks[window] = new WindowLink(tab, profile, tt);
                 if (fused && profile.Length > 0)
                 {
                     if (_pidProfiles.Count > 256 && !_pidProfiles.ContainsKey(pid)) _pidProfiles.Clear();
                     if (!_pidProfiles.TryGetValue(pid, out var set)) _pidProfiles[pid] = set = [];
                     if (set.Count < 16 && set.Add(profile)) ProfileLearned?.Invoke(app, profile);
                 }
-                return;
+                return true;
             }
         }
-        _windowTab.Remove(window);
+        if (dropOnFailure) _windowLinks.Remove(window);
+        return false;
     }
 
     /// <summary>A browser window title with the titles of AI chat tabs replaced by the site's name (executable, title ->
@@ -346,45 +453,30 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         d[key] = value;
     }
 
-    /// <summary>How long a link whose window title does not show the tab's title is kept unused (suspended) before it
-    /// is dropped: enough for the window's title and the probe's report of a page change to arrive in either order (the
-    /// probe reports a title up to about 1.5 s late), short enough that a missed <c>tab_leave</c> (the extension paused,
-    /// its policy changed, its service worker restarted) does not let the link come back for another tab with the
-    /// same title much later.</summary>
+    /// <summary>How long to wait for the linked tab to report a new title after a mismatch.</summary>
     public static readonly TimeSpan SuspendFor = TimeSpan.FromSeconds(5);
 
-    /// <summary>Per linked window: the event time its title first stopped showing the linked tab's title.</summary>
-    private readonly Dictionary<string, DateTimeOffset> _mismatchSince = [];
-
-    /// <summary>The tab a window shows by direct evidence, while the window's title (as the event saw it) shows the
-    /// tab's title (raw, or with AI chat tab titles replaced: <see cref="TitleForTabs"/>); else null. A title that does
-    /// not match first only suspends the link (around a page change the window's title and the probe's report of the
-    /// new title arrive in either order, and a desktop source may read a title late); a mismatch that lasts longer than
-    /// <see cref="SuspendFor"/> (by event time) drops it.</summary>
     private string? WindowTab(string? window, RawApp app, DateTimeOffset t)
     {
-        if (window == null || !_windowTab.TryGetValue(window, out var tab)) return null;
+        if (window == null || !_windowLinks.TryGetValue(window, out var link)) return null;
         var title = app.Title ?? _windowTitle.GetValueOrDefault(window);
-        if (title == null || _tabs.TitleOf(app.Pid, tab) is not { Length: > 0 } tt) return null;
-        var linked = _windowProfile.GetValueOrDefault(window, "");
-        // the same profile segment as when the window was linked (a window does not change profile)
-        if (BrowserTabs.TitleMatches(title, tt, out var profile) && profile == linked
-            || TitleForTabs?.Invoke(app, title) is { } scrubbed && scrubbed != title && BrowserTabs.TitleMatches(scrubbed, tt, out profile) && profile == linked)
+        var tt = _tabs.TitleOf(app.Pid, link.Tab);
+        if (title == null || string.IsNullOrEmpty(tt)) return null;
+        bool matches = BrowserTabs.TitleMatches(title, tt, out var profile) && profile == link.Profile
+            || TitleForTabs?.Invoke(app, title) is { } scrubbed && scrubbed != title
+                && BrowserTabs.TitleMatches(scrubbed, tt, out profile) && profile == link.Profile;
+        if (link.MismatchSince is { } since && (t - since > SuspendFor || matches && tt == link.Title))
         {
-            _mismatchSince.Remove(window);
-            return tab;
+            DropLink(window);
+            return null;
         }
-        if (!_mismatchSince.TryGetValue(window, out var since) || t < since)
+        if (matches)
         {
-            if (_mismatchSince.Count > 4096) _mismatchSince.Clear();
-            _mismatchSince[window] = since = t;
+            if (link.MismatchSince != null || link.Title != tt)
+                _windowLinks[window] = link with { Title = tt, MismatchSince = null };
+            return link.Tab;
         }
-        if (t - since > SuspendFor)
-        {
-            _windowTab.Remove(window);
-            _fusedLinks.Remove(window);
-            _mismatchSince.Remove(window);
-        }
+        if (link.MismatchSince == null) _windowLinks[window] = link with { MismatchSince = t };
         return null;
     }
 
@@ -405,24 +497,24 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         // a click fused from the hook and the page: one element when both descriptions agree
         if (f.Sources.Contains(SourceNames.Browser) && s.FusedWith is { Ref: { } other } hook && other != r)
         {
-            if (FusedAgree(s, hook)) Alias(other, r, Rule.FusedClick);
+            if (TabOf(s) is { } fusedTab && FusedAgree(s, hook)) Alias(other, r, Rule.FusedClick, fusedTab);
             return f;
         }
         if (e.Source == SourceNames.Browser || _domRefs.Contains(r)) return f;
 
-        if (_canonical.TryGetValue(r, out var known))
-            return Rewrite(f, known.dom, TabOf(s) ?? (e.App is { } ka ? WindowTab(s.TopLevelRef, ka, e.Time) : null));
-        if (e.App is not { } app || catalog?.Describe(r) is not { WebContent: true, InFrame: false } d) return f;
-        // without direct evidence of the tab the window shows: no tab, no matching
+        if (e.App is not { } app) return f;
         var tab = TabOf(s) ?? WindowTab(s.TopLevelRef, app, e.Time);
         if (tab == null) return f;
+        if (_canonical.TryGetValue(r, out var known))
+            return known.tab == tab ? Rewrite(f, known.dom, tab) : f;
+        if (catalog?.Describe(r) is not { WebContent: true, InFrame: false } d) return f;
         // the element's document must be the tab's page (not DevTools, a side panel, another tab's page): its name is
         // exactly the tab's title (both as recorded: redacted)
         if (_tabs.TitleOf(app.Pid, tab) is not { Length: > 0 } title || d.WebRootName is not { } root
             || (root != title && PrivacyFilter.Redact(root) != title && TitleForTabs?.Invoke(app, root) != title))
             return f;
         // only the document the tab showed when the UI Automation event happened, not around a page change
-        if (!DocumentChangesAround(tab, e.Time) && DocumentAt(tab, e.Time) is { } page && Match(s, page.Elements, UiaCounts(e)) is { } m && Alias(r, m.Ref, m.Rule))
+        if (!DocumentChangesAround(tab, e.Time) && DocumentAt(tab, e.Time) is { } page && Match(s, page.Elements, UiaCounts(e)) is { } m && Alias(r, m.Ref, m.Rule, tab))
             return Rewrite(f, m.Ref, tab);
         return Rewrite(f, null, tab);
     }
@@ -450,14 +542,14 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
     }
 
     /// <summary>Records an alias; false when it was refused (banned ref, a conflict, the table is full).</summary>
-    private bool Alias(string other, string dom, Rule rule)
+    private bool Alias(string other, string dom, Rule rule, string tab)
     {
         if (other == dom || _banned.Contains(other) || _banned.Contains(dom)) return false;
         if (_canonical.TryGetValue(other, out var existing))
         {
             if (existing.dom == dom)
             {
-                if (rule > existing.rule) _canonical[other] = (dom, rule);
+                if (rule > existing.rule) _canonical[other] = (dom, rule, tab);
                 return true;
             }
             if (rule > existing.rule) Unalias(other); // stronger evidence wins
@@ -469,7 +561,7 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         // the older one (both stay listed); a weaker rule does not move it
         if (taken != null && rule < _canonical[taken].rule) return false;
         if (_canonical.Count >= MaxAliases) return false; // full: no new aliases (existing ones stay)
-        _canonical[other] = (dom, rule);
+        _canonical[other] = (dom, rule, tab);
         if (!_aliases.TryGetValue(dom, out var list)) _aliases[dom] = list = [];
         list.Add(other);
         _changed.Add(dom);

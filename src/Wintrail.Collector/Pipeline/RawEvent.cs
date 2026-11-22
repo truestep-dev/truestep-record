@@ -62,6 +62,9 @@ public sealed record RawSubject(string Kind)
     /// Document element). Not written; <see cref="ElementAliases"/> matches it with the browser probe's element.</summary>
     public bool WebContent { get; init; }
 
+    /// <summary>UI Automation selection state for a tab-strip item, when available. Not written.</summary>
+    public bool? IsSelected { get; init; }
+
     /// <summary>The browser probe kept names that come from page content (the value window was on when it mapped the
     /// event). <see cref="LabelOnlyName"/> / <see cref="LabelOnlyPath"/> are the subject without them: the privacy
     /// filter uses those when the window is not active at the event's time, and flags the event otherwise.</summary>

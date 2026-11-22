@@ -29,6 +29,7 @@ public sealed class ElementInfo
     public bool HasInvoke { get; set; }
     public bool HasToggle { get; set; }
     public bool HasSelectionItem { get; set; }
+    public bool? IsSelected { get; set; }
     public bool HasExpandCollapse { get; set; }
     public bool HasScrollItem { get; set; }
     /// <summary>MSAA role text when MSAA filled in.</summary>

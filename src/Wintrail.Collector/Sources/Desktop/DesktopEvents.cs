@@ -169,6 +169,7 @@ public static class DesktopEvents
             ClassName = string.IsNullOrEmpty(info.ClassName) ? null : info.ClassName,
             Path = refs.PathOf(r),
             WebContent = refs.IsWebContent(r),
+            IsSelected = controlType == "TabItem" ? info.IsSelected : null,
         };
     }
 
