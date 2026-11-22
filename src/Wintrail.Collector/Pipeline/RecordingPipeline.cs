@@ -128,17 +128,17 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             {
                 // a lock settles nothing: what was settled before it (fusion releases in time order: nothing older than
                 // the lock is still in fusion) is decided first, the rest is cut
-                if (EndsValuePermission(f.Event.Verb)) Cut(f.Event.Time, f.Event.Time);
+                if (EndsValuePermission(f.Event.Verb)) Cut(f.Event.Time);
                 foreach (var s in settle.Push(f)) Emit(s);
             }
         }
         // a cut: first the values the watermark settles now (at most <paramref name="upTo"/>), then the rest not settled
-        void Cut(DateTimeOffset? upTo = null, DateTimeOffset? now = null)
+        void Cut(DateTimeOffset? upTo = null)
         {
-            var at = now ?? options.Clock();
-            var mark = Watermark(upTo is { } u ? u + options.ReorderHold : at, upTo == null ? fusion.OldestPending : null, lag.Max(at), sources.Select(x => x.Health.OldestPending?.Invoke()));
+            var wall = options.Clock();
+            var mark = Watermark(upTo is { } u ? u + options.ReorderHold : wall, upTo == null ? fusion.OldestPending : null, lag.Max(wall), sources.Select(x => x.Health.OldestPending?.Invoke()));
             if (upTo is { } limit && mark > limit) mark = limit;
-            foreach (var s in settle.Advance(mark)) Emit(s);
+            foreach (var s in settle.Advance(mark, wall)) Emit(s);
             foreach (var s in settle.Cut()) Emit(s);
         }
         IReadOnlyList<FusedEvent> Push(RawEvent raw)
@@ -277,7 +277,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                 // the channel is drained: the watermark — no event older than it can still come — is how far the event
                 // time has come: the clock minus the reorder hold and the largest recent lag of a source, what fusion
                 // still holds, what a source has stamped but not written yet
-                foreach (var s in settle.Advance(Watermark(now, fusion.OldestPending, lag.Max(now), sources.Select(s => s.Health.OldestPending?.Invoke())))) Emit(s);
+                foreach (var s in settle.Advance(Watermark(now, fusion.OldestPending, lag.Max(now), sources.Select(s => s.Health.OldestPending?.Invoke())), now)) Emit(s);
                 if (now - lastHealth >= options.HealthInterval) { lastHealth = now; Health(); WriteElements(options.ElementSaveBatch); }
                 else if (elements?.Pending >= options.ElementSaveBatch) WriteElements(options.ElementSaveBatch);
                 writer.Commit();

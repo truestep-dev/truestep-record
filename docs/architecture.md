@@ -71,7 +71,9 @@ ISource ─┘        many writers                              one consumer tas
   (`RecordingPipeline.Watermark`): the clock minus the reorder hold and the largest recent lag of a source
   (`LagTracker`), no later than fusion's oldest held event (`FusionStage.OldestPending`) and each source's oldest
   stamped-but-unwritten event (`SourceHealth.OldestPending`: the WinEvent source's fact being enriched or queued).
-  A watermark that steps back by more than the gap, or ahead of the recorder's Stopwatch by more than it, is a cut.
+  A wall clock that steps back by more than the gap, or ahead of the recorder's Stopwatch by more than it, is a cut;
+  a watermark that moves back (a source turned out to be late) is followed, and a value older than the watermark
+  when it arrives is not settled.
   At a cut the watermark is applied first (capped at the lock's or the pause's time). A value that is not settled becomes
   `NotRead`; a value before is kept only when it is the field's last settled value. It never merges, splits, drops or
   reorders events: a held value holds the events after it too, so the file stays in fusion's order. The recorder's

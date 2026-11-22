@@ -102,26 +102,33 @@ public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap 
     }
 
     /// <summary>The pipeline's watermark: no event older than <paramref name="watermark"/> can still come. A step of the
-    /// clock — back by more than <see cref="Gap"/>, or ahead of the monotonic time by more than it — is a cut.</summary>
-    public IReadOnlyList<FusedEvent> Advance(DateTimeOffset watermark)
+    /// wall clock <paramref name="wall"/> (default: the watermark) — back by more than <see cref="Gap"/>, or ahead of
+    /// the monotonic time by more than it — is a cut: time that did not pass settles nothing. A watermark that moves
+    /// back (a source turned out to be late) is not a step: the stage follows it (less is known to be over).</summary>
+    public IReadOnlyList<FusedEvent> Advance(DateTimeOffset watermark, DateTimeOffset? wall = null)
     {
         var real = _elapsed?.Invoke() ?? TimeSpan.Zero;
-        if (_clock != DateTimeOffset.MinValue)
+        var w = wall ?? watermark;
+        if (_lastWall != DateTimeOffset.MinValue)
         {
-            bool back = watermark < _clock - Gap;
-            bool ahead = _elapsed != null && watermark - _clock > real - _lastElapsed + Gap;
+            bool back = w < _lastWall - Gap;
+            bool ahead = _elapsed != null && w - _lastWall > real - _lastElapsed + Gap;
             if (back || ahead)
             {
                 var cut = Cut();
                 _clock = watermark;
+                _lastWall = w;
                 _lastElapsed = real;
                 return cut;
             }
         }
+        _lastWall = w;
         _lastElapsed = real;
-        if (watermark > _clock) _clock = watermark;
+        _clock = watermark; // back too: a source turned out to be late, so less is known to be over
         return Release();
     }
+
+    private DateTimeOffset _lastWall = DateTimeOffset.MinValue;
 
     /// <summary>A cut (the value window's end, a lock, a pause, the stop): the values not yet decided are not settled.
     /// Returns everything held.</summary>
