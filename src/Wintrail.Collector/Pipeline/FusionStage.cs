@@ -132,16 +132,66 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     /// <summary>Emits everything (end of recording).</summary>
     public IReadOnlyList<FusedEvent> FlushAll()
     {
-        var all = _pending.OrderBy(p => p.FirstTime).Select(ToFused).ToList();
+        var all = _pending.OrderBy(p => p.FirstTime).Select(Forced).ToList();
         _pending.Clear();
         return all;
+    }
+
+    /// <summary>A forced flush (the value window starts or ends, a pause, a resume, the stop): an event still waiting
+    /// for its browser window's title (<see cref="WaitForTitle"/>) is written with a neutral title — never the raw one,
+    /// which may be an AI chat's conversation title the extension has not reported yet.</summary>
+    private FusedEvent Forced(Pending p)
+    {
+        var f = ToFused(p);
+        return AwaitsTitle(p) ? f with { Event = Untitled(f.Event) } : f;
+    }
+
+    /// <summary>A browser's name for its windows ("Microsoft Edge"), the executable's name otherwise.</summary>
+    public static string BrowserName(string exe) => Path.GetFileName(exe.Replace('\\', '/')).ToLowerInvariant() switch
+    {
+        "msedge.exe" => "Microsoft Edge",
+        "chrome.exe" => "Google Chrome",
+        "firefox.exe" => "Mozilla Firefox",
+        "brave.exe" => "Brave",
+        "opera.exe" => "Opera",
+        "vivaldi.exe" => "Vivaldi",
+        var other => Path.GetFileNameWithoutExtension(other),
+    };
+
+    /// <summary>An event of a browser window without its window title: the application's title, a window's name and a
+    /// title change's new title become the browser's name, and the name of the path's first step (the browser's root
+    /// pane, named after the page) is dropped.</summary>
+    public static RawEvent Untitled(RawEvent e)
+    {
+        if (e.App is not { } app) return e;
+        var neutral = BrowserName(app.Exe);
+        var s = e.Subject;
+        if (s.Kind is "Window" or "Dialog" && s.Name != null) s = s with { Name = neutral };
+        if (s.Path != null && s.Kind == "Element")
+        {
+            if (Wintrail.Schema.ElementPath.tryParse(s.Path) is { } parsed && parsed.Value is { IsEmpty: false } steps)
+            {
+                var first = steps.Head;
+                var list = Microsoft.FSharp.Collections.ListModule.OfSeq(
+                    new[] { new Wintrail.Schema.PathStep(first.controlType, first.automationId, null, first.className, first.index) }.Concat(steps.Tail));
+                s = s with { Path = Wintrail.Schema.ElementPath.render(list) };
+            }
+            else s = s with { Path = null };
+        }
+        return e with
+        {
+            App = app with { Title = app.Title == null ? null : neutral },
+            Subject = s,
+            After = e.Verb == "title_change" && e.After is RawValue.Label ? new RawValue.Label(neutral) : e.After,
+            Before = e.Verb == "title_change" && e.Before is RawValue.Label ? new RawValue.Label(neutral) : e.Before,
+        };
     }
 
     /// <summary>Pausing: emits what happened before <paramref name="cutoff"/> and discards what is still held from that
     /// moment on (the recorder notices a pause up to a second late). Returns the number discarded in <paramref name="dropped"/>.</summary>
     public IReadOnlyList<FusedEvent> FlushBefore(DateTimeOffset cutoff, out int dropped)
     {
-        var before = _pending.Where(p => p.FirstTime < cutoff).OrderBy(p => p.FirstTime).Select(ToFused).ToList();
+        var before = _pending.Where(p => p.FirstTime < cutoff).OrderBy(p => p.FirstTime).Select(Forced).ToList();
         dropped = _pending.Count - before.Count;
         _pending.Clear();
         return before;

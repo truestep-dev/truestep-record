@@ -264,6 +264,15 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
     /// <summary>A browser host of this browser process is connected (its page reports can still arrive).</summary>
     public bool HasConnection(int pid) => pid > 0 && _connections.Keys.Any(c => c.Client.Pid == pid);
 
+    /// <summary>As <see cref="HasConnection(int)"/>, or a connection of a browser <paramref name="exe"/> whose host did not
+    /// tell its pid (0): it may be that process.</summary>
+    public bool HasConnection(int pid, string exe)
+    {
+        var name = Path.GetFileName(exe.Replace('\\', '/'));
+        return _connections.Keys.Any(c => pid > 0 && c.Client.Pid == pid
+            || c.Client.Pid == 0 && string.Equals(c.Client.Exe, name, StringComparison.OrdinalIgnoreCase));
+    }
+
     private readonly ConcurrentDictionary<int, string> _lastHost = new();
 
     /// <summary>True when the page last reported by browser <paramref name="pid"/> is on a site whose AI-chat adapter

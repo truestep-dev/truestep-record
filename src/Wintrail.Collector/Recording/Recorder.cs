@@ -166,8 +166,9 @@ public sealed class Recorder : IDisposable
                 WaitForPageCopy = e => e.App is { Pid: > 0 } a && browser.HasActiveAiPage(a.Pid),
                 // a desktop event in a browser window waits (up to 3 s) for the page's title: an AI chat's title is
                 // recognised before the event is written (docs/lineage.md#ai-chat-titles)
-                WaitForTitle = e => e.App is { Pid: > 0, Title: { } title } a && Wintrail.Collector.Sources.Desktop.ValuePolicy.IsBrowser(a.Exe)
-                    && browser.HasConnection(a.Pid) && aiTitles.AwaitsTitle(a.Exe, title, TimeSpan.FromSeconds(3)),
+                WaitForTitle = e => e.App is { Title: { } title } a && Wintrail.Collector.Sources.Desktop.ValuePolicy.IsBrowser(a.Exe)
+                    && browser.HasConnection(a.Pid, a.Exe)
+                    && aiTitles.AwaitsTitle(a.Exe, e.Subject.Kind is "Window" or "Dialog" ? e.Subject.Ref : e.Subject.TopLevelRef, title, TimeSpan.FromSeconds(3)),
                 // replay facts: where the recording is made, and each application's version (docs/event-schema.md#replay-facts)
                 Environment = OperatingSystem.IsWindows() ? Wintrail.Collector.Sources.Desktop.Os.ReplayOs.Environment : null,
                 AppVersion = OperatingSystem.IsWindows() ? Wintrail.Collector.Sources.Desktop.Os.ReplayOs.AppVersion : null,

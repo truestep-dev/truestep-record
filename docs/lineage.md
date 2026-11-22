@@ -189,10 +189,17 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
   redacted). Titles longer than 200 characters compare by their first 200. The extension's
   report may arrive after the window's event (a title a page sets is reported about 1.3 s later, and a desktop source
   may read the window title well after the event's time): while the extension is connected, a desktop event whose
-  browser window title shows no page title the extension reported waits for it — up to 3 s from when that title was
-  first seen (once per title, so a page the extension never reports, such as a site that is not allowed, delays the
-  recording's writes once by at most 3 s), and the events after it wait with it. A report that comes later still
-  does not change what was written. Otherwise, a title naming ChatGPT, Claude, Gemini or Copilot is treated the same. **Without the
+  browser window title shows no page title the extension reported (exactly: a reading of it without the browser's
+  suffix, " and N more pages", tab states or a profile Chromium names itself or the recorder learned — not just any
+  segment) waits for it, up to 3 s from when that title was first seen in that window, and the events after it wait
+  with it: an event is written at most 6 s after its time (the 1.5 s ordering hold and the wait, which together are
+  capped at 6 s). A window whose wait ended without the report (a page the extension never reports, such as a site
+  that is not allowed or the browser's own pages) does not wait again for 60 s, also not for its next titles. When the
+  recording is flushed before the wait ends — the value window starts or ends, a pause, a resume, the stop — such an
+  event is written with the browser's name ("Microsoft Edge") as its window title, never the raw title, and without
+  the name of the browser's root pane in its element path. A report that comes later does not change what was
+  written; a title a page shows for less than the extension's 1 s debounce is never reported (only the title after
+  it), so it is not recognised. Otherwise, a title naming ChatGPT, Claude, Gemini or Copilot is treated the same. **Without the
   extension, or when the AI chat site is not an allowed domain** (the extension then reports nothing about it), the
   title of an AI chat tab that names none of these is treated like any other page title — redacted by the title rules
   only.

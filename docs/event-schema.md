@@ -27,7 +27,7 @@ Current version: **`schemaVersion` = "0.2"** (draft, under discussion with downs
 | Field | Type | |
 |---|---|---|
 | `schemaVersion` | string | `"MAJOR.MINOR"`; see *Versioning* |
-| `seq` | integer ≥ 1 | monotonic within a recording |
+| `seq` | integer ≥ 1 | monotonic within a recording: the order events were written. Observed events are held (1.5 s; up to 6 s while a browser window's title waits for the extension, [lineage.md](lineage.md#desktop-ai-apps)) and written in time order as far as they arrived within the hold; the recorder's own events (`values_on` / `values_off`, `recording_state`, `mark`, `source_health`, `app_seen`) are written when they happen, so a later `seq` can have an earlier `t` than the event before it — sort by `t` for time order |
 | `t` | timestamp | when the fact happened (first report, for fused events) |
 | `session` | string | recording id, `rec-YYYYMMDD-HHMMSS-xxxx` |
 | `source` | `Source[]` | contributing sources, richest first |

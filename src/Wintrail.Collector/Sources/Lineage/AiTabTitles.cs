@@ -3,11 +3,17 @@ using System.Text.RegularExpressions;
 namespace Wintrail.Collector.Sources.Lineage;
 
 /// <summary>
-/// The raw titles of AI-chat tabs as the browser extension reported them (tab_activate / navigate / title_change on an
-/// AI chat site), kept <b>in memory only</b> — never written — so the desktop events of a browser window showing such a
-/// tab can be recognised by their title (which is the conversation's title) and recorded with the site's name instead.
-/// At most <see cref="MaxPerBrowser"/> per browser, for <see cref="MaxAge"/>; all dropped when the extension
-/// disconnects. Thread-safe (the browser source adds, the privacy filter reads).
+/// What the browser extension reported about page titles, kept <b>in memory only</b> — never written:
+/// <list type="bullet">
+/// <item>the raw titles of AI-chat tabs (tab_activate / navigate / title_change on an AI chat site), so the desktop
+/// events of a browser window showing such a tab can be recognised by their title (the conversation's title) and
+/// recorded with the site's name instead (<see cref="SiteOf"/>, <see cref="Scrub"/>); at most
+/// <see cref="MaxPerBrowser"/> per browser;</item>
+/// <item>the titles of every page it reported, so a desktop event whose window title the extension has not reported
+/// yet can wait for it (<see cref="AwaitsTitle"/>); at most <see cref="MaxPagesPerBrowser"/> per browser.</item>
+/// </list>
+/// Each for <see cref="MaxAge"/>; all dropped when the extension disconnects. Thread-safe (the browser source adds,
+/// the pipeline and the privacy filter read).
 /// </summary>
 public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
 {
@@ -30,21 +36,31 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
             list.RemoveAll(x => x.title == canonical);
             list.Add((canonical, siteName, _clock()));
             if (list.Count > MaxPerBrowser) list.RemoveAt(0);
+            _known = null;
         }
     }
 
     /// <summary>The extension disconnected: nothing it reported is kept.</summary>
-    public void Clear() { lock (_lock) { _byBrowser.Clear(); _pages.Clear(); _noticed.Clear(); } }
+    public void Clear() { lock (_lock) { _byBrowser.Clear(); _pages.Clear(); _noticed.Clear(); _timedOut.Clear(); _heads.Clear(); _known = null; } }
 
     /// <summary>At most this many page titles (of any site) are kept per browser for <see cref="AwaitsTitle"/>.</summary>
     public const int MaxPagesPerBrowser = 200;
 
+    /// <summary>A window whose wait ended without the title being reported does not wait again for this long (a page the
+    /// extension never reports, whose title keeps changing, delays the recording once per window).</summary>
+    public static readonly TimeSpan NoWaitAfterTimeout = TimeSpan.FromSeconds(60);
+
     private readonly Dictionary<string, List<(string title, DateTimeOffset at)>> _pages = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<(string exe, string title), DateTimeOffset> _noticed = [];
+    private readonly Dictionary<(string exe, string window, string title), DateTimeOffset> _noticed = [];
+    private readonly Dictionary<(string exe, string window), DateTimeOffset> _timedOut = [];
+    /// <summary>Per raw window title: its strict readings in the canonical form (cached: the wait is asked about the
+    /// same title on every flush while it waits).</summary>
+    private readonly Dictionary<(string exe, string text), string[]> _heads = [];
+    /// <summary>Every reported title (pages and AI tabs) per browser, canonical; rebuilt only after a change.</summary>
+    private Dictionary<string, HashSet<string>>? _known;
 
     /// <summary>A page title of any site the extension reported for <paramref name="browserExe"/> (navigate /
-    /// tab_activate / title_change). Kept like the AI titles (in memory only, bounded, for <see cref="MaxAge"/>), so a
-    /// desktop event whose window title the extension has not reported yet can wait for it (<see cref="AwaitsTitle"/>).</summary>
+    /// tab_activate / title_change). See <see cref="AwaitsTitle"/>.</summary>
     public void NotePage(string browserExe, string title)
     {
         if (string.IsNullOrWhiteSpace(title)) return;
@@ -56,40 +72,80 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
             list.RemoveAll(x => x.title == canonical);
             list.Add((canonical, _clock()));
             if (list.Count > MaxPagesPerBrowser) list.RemoveAt(0);
+            _known = null;
         }
     }
 
     /// <summary>
-    /// True while a desktop event of a <paramref name="browserExe"/> window should wait for the extension: the window
-    /// title shows a page title the extension has not reported (no reading of it — <see cref="Readings"/>, any one
-    /// segment before the browser's name read as a profile — equals a reported page title), and that window title was
-    /// first asked about less than <paramref name="wait"/> ago. The extension reports a page's title up to about 1.5 s
-    /// after the window shows it (a title the page sets is debounced for 1 s, then batched), and a desktop source may
-    /// read the title late: without the wait, an AI chat's new title would be written before it is known to be one.
-    /// A page the extension never reports (a site that is not allowed, the browser's own pages) waits once per title.
+    /// True while a desktop event of a <paramref name="browserExe"/> window (<paramref name="window"/>: its ref, or ""
+    /// when unknown) should wait for the extension: the window title shows a page title the extension has not reported
+    /// — no <b>strict</b> reading of it (<see cref="Readings"/> without the lenient profile segment) equals a reported
+    /// title exactly — and that title was first asked about in this window less than <paramref name="wait"/> ago. The
+    /// extension reports a title a page sets about 1.3 s after the window shows it (debounced 1 s, then batched), and a
+    /// desktop source may read the title late: without the wait an AI chat's new title would be written before it is
+    /// known to be one. A wait that ends without the report (a page the extension never reports, such as a site that
+    /// is not allowed or the browser's own pages) means no wait for that window for <see cref="NoWaitAfterTimeout"/>.
+    /// A title a page showed for less than the debounce is never reported (only the title after it is), so it is not
+    /// recognised.
     /// </summary>
-    public bool AwaitsTitle(string? browserExe, string? windowTitle, TimeSpan wait)
+    public bool AwaitsTitle(string? browserExe, string? window, string? windowTitle, TimeSpan wait)
     {
         if (browserExe == null || string.IsNullOrWhiteSpace(windowTitle)) return false;
         var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
-        var text = Collapse(windowTitle).Trim();
+        window ??= "";
         lock (_lock)
         {
             var now = _clock();
-            var known = new HashSet<string>(StringComparer.Ordinal);
-            if (_pages.TryGetValue(exe, out var pages)) { pages.RemoveAll(x => now - x.at > MaxAge); foreach (var p in pages) known.Add(p.title); }
-            if (_byBrowser.TryGetValue(exe, out var ai)) foreach (var a in ai) known.Add(a.title);
-            foreach (var (head, _) in Readings(exe, text, lenient: true))
-                if (known.Contains(Canonical(head))) return false;
-            var key = (exe, Canonical(text));
+            var known = Known(exe, now);
+            foreach (var head in HeadsOf(exe, windowTitle))
+                if (known.Contains(head)) return false;
+            if (_timedOut.TryGetValue((exe, window), out var last) && now - last < NoWaitAfterTimeout) return false;
+            var key = (exe, window, Canonical(Collapse(windowTitle).Trim()));
             if (!_noticed.TryGetValue(key, out var first))
             {
                 if (_noticed.Count >= 1000) _noticed.Clear();
                 _noticed[key] = first = now;
             }
-            return now - first < wait;
+            if (now - first < wait) return true;
+            if (_timedOut.Count >= 1000) _timedOut.Clear();
+            _timedOut[(exe, window)] = now;
+            return false;
         }
     }
+
+    /// <summary>The canonical strict readings of a window title (cached, bounded). Caller holds the lock.</summary>
+    private string[] HeadsOf(string exe, string windowTitle)
+    {
+        if (_heads.TryGetValue((exe, windowTitle), out var heads)) return heads;
+        heads = Readings(exe, Collapse(windowTitle).Trim()).Select(r => Canonical(r.head)).Distinct().ToArray();
+        if (_heads.Count >= 512) _heads.Clear();
+        return _heads[(exe, windowTitle)] = heads;
+    }
+
+    /// <summary>Every title reported for a browser, canonical (rebuilt after a change, and once a minute for the
+    /// age limit). Caller holds the lock.</summary>
+    private HashSet<string> Known(string exe, DateTimeOffset now)
+    {
+        if (_known == null || now - _knownAt > TimeSpan.FromMinutes(1))
+        {
+            _known = new(StringComparer.OrdinalIgnoreCase);
+            _knownAt = now;
+            foreach (var (e, pages) in _pages)
+            {
+                pages.RemoveAll(x => now - x.at > MaxAge);
+                if (!_known.TryGetValue(e, out var set)) _known[e] = set = new(StringComparer.Ordinal);
+                foreach (var p in pages) set.Add(p.title);
+            }
+            foreach (var (e, ai) in _byBrowser)
+            {
+                if (!_known.TryGetValue(e, out var set)) _known[e] = set = new(StringComparer.Ordinal);
+                foreach (var x in ai) set.Add(x.title);
+            }
+        }
+        return _known.TryGetValue(exe, out var s) ? s : [];
+    }
+
+    private DateTimeOffset _knownAt;
 
     /// <summary>A browser's profile name ("Profile 1", "Work") learned from direct evidence (a fused click; see
     /// <c>ElementAliases.ProfileLearned</c>): " - &lt;profile&gt; - Microsoft Edge" in a title of that browser is read
@@ -101,7 +157,7 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         lock (_lock)
         {
             if (!_profiles.TryGetValue(exe, out var set)) _profiles[exe] = set = new HashSet<string>(StringComparer.Ordinal);
-            if (set.Count < 16) set.Add(Canonical(profile)); // compared redacted: labels reach Scrub redacted
+            if (set.Count < 16 && set.Add(Canonical(profile))) _heads.Clear(); // compared redacted: labels reach Scrub redacted
         }
     }
 

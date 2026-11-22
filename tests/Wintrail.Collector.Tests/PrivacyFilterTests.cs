@@ -401,28 +401,35 @@ public class PrivacyFilterTests
     }
 
     [Fact]
-    public void ADesktopEventAwaitsAWindowTitleTheExtensionHasNotReportedOncePerTitle()
+    public void ADesktopEventAwaitsAWindowTitleTheExtensionHasNotReportedOncePerWindow()
     {
         var now = new DateTimeOffset(2026, 11, 22, 7, 46, 28, TimeSpan.Zero);
         var titles = new Sources.Lineage.AiTabTitles(() => now);
         var wait = TimeSpan.FromSeconds(3);
         const string chat = "請求書の読み取り and 1 more page - Profile 1 - Microsoft\u200b Edge";
         titles.NotePage("msedge.exe", "Dashboard");
-        Assert.False(titles.AwaitsTitle("msedge.exe", "Dashboard and 1 more page - Profile 1 - Microsoft\u200b Edge", wait));
+        Assert.False(titles.AwaitsTitle("msedge.exe", "w1", "Dashboard and 1 more page - Profile 1 - Microsoft\u200b Edge", wait));
         // the AI chat's title is in the window before the extension reports it: wait
-        Assert.True(titles.AwaitsTitle("msedge.exe", chat, wait));
+        Assert.True(titles.AwaitsTitle("msedge.exe", "w1", chat, wait));
         now = now.AddSeconds(1.3);
-        Assert.True(titles.AwaitsTitle("msedge.exe", chat, wait));
+        Assert.True(titles.AwaitsTitle("msedge.exe", "w1", chat, wait));
         titles.Add("msedge.exe", "請求書の読み取り", "ChatGPT");
-        Assert.False(titles.AwaitsTitle("msedge.exe", chat, wait));
-        // a page the extension never reports waits once, for at most the wait
-        Assert.True(titles.AwaitsTitle("msedge.exe", "New tab and 1 more page - Profile 1 - Microsoft Edge", wait));
+        Assert.False(titles.AwaitsTitle("msedge.exe", "w1", chat, wait));
+        // only an exact reading counts as reported: "Dashboard - Sato" (a segment that may be a custom profile) is not
+        Assert.True(titles.AwaitsTitle("msedge.exe", "w1", "Dashboard - Sato - Microsoft Edge", wait));
+        // a page the extension never reports waits at most the wait; then that window does not wait for 60 s, also
+        // not for its next titles (a page whose title keeps changing)
+        Assert.True(titles.AwaitsTitle("msedge.exe", "w2", "New tab and 1 more page - Profile 1 - Microsoft Edge", wait));
         now = now.AddSeconds(3);
-        Assert.False(titles.AwaitsTitle("msedge.exe", "New tab and 1 more page - Profile 1 - Microsoft Edge", wait));
+        Assert.False(titles.AwaitsTitle("msedge.exe", "w2", "New tab and 1 more page - Profile 1 - Microsoft Edge", wait));
+        Assert.False(titles.AwaitsTitle("msedge.exe", "w2", "Loading 2 - Microsoft Edge", wait));
+        Assert.True(titles.AwaitsTitle("msedge.exe", "w3", "Loading 2 - Microsoft Edge", wait)); // another window waits
+        now = now.AddSeconds(61);
+        Assert.True(titles.AwaitsTitle("msedge.exe", "w2", "Loading 3 - Microsoft Edge", wait));
         // all forgotten when the extension disconnects
         titles.Clear();
-        Assert.True(titles.AwaitsTitle("msedge.exe", "Dashboard - Microsoft Edge", wait));
-        Assert.False(titles.AwaitsTitle("msedge.exe", null, wait));
+        Assert.True(titles.AwaitsTitle("msedge.exe", "w1", "Dashboard - Microsoft Edge", wait));
+        Assert.False(titles.AwaitsTitle("msedge.exe", "w1", null, wait));
     }
 
     [Fact]
