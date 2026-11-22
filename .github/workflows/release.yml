@@ -4,7 +4,7 @@
 # TODO before the first real release:
 #   - Code signing (Authenticode) of wintrail.exe, wintrail-tray.exe, wintrail-mcp.exe and wintrail-browser-host.exe
 #     (and possibly the zip); nothing is signed yet, so SmartScreen will warn.
-#   - Decide framework-dependent vs. --self-contained true (currently framework-dependent: needs the .NET 10 runtime).
+#   - Self-contained: users do not need an installed .NET runtime.
 #   - Release notes from CHANGELOG.md instead of --generate-notes.
 name: Release
 
@@ -48,7 +48,7 @@ jobs:
         run: |
           $out = "artifacts/wintrail-${{ steps.ver.outputs.version }}-win-x64"
           foreach ($p in 'Wintrail.Cli', 'Wintrail.Mcp', 'Wintrail.Tray', 'Wintrail.BrowserHost') {
-            dotnet publish "src/$p" -c Release -r win-x64 -p:PublishSingleFile=true `
+            dotnet publish "src/$p" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true `
               -p:Version=${{ steps.ver.outputs.version }} -o $out
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
