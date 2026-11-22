@@ -316,3 +316,58 @@ let ``C# entry point exports and rejects unknown formats`` () =
     Assert.Equal(xes { Options.defaults with caseNotion = CaseNotion.Day }, Exporter.Export(lines, null, "xes", "day", false))
     Assert.Throws<ArgumentException>(fun () -> Exporter.Export(lines, null, "csv", null, false) |> ignore) |> ignore
     Assert.Throws<ArgumentException>(fun () -> Exporter.Export(lines, null, "xes", "week", false) |> ignore) |> ignore
+
+// ---- replay facts (docs/event-schema.md#replay-facts) ----
+
+let private replaySample () = File.ReadAllLines(Paths.file "samples/replay-sample.jsonl") |> Json.parseJsonl
+
+[<Fact>]
+let ``replay facts become event attributes in OCEL and XES`` () =
+    let log = Ocel.ofEvents { Options.defaults with includeRecorder = true } None (replaySample ())
+    assertValid (OcelValidator.validate (Ocel.toJson log))
+    let ev n = log.events |> List.find (fun e -> e.id = $"rec-20261201-110000-c4d2#{n}")
+    Assert.Equal(Some(Ocel.Value.Integer 2L), attr (ev 5) "uniqueName")
+    Assert.Equal(Some(Ocel.Value.Integer 1L), attr (ev 5) "uniqueAutomationId")
+    Assert.Equal(Some(Ocel.Value.Boolean true), attr (ev 5) "targetEnabled")
+    Assert.Equal(Some(Ocel.Value.String "Invoke"), attr (ev 5) "targetPatterns")
+    Assert.Equal(Some(Ocel.Value.Time(DateTimeOffset(2026, 12, 1, 11, 0, 7, 800, TimeSpan.FromHours 9.))), attr (ev 5) "targetEnabledAt")
+    Assert.Equal(Some(Ocel.Value.String "window"), attr (ev 5) "uniqueScope")
+    Assert.Equal(Some(Ocel.Value.String "Question"), attr (ev 8) "icon")
+    Assert.Equal(Some(Ocel.Value.String "Yes"), attr (ev 8) "defaultButton")
+    Assert.Equal(Some(Ocel.Value.Integer 1300L), attr (ev 7) "durationMs")
+    Assert.Equal(Some(Ocel.Value.Integer 144L), attr (ev 1) "dpi")
+    Assert.Equal(Some(Ocel.Value.String "2.4.1"), attr (ev 2) "productVersion")
+    // app_seen is recorder bookkeeping: left out by default
+    let plain = Ocel.ofEvents Options.defaults None (replaySample ())
+    Assert.DoesNotContain(plain.events, fun e -> e.id.EndsWith "#2")
+    let x = Export.xes Options.defaults (replaySample ())
+    assertValid (XesValidator.validate x)
+    Assert.Contains("key=\"uniqueName\" value=\"2\"", x)
+    Assert.Contains("key=\"icon\" value=\"Question\"", x)
+    Assert.Contains("key=\"cursor\" value=\"wait\"", x)
+
+[<Fact>]
+let ``both exports use the same replay attribute names``() =
+    let log = Ocel.ofEvents { Options.defaults with includeRecorder = true } None (replaySample ())
+    let ocelNames = log.events |> List.collect (fun e -> e.attributes |> List.map (fun a -> a.name)) |> set
+    let x = Export.xes { Options.defaults with includeRecorder = true } (replaySample ())
+    for n in [ "uniqueName"; "uniqueScope"; "targetEnabled"; "targetPatterns"; "targetEnabledAt"; "icon"; "defaultButton"; "cursor"; "durationMs"; "dpi"; "productVersion" ] do
+        Assert.Contains(n, ocelNames)
+        Assert.Contains("key=\"" + n + "\"", x)
+
+[<Fact>]
+let ``exports name an aliased element by its canonical ref``() =
+    let evs = replaySample () |> List.map (fun e -> if e.seq = 14L then { e with subject = { e.subject with ref = Some "e4" } } else e)
+    let entry r aliases : ElementEntry =
+        { ref = r
+          durableRef = DurableRef.create "rec-20261201-110000-c4d2" r
+          descriptor = { automationId = Some "issue"; name = None; controlType = Some "Button"; className = None; frameworkId = Some "DOM"; path = None; topLevel = { exe = "msedge.exe"; className = None; title = None } }
+          firstSeq = 13L
+          lastSeq = 14L
+          aliases = aliases }
+    let table = { ElementTable.empty "rec-20261201-110000-c4d2" with elements = [ entry "e5" (Some [ "e4" ]) ] }
+    let x = Export.xesWith Options.defaults (Some table) evs
+    Assert.DoesNotContain("value=\"e4\"", x)
+    let json = Export.ocel Options.defaults (Some table) evs
+    Assert.DoesNotContain("c4d2:e4\"", json)
+    Assert.Equal<string option list>([ Some "e5"; Some "e5" ], ElementTable.canonicalize (Some table) evs |> List.filter (fun e -> e.seq >= 13L && e.seq <= 14L) |> List.map (fun e -> e.subject.ref))

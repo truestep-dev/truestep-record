@@ -2,7 +2,7 @@ using Xunit;
 
 namespace Wintrail.Tray.Tests;
 
-/// <summary>VM tray check: a second instance showed an empty top-level "wintrail" window and did not exit within 3 s.</summary>
+/// <summary>Found on Windows: a second instance showed an empty top-level "wintrail" window and did not exit within 3 s.</summary>
 public class SingleInstanceTests
 {
     [Fact]

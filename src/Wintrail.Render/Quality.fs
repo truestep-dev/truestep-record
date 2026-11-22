@@ -123,7 +123,7 @@ let private present (s: string option) = s |> Option.exists (fun s -> not (Strin
 
 let private keysOf (e: Event) =
     match e.payload with
-    | Some(Payload.Input(keys, _, _, _, _)) -> keys
+    | Some(Payload.Input(keys = keys)) -> keys
     | _ -> None
 
 /// A `key` without `keys`: a typing or navigation burst.
@@ -157,7 +157,7 @@ let private isExcelGrid (table: IReadOnlyDictionary<string, ElementEntry>) (e: E
     grid e.subject.className
     || (descriptor table e |> Option.exists (fun d -> grid d.className))
     || (match e.payload with
-        | Some(Payload.Input(_, _, _, _, Some _)) -> true
+        | Some(Payload.Input(range = Some _)) -> true
         | _ -> false)
 
 /// Whether an effect is expected for an input, judged from the input alone (docs/quality.md): not for typing bursts
@@ -255,7 +255,7 @@ let sinceLastStart (events: Event list) =
     let isStart (e: Event) =
         e.verb = "recording_state"
         && (match e.payload with
-            | Some(Payload.Recording(RecordingState.Started, _, _)) -> true
+            | Some(Payload.Recording(state = RecordingState.Started)) -> true
             | _ -> false)
     match events |> List.tryFindIndexBack isStart with
     | Some i -> List.skip i events

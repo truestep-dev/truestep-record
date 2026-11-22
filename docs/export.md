@@ -7,7 +7,7 @@ wintrail export [<id>] --out events.jsonl                       # default: the r
                        [--elements elements.json]                # jsonl only: also the element table
 wintrail export [<id>] --format ocel --out log.json             # OCEL 2.0 JSON (object-centric)
 wintrail export [<id>] --format xes  --out log.xes [--case window|day]   # IEEE 1849 XES (one case notion)
-                       [--include-recorder]                      # keep recording_state / source_health
+                       [--include-recorder]                      # keep recording_state / source_health / app_seen
 ```
 
 The code is `src/Wintrail.Export` (F#, depends on `Wintrail.Schema` only; `Export.ocel` / `Export.xes` for F#,
@@ -18,7 +18,7 @@ What an export may contain is in [privacy.md](privacy.md#exports).
 ## Which events
 
 One exported event per wintrail event, in recording order, **except** the recorder's own bookkeeping
-(`recording_state`, `source_health`), which is left out unless `--include-recorder` is given. Everything else is kept,
+(`recording_state`, `source_health`, `app_seen`), which is left out unless `--include-recorder` is given. Everything else is kept,
 including session events (`session_lock`, `power_suspend`, ...: they explain gaps) and `partial` events.
 
 ## OCEL 2.0 (`--format ocel`)
@@ -32,7 +32,7 @@ The [OCEL 2.0](https://www.ocel-standard.org/) JSON format: `objectTypes`, `even
 | `id` | `<recording id>#<seq>` (`rec-20261201-090000-7f3a#15`) |
 | `type` | `verb` (verbs are an open set; each verb that occurs is declared as an event type) |
 | `time` | `t`, ISO 8601 with the recorded offset |
-| attributes | `seq`, `actor`, `source` (comma-joined), `subjectKind`, `causedBy`, `causeConfidence`, `count`, `partial`, `partialReason`; `before` / `after` as `<b/a>Kind` (`Text` \| `Masked` \| `Empty` \| `NotRead`), `<b/a>Text` (Text only), `<b/a>ValueType`, `<b/a>Len`, `<b/a>Hash` (Masked only); payload fields that are about the event (`keys`, `property`, `address`, `cells`, `areas`, `hasFormula`, `saveAsUI`, `success`, `size`, `sessionId`, `state`, `pingMs`, `label`, `reason`, IME and source-health fields) |
+| attributes | `seq`, `actor`, `source` (comma-joined), `subjectKind`, `causedBy`, `causeConfidence`, `count`, `partial`, `partialReason`; `before` / `after` as `<b/a>Kind` (`Text` \| `Masked` \| `Empty` \| `NotRead`), `<b/a>Text` (Text only), `<b/a>ValueType`, `<b/a>Len`, `<b/a>Hash` (Masked only); payload fields that are about the event (`keys`, `property`, `address`, `cells`, `areas`, `hasFormula`, `saveAsUI`, `success`, `size`, `sessionId`, `state`, `pingMs`, `label`, `reason`, IME and source-health fields; replay facts — the same names and types in OCEL and XES: `uniqueAutomationId`, `uniqueName`, `uniquePath`, `uniqueScope`, `targetEnabled`, `targetOffscreen`, `targetReadOnly`, `targetPatterns` (comma-joined), `targetEnabledAt` (time), `icon`, `defaultButton`, `cursor`, `durationMs`, and with `--include-recorder` `os`, `dpi`, `screens`, `screenSizes`, `uiLanguage` and `app_seen`'s `exe`, `fileVersion`, `productVersion`, `bitness`, `tech`) |
 
 Each event type declares exactly the attributes its events use, with their OCEL types (`string`, `integer`, `boolean`).
 
@@ -142,6 +142,7 @@ Event attributes:
 | `org:resource` | `actor` (`user` / `app` / `system`; absent when unknown) |
 | `lifecycle:transition` | `complete` |
 | `verb`, `seq`, `subjectKind`, `subjectRef`, `topLevelRef`, `app`, `keys`, `causedBy` (the input's `seq`), `causeConfidence`, `count`, `partial` | as recorded |
+| replay facts | the same attributes as in OCEL (above), as recorded ([event-schema.md](event-schema.md#replay-facts)) |
 
 Two classifiers are declared: `Activity` (`concept:name`) and `Verb` (`verb`, coarser). Values (`before` / `after`) are
 not part of the XES view; use OCEL for them.
@@ -149,3 +150,7 @@ not part of the XES view; use OCEL for them.
 The tests check that the document is well-formed XML (no DTD) with the structure above: the `log` root in the XES
 namespace, typed attributes with valid values, declared extension prefixes, `concept:name` and `time:timestamp` on every
 event and time order within each trace. No XSD is vendored.
+
+Element refs are written as the element table names them: a web element seen both by UI Automation and by the browser
+probe is one object, under its canonical ref, also for events written before the two were matched
+([browser.md](browser.md#one-element-identity); with `elements.json`, OCEL and XES alike).

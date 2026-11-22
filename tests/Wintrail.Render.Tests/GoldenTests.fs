@@ -145,3 +145,19 @@ let ``disabled sources are not problems but are listed as turned off`` () =
     Assert.Equal(problems plain, problems digest)
     Assert.Contains("turned off by settings: Com, FileSystem", digest)
     Assert.DoesNotContain("turned off", plain)
+
+let private replaySample () =
+    File.ReadAllLines(Path.Combine(repoRoot, "samples", "replay-sample.jsonl")) |> Json.parseJsonl
+
+/// Replay facts (docs/event-schema.md#replay-facts): env, app_seen, uniqueness / target, dialog icon and default
+/// button, busy periods.
+[<Fact>]
+let ``timeline of the replay sample`` () =
+    let text = TextFormat.render TextFormat.defaults (replaySample ())
+    golden "timeline-replay.txt" text
+    Assert.Contains("uniq(id=1 name=2+ path=1) {Invoke} enabled 2.2s before", text)
+    Assert.Contains("(Question) [\"Yes\", \"No\"] default \"Yes\"", text)
+
+[<Fact>]
+let ``digest of the replay sample`` () =
+    golden "digest-replay.txt" (Digest.render (replaySample ()))

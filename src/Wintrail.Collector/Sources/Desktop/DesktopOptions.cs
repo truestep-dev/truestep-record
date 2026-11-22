@@ -34,8 +34,8 @@ public sealed class DesktopOptions
     /// <summary>UIA events per process per second (burst = 2x); beyond this they are dropped and counted.</summary>
     public int UiaEventRate { get; init; } = 50;
 
-    /// <summary>Record WinEvent name changes of Chromium windows (very noisy: more than half of all raw events in the
-    /// prototype run). Off by default.</summary>
+    /// <summary>Record WinEvent name changes of Chromium windows (very noisy: more than half of all raw events in a
+    /// measured Notepad / Excel / Edge session). Off by default.</summary>
     public bool ChromiumNameChanges { get; init; }
 
     /// <summary>Record value and name changes of application chrome (Office Ribbon / command bars, status bars). Off by
@@ -74,6 +74,20 @@ public sealed class DesktopOptions
     /// (docs/lineage.md): the tool, the region, the windows under it, the bitmap's clipboard number — never pixels.
     /// On by default; these tools need not be in the allow list (their clipboard is recorded as formats and number only).</summary>
     public bool ObserveCaptures { get; init; } = true;
+
+    /// <summary>Count <c>uniqueness</c> of clicked elements (docs/event-schema.md#replay-facts): a few UIA FindAll
+    /// queries under the clicked element's window (or page) per click, on the click worker, bounded by
+    /// <see cref="UniquenessTimeout"/>. On by default.</summary>
+    public bool CountUniqueness { get; init; } = true;
+    public TimeSpan UniquenessTimeout { get; init; } = TimeSpan.FromMilliseconds(150);
+    /// <summary>Elements the bounded uniqueness walk reads at most (a third of it in applications with heavy providers).</summary>
+    public int UniquenessMaxNodes { get; init; } = 120;
+    /// <summary>After a counting timeout, the application is not counted again for this long.</summary>
+    public TimeSpan UniquenessBackoff { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Poll the cursor shape for <c>busy_start</c> / <c>busy_end</c> (wait / app-starting cursor over the
+    /// foreground application for at least 300 ms). 0 = off.</summary>
+    public TimeSpan BusyPoll { get; init; } = TimeSpan.FromMilliseconds(100);
 
     public Action<string> Log { get; init; } = static _ => { };
 }

@@ -100,6 +100,15 @@ let private eventAttributes (e: Event) : (string * XValue) list =
       match e.payload with
       | Some(Payload.Input(keys = Some keys)) -> yield "keys", XValue.String keys
       | _ -> ()
+      // replay facts (docs/event-schema.md#replay-facts): the same names and types as in OCEL
+      for n, v in Replay.attributes e do
+          yield
+              n,
+              (match v with
+               | ReplayValue.Str x -> XValue.String x
+               | ReplayValue.Int x -> XValue.Int x
+               | ReplayValue.Bool x -> XValue.Boolean x
+               | ReplayValue.Time x -> XValue.Date x)
       match e.causedBy with
       | Some c -> yield "causedBy", XValue.Int c
       | None -> ()

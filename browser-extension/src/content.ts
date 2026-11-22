@@ -5,6 +5,7 @@ import type { ContentPolicy, PageEvent, Verb } from './protocol.ts';
 import { clickVerb, cooldownDelay, DIALOG_EVENT, pageShownAt } from './protocol.ts';
 import { actionable, describe, elementKeys, errorMessage, isHidden, isSensitive, LIVE_SELECTOR, liveRole, valueOf } from './describe.ts';
 import { clean } from './redact.ts';
+import { clickFacts } from './replay.ts';
 import { reduceUrl } from './url.ts';
 import { adapterFor } from './ai/adapters.ts';
 import { importHashKey } from './ai/hash.ts';
@@ -97,7 +98,7 @@ declare global {
       return;
     }
     const down = lastDown.el === e.target && stamp(e) - lastDown.t < 2000 ? lastDown.t : stamp(e);
-    send(verb, down, { el: desc(a) });
+    send(verb, down, { el: desc(a), ...clickFacts(a, values()) }); // replay facts: counts and states only
   }
 
   function onSubmit(e: Event): void {

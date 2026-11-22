@@ -208,10 +208,31 @@ chrome.runtime.onMessage.addListener((m: unknown, sender, sendResponse) => {
   return false;
 });
 
+/** A reported tab is no longer in front of its window (a tab the probe does not report came to the front, or it
+ * started loading a site that is not allowed): only that tab's id and the time go to the recorder, which drops every
+ * window it had linked to that tab. Not rate-limited (rare, and it must not be lost). */
+function tabLeft(tabId: number): void {
+  batcher.push({ verb: 'tab_leave', t: Date.now(), doc: '', tab: tabId, frame: 0 });
+}
+
+/** Per browser window: the reported tab last in front (so a switch to an unreported tab can name the tab it left). */
+const frontTab = new Map<number, number>();
+
 async function tabActivated(tabId: number): Promise<void> {
   if (!observing(policy, localPause)) return;
   const tab = await chrome.tabs.get(tabId).catch(() => null);
-  if (!tab?.url || tab.incognito || !allowsHost(policy, hostOf(tab.url))) return; // no url: no access to that origin
+  if (!tab) return;
+  if (!tab.url || tab.incognito || !allowsHost(policy, hostOf(tab.url))) { // no url: no access to that origin
+    const left = frontTab.get(tab.windowId);
+    if (left !== undefined) {
+      frontTab.delete(tab.windowId);
+      tabLeft(left);
+    }
+    return;
+  }
+  const before = frontTab.get(tab.windowId);
+  if (before !== undefined && before !== tabId) tabLeft(before); // the reported tab before it is no longer in front
+  frontTab.set(tab.windowId, tabId);
   const url = reduceUrl(tab.url);
   if (!url) return;
   const e: PageEvent = { verb: 'tab_activate', t: Date.now(), doc: '', url, tab: tabId, frame: 0 };
@@ -220,7 +241,18 @@ async function tabActivated(tabId: number): Promise<void> {
 }
 
 chrome.tabs.onActivated.addListener((info) => void tabActivated(info.tabId));
-chrome.tabs.onRemoved.addListener((tabId) => limiter.forget(tabId));
+chrome.tabs.onRemoved.addListener((tabId, info) => {
+  limiter.forget(tabId);
+  if (frontTab.get(info.windowId) === tabId) frontTab.delete(info.windowId);
+});
+// the active tab starts loading something else: if it is not an allowed site any more, its window shows no known tab
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.status !== 'loading' || !tab.active || !observing(policy, localPause)) return;
+  if ((!tab.url || tab.incognito || !allowsHost(policy, hostOf(tab.url))) && frontTab.get(tab.windowId) === tabId) {
+    frontTab.delete(tab.windowId);
+    tabLeft(tabId);
+  }
+});
 chrome.windows.onFocusChanged.addListener(async (windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) return;
   const [tab] = await chrome.tabs.query({ active: true, windowId }).catch(() => [] as chrome.tabs.Tab[]);

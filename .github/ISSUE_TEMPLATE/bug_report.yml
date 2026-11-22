@@ -1,0 +1,36 @@
+name: Bug report
+description: Something wintrail recorded wrongly, missed, or that failed.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please remove anything personal (names, e-mail addresses, file paths, screen text) from logs and excerpts.
+        Security or privacy vulnerabilities: do not file them here — see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Applications involved, what you did, the command line or tray settings used.
+  - type: textarea
+    id: excerpt
+    attributes:
+      label: Timeline excerpt (optional)
+      description: A few lines of `wintrail view --since <seq>` around the problem, made anonymous.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: wintrail version or commit
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Windows version (and browser version for extension issues)

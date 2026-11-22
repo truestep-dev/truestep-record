@@ -167,13 +167,13 @@ let private valueAttributes (prefix: string) (v: ValueRepr) : Attribute list =
     | ValueRepr.NotRead -> [ a "Kind" (Value.String "NotRead") ]
 
 /// Payload fields that are about the event (fields that describe an object go to the object instead).
-let private payloadAttributes (p: Payload) : Attribute list =
+let private payloadAttributes (e: Event) (p: Payload) : Attribute list =
     let s n v = Some { name = n; value = Value.String v }
     let i n (v: int64) = Some { name = n; value = Value.Integer v }
     let b n v = Some { name = n; value = Value.Boolean v }
     let opt f n v = v |> Option.bind (f n)
     match p with
-    | Payload.Input(keys, aiTurn, clipSeq, via, range) ->
+    | Payload.Input(keys, aiTurn, clipSeq, via, range, uniqueness, target) ->
         [ opt s "keys" keys
           opt i "clipSeq" clipSeq
           opt s "via" via
@@ -212,7 +212,8 @@ let private payloadAttributes (p: Payload) : Attribute list =
     | Payload.Responsiveness(state, pingMs) -> [ s "state" (Common.caseName state); i "pingMs" (int64 pingMs) ]
     | Payload.Process exitCode -> [ opt i "exitCode" (exitCode |> Option.map int64) ]
     | Payload.Mark label -> [ s "label" label ]
-    | Payload.Recording(state, reason, _) -> [ s "state" (Common.caseName state); opt s "reason" reason ]
+    | Payload.Recording(state = state; reason = reason) -> [ s "state" (Common.caseName state); opt s "reason" reason ]
+    | Payload.AppSeen _ | Payload.Busy _ -> [] // replay facts: Common.Replay.attributes
     | Payload.SourceHealth(source, state, dropped, errors, detail) ->
         [ s "source" (Common.caseName source)
           s "state" (Common.caseName state)
@@ -452,7 +453,7 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                   | SubjectKind.Dialog, Some ref ->
                       let o = get ObjectType.Dialog (localId ref)
                       match e.payload with
-                      | Some(Payload.Dialog(title, className, buttons, text, owner, modal)) ->
+                      | Some(Payload.Dialog(title, className, buttons, text, owner, modal, _, _)) ->
                           setStatic o "title" title
                           setStatic o "className" className
                           setStatic o "buttons" (if buttons.IsEmpty then None else Some(String.Join("\n", buttons)))
@@ -514,7 +515,7 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                   | Some { book = Some b } -> Some(workbook b None)
                   | _ -> None
               match e.verb, e.payload with
-              | ("copy" | "cut"), Some(Payload.Input(_, ai, _, _, range)) ->
+              | ("copy" | "cut"), Some(Payload.Input(aiTurn = ai; range = range)) ->
                   match producedBy e with
                   | Some u ->
                       let item = clipboard u
@@ -526,7 +527,7 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                           | None, None -> subjectObject
                       source |> Option.iter (fun s -> addRel item.relationships s.id "copied_from")
                   | None -> ()
-              | "paste", Some(Payload.Input(_, _, Some n, _, range)) ->
+              | "paste", Some(Payload.Input(clipSeq = Some n; range = range)) ->
                   match updateByClipSeq.TryGetValue n with
                   | true, u when u.seq < e.seq ->
                       let item = clipboard u
@@ -613,7 +614,17 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                     | None -> ()
                     yield! e.before |> Option.map (valueAttributes "before") |> Option.defaultValue []
                     yield! e.after |> Option.map (valueAttributes "after") |> Option.defaultValue []
-                    yield! e.payload |> Option.map payloadAttributes |> Option.defaultValue [] ]
+                    yield! e.payload |> Option.map (payloadAttributes e) |> Option.defaultValue []
+                    yield!
+                        Replay.attributes e
+                        |> List.map (fun (n, v) ->
+                            { name = n
+                              value =
+                                match v with
+                                | ReplayValue.Str x -> Value.String x
+                                | ReplayValue.Int x -> Value.Integer x
+                                | ReplayValue.Bool x -> Value.Boolean x
+                                | ReplayValue.Time x -> Value.Time x }) ]
               declare e.verb attributes
               { id = Common.eventId e
                 ``type`` = e.verb

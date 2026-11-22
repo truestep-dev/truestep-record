@@ -288,6 +288,29 @@ time. **Newly recorded:**
 file names (only keyed name hashes, from the browser probe); clipboard contents beyond what [Clipboard](#clipboard)
 says; mouse positions outside a capture overlay.
 
+## Replay facts
+
+Facts a tool that replays a recording needs ([event-schema.md](event-schema.md#replay-facts)). **None of them is
+content:**
+
+* **Uniqueness** of a clicked element: *counts* (1, or 2 = "two or more") of elements with the same control type and
+  the same automation id / name / path as the element the event already describes. The names compared are the names
+  the recording keeps anyway (labels; on web pages outside the value window, page text never names an element, so it
+  never decides a count either). The other elements are not recorded, only how many there are.
+* **Target state** of a clicked element: enabled, off screen, read-only, and which kinds of control actions it offers
+  (Invoke, Value, …) — read from properties, never by acquiring or using the control's patterns, and never its value.
+  `enabledAt` is the time of an `enabled_change` the recording already holds.
+* **Dialogs**: the standard icon's kind and the default button's name (a UI label, redacted like the other buttons).
+  Both are read with queries that change nothing (`STM_GETICON`, `DM_GETDEFID`).
+* **Environment** on recording start: the OS version string, the DPI, screen sizes (rounded to 8 pixels), the UI
+  language. **Applications** on first appearance: executable name, file / product version, 32 / 64 bit, UI
+  technology. No user, machine, domain or path names; a version string that looks like a path is dropped.
+* **Busy periods**: that the wait cursor was shown over the foreground application, and for how long. The cursor's
+  *shape* is read; its position only to tell which application's window it is over (not recorded).
+* **One element identity** for web pages: a web element seen by UI Automation and by the browser probe is written
+  under one ref. Matching compares the descriptions both sides already keep; it adds nothing to the recording except
+  the other ref in the element table's `aliases`.
+
 ## Paths, URLs, executables
 
 

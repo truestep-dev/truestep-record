@@ -53,6 +53,23 @@ let render (events: Event list) =
         let saves = pick "workbook_after_save"
         if not saves.IsEmpty then
             add $"workbook saves: {saves.Length}"
+        // replay facts: how long the applications kept the user waiting, where and with what it was recorded
+        let busy = events |> List.choose (fun e -> match e.verb, e.payload with | "busy_end", Some(Payload.Busy(_, Some ms)) -> Some ms | _ -> None)
+        if not busy.IsEmpty then
+            add (sprintf "busy (wait cursor): %d times, longest %.1fs" busy.Length (float (List.max busy) / 1000.0))
+        match events |> List.tryPick (fun e -> match e.payload with Some(Payload.Recording(env = Some env)) -> Some env | _ -> None) with
+        | Some env -> add ("recorded on: " + String.Join(" ", TextFormat.envText env))
+        | None -> ()
+        let apps = events |> List.filter (fun e -> e.verb = "app_seen")
+        if not apps.IsEmpty then
+            let app (e: Event) =
+                match e.payload with
+                | Some(Payload.AppSeen(exe, fileVersion, productVersion, bitness, _)) ->
+                    let v = productVersion |> Option.orElse fileVersion |> Option.map (fun v -> " v" + Text.token v) |> Option.defaultValue ""
+                    let b = bitness |> Option.map (fun b -> $" {b}-bit") |> Option.defaultValue ""
+                    exe + v + b
+                | _ -> e.app |> Option.map (fun a -> a.exe) |> Option.defaultValue "?"
+            add ("applications: " + String.Join(", ", apps |> List.map app))
         let problems =
             events
             |> List.filter (fun e ->

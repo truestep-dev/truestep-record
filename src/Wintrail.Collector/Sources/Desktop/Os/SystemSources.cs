@@ -275,6 +275,9 @@ public sealed class SessionSource(DesktopContext context) : ISource
 /// Responsiveness ping of the foreground window: SendMessageTimeout(WM_NULL, SMTO_ABORTIFHUNG) once a second. A slow
 /// answer makes the UIA sources skip that application for a few seconds (observe less while it struggles); state
 /// changes are recorded as <c>app_responsiveness</c> (Responsive / Slow / NotResponding with the ping time).
+/// The same source polls the cursor shape (GetCursorInfo, every <see cref="DesktopOptions.BusyPoll"/>; no message to
+/// any application) and records <c>busy_start</c> / <c>busy_end</c> while the foreground application shows the wait
+/// or app-starting cursor for at least 300 ms (<see cref="BusyTracker"/>).
 /// </summary>
 public sealed class ResponsivenessSource(DesktopContext context) : ISource
 {
@@ -286,7 +289,62 @@ public sealed class ResponsivenessSource(DesktopContext context) : ISource
     public async Task RunAsync(ChannelWriter<RawEvent> output, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows()) { Health.State = HealthState.Unavailable; Health.Detail = "Windows only"; return; }
-        if (_opt.PingInterval <= TimeSpan.Zero) { Health.State = HealthState.Disabled; Health.Detail = "ping disabled"; return; }
+        // the busy poll belongs to this source: turning the ping off turns it off too
+        var busy = _opt.BusyPoll > TimeSpan.Zero && _opt.PingInterval > TimeSpan.Zero ? Task.Run(() => BusyLoop(output, ct), CancellationToken.None) : Task.CompletedTask;
+        try
+        {
+            if (_opt.PingInterval <= TimeSpan.Zero) { Health.State = HealthState.Disabled; Health.Detail = "ping disabled"; return; }
+            await PingLoop(output, ct).ConfigureAwait(false);
+        }
+        finally { await busy.ConfigureAwait(false); }
+    }
+
+    private long _busy;
+
+    /// <summary>W7: busy periods of the foreground application from the cursor shape (docs/event-schema.md#replay-facts).</summary>
+    private async Task BusyLoop(ChannelWriter<RawEvent> output, CancellationToken ct)
+    {
+        var tracker = new BusyTracker();
+        int own = Environment.ProcessId;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(_opt.BusyPoll, ct).ConfigureAwait(false);
+                var now = context.Clock();
+                nint fg = 0;
+                int pid = 0;
+                string? cursor = null;
+                if (!context.IsPaused)
+                {
+                    fg = Win.Foreground();
+                    pid = fg != 0 ? Win.Pid(fg) : 0;
+                    var exe = pid != 0 && pid != own ? Processes.Exe(pid) : null;
+                    if (exe != null && context.Allowed(exe) && BusyTracker.Watched(exe))
+                    {
+                        var (shape, under) = ReplayOs.BusyCursor();
+                        // the cursor belongs to the application under the pointer: only the foreground one's counts
+                        if (shape != null && under != 0 && Win.Pid(under) == pid) cursor = BusyTracker.Cursor(exe, shape);
+                    }
+                    else fg = 0;
+                }
+                foreach (var change in tracker.Observe(now, fg, pid, cursor))
+                {
+                    var app = Processes.App(change.Pid, (nint)change.Hwnd);
+                    var cls = Win.ClassName((nint)change.Hwnd);
+                    var title = Win.Text((nint)change.Hwnd);
+                    var r = context.Refs.TopLevel(change.Hwnd, cls);
+                    var subject = new RawSubject(r[0] == 'd' ? "Dialog" : "Window") { Ref = r, Name = title.Length > 0 ? title : null };
+                    Interlocked.Increment(ref _busy);
+                    output.TryWrite(new RawEvent(SourceNames.Win32, change.Time, change.Verb, subject) { App = app, Payload = BusyTracker.Payload(change) });
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    private async Task PingLoop(ChannelWriter<RawEvent> output, CancellationToken ct)
+    {
         int own = Environment.ProcessId;
         try
         {
@@ -325,5 +383,5 @@ public sealed class ResponsivenessSource(DesktopContext context) : ISource
         finally { Health.Detail = Stats(); }
     }
 
-    private string Stats() => $"pings={_pings} avgMs={(_pings == 0 ? 0 : _totalUs / 1000.0 / _pings):F1} maxMs={_maxUs / 1000.0:F1} timeouts={_timeouts} uiaSkippedSlow={context.Ping.Skipped}";
+    private string Stats() => $"pings={_pings} avgMs={(_pings == 0 ? 0 : _totalUs / 1000.0 / _pings):F1} maxMs={_maxUs / 1000.0:F1} timeouts={_timeouts} uiaSkippedSlow={context.Ping.Skipped} busy={Interlocked.Read(ref _busy)}";
 }

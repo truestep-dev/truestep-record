@@ -124,7 +124,7 @@ let private app = Some { pid = 7; exe = "app.exe"; title = None; tech = None }
 let private input seq (s: float) verb (keys: string option) (subject: Subject) =
     { Event.create "rec-x" seq (t0.AddSeconds s) [ Source.Input ] subject verb with
         app = app
-        payload = Some(Payload.Input(keys, None, None, None, None)) }
+        payload = Some(Payload.Input(keys, None, None, None, None, None, None)) }
 
 let private effect seq (s: float) cause conf =
     { Event.create "rec-x" seq (t0.AddSeconds s) [ Source.Uia ] { Subject.empty SubjectKind.Window with ref = Some "w1" } "title_change" with
@@ -144,7 +144,7 @@ let ``Excel grid inputs and typing bursts are never without a handle`` () =
     let cell = { element "e1" "DataItem" with className = Some "EXCEL7" }
     let ranged =
         { input 2L 2. "shortcut" (Some "Ctrl+B") (element "e2" "DataItem") with
-            payload = Some(Payload.Input(Some "Ctrl+B", None, None, None, Some { book = None; sheet = Some "S"; address = Some "$A$1" })) }
+            payload = Some(Payload.Input(Some "Ctrl+B", None, None, None, Some { book = None; sheet = Some "S"; address = Some "$A$1" }, None, None)) }
     let events =
         [ input 1L 1. "shortcut" (Some "Ctrl+B") cell
           ranged

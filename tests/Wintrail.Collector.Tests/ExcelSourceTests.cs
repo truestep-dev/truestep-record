@@ -109,7 +109,7 @@ public class ExcelPrivacyGateTests
     }
 }
 
-/// <summary>Final VM run: the Com source went Degraded from RPC_E_CALL_REJECTED while Excel showed a modal dialog.</summary>
+/// <summary>Found in a Windows recording: the Com source went Degraded from RPC_E_CALL_REJECTED while Excel showed a modal dialog.</summary>
 public class ExcelBusyTests
 {
     [Fact]

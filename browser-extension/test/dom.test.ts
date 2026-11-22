@@ -89,7 +89,7 @@ test('a description never carries a value', () => {
   const keys = elementKeys();
   const a = describe($('#amount'), keys);
   assert.deepEqual(a, {
-    key: 1, role: 'textbox', tag: 'input', type: 'text', id: 'amount', name: 'Amount', nameSource: 'label',
+    key: 1, role: 'textbox', tag: 'input', type: 'text', id: 'amount', idCount: 1, name: 'Amount', nameSource: 'label',
     path: [{ role: 'main' }, { role: 'region', name: 'Order', nameSource: 'label' }, { role: 'form', name: 'Invoice', nameSource: 'label', id: 'invoiceForm' }],
   });
   assert.ok(!JSON.stringify(describe($('#pw'), keys)).includes('hunter2'));

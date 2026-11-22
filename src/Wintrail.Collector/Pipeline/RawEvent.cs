@@ -44,6 +44,24 @@ public sealed record RawSubject(string Kind)
     /// encoder treats an effect on one of them as <c>sameElement</c>.</summary>
     public IReadOnlyList<string> AncestorRefs { get; init; } = [];
 
+    /// <summary>A click the page reported fused with the hook's report of it: the hook's subject (its UI Automation
+    /// element). Not written; <see cref="ElementAliases"/> aliases the two when their descriptions agree.</summary>
+    public RawSubject? FusedWith { get; init; }
+
+    /// <summary>Browser probe: the frame (0 = the tab's top-level document) and the document id the event came from.
+    /// Not written; <see cref="ElementAliases"/> keeps one document's elements per tab.</summary>
+    public long? Frame { get; init; }
+    public string? Document { get; init; }
+    /// <summary>Browser probe: how many elements of the page have this element's id (1, or 2 = two or more), as the
+    /// extension reports it with every element. Not written.</summary>
+    public int? IdCount { get; init; }
+    /// <summary>Browser probe: the element is inside a shadow root (its id is unique only there). Not written.</summary>
+    public bool InShadow { get; init; }
+
+    /// <summary>A UI Automation element of web content in a browser window: its path is page-relative (below the
+    /// Document element). Not written; <see cref="ElementAliases"/> matches it with the browser probe's element.</summary>
+    public bool WebContent { get; init; }
+
     /// <summary>The browser probe kept names that come from page content (the value window was on when it mapped the
     /// event). <see cref="LabelOnlyName"/> / <see cref="LabelOnlyPath"/> are the subject without them: the privacy
     /// filter uses those when the window is not active at the event's time, and flags the event otherwise.</summary>

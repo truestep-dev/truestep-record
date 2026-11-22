@@ -18,6 +18,9 @@ internal sealed record Resolved(ElementInfo Info, string Ref, string? Value, str
     public bool ViaFocused { get; init; }
     /// <summary>Root window of the element's nearest ancestor (or itself) with a window handle, 0 = unknown.</summary>
     public long OwnRoot { get; init; }
+    /// <summary>The live UIA element of <see cref="Info"/> (clicks only): the uniqueness count that follows on the same
+    /// worker starts from it. Never leaves the UIA workers.</summary>
+    public object? Live { get; init; }
 }
 
 /// <summary>
@@ -135,6 +138,7 @@ internal static class Resolve
         var refs = chain.Select((x, i) => i == pick ? null : dc.Refs.Element(x.info, Describe(x.info, exe, topLevel))).ToList();
         return Finish(c, el, info, r, dc, exe) with
         {
+            Live = el,
             Inner = refs.Take(pick).OfType<string>().ToList(),
             Ancestors = refs.Skip(pick + 1).OfType<string>().ToList(),
         };
@@ -149,10 +153,10 @@ internal static class Resolve
         {
             try
             {
-                if (Uia.Path(c, e, r.TopLevel) is { } path)
+                if (Uia.Path(c, e, r.TopLevel, ValuePolicy.IsBrowser(exe), out var web) is { } path)
                 {
                     dc.Refs.Element(info, Describe(info, exe, r.TopLevel));
-                    dc.Refs.SetPath(elementRef, path);
+                    dc.Refs.SetPath(elementRef, path, web);
                 }
             }
             catch (Exception ex) when (ex is COMException or ArgumentException) { }

@@ -68,7 +68,7 @@ module Snapshot =
         match e.verb, e.payload with
         | "foreground", _ -> { s with foreground = Some here }
         | "focus", _ -> { s with focus = Some here }
-        | "dialog_open", Some(Payload.Dialog(title, className, buttons, text, owner, modal)) ->
+        | "dialog_open", Some(Payload.Dialog(title, className, buttons, text, owner, modal, _, _)) ->
             let d: OpenDialog =
                 { ref = defaultArg e.subject.ref (sprintf "#%d" e.seq)
                   title = title |> Option.orElse e.subject.name
@@ -114,7 +114,7 @@ module Snapshot =
             match e.app with
             | Some a -> { s with processes = s.processes |> List.filter (fun p -> p.pid <> a.pid) }
             | None -> s
-        | "recording_state", Some(Payload.Recording(state, _, _)) -> { s with recording = Some state }
+        | "recording_state", Some(Payload.Recording(state, _, _, _)) -> { s with recording = Some state }
         | _ -> s
 
     let ofEvents session (events: Event seq) = Seq.fold apply (empty session) events

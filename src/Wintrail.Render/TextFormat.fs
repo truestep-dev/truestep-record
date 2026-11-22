@@ -89,6 +89,9 @@ let marker (e: Event) =
     | "ai_prompt", _ -> "ai>"
     | "ai_answer", _ -> "ai<"
     | "recording_state", _ -> "rec"
+    | "app_seen", _ -> "app"
+    | "busy_start", _ -> "busy+"
+    | "busy_end", _ -> "busy-"
     | "source_health", _ -> "health"
     | v, _ -> v
 
@@ -122,10 +125,55 @@ let private rangeText (r: RangeRef) =
     | Some sh, None -> Some(Text.quote sh)
     | None, None -> r.book |> Option.map Text.quote
 
+/// The replay facts of an input, compactly: `uniq(id=1 name=2+ path=1)` (2+ = two or more elements share the value),
+/// then the target's state when it is not the plain case: `[disabled]` `[offscreen]` `[readonly]`, its patterns
+/// (`{Invoke,Value}`) and `enabled 1.2s before` (when it became enabled before the input).
+let replayFacts (t: DateTimeOffset) (uniqueness: Uniqueness option) (target: TargetState option) =
+    [ match uniqueness with
+      | Some u ->
+          let n (label: string) (c: int option) =
+              c |> Option.map (fun c -> if c >= 2 then $"{label}=2+" else $"{label}={c}")
+          let parts = [ n "id" u.automationId; n "name" u.name; n "path" u.path ] |> List.choose id
+          // counted in a container only (the window was too large to walk): duplicates elsewhere are not seen
+          let scope =
+              match u.scope with
+              | Some "container" -> [ "in-container" ]
+              | Some "skipped-large" -> [ "not-counted:in-list" ]
+              | _ -> []
+          let parts = parts @ scope
+          if not parts.IsEmpty then yield "uniq(" + String.Join(" ", parts) + ")"
+      | None -> ()
+      match target with
+      | Some s ->
+          if not s.enabled then yield "[disabled]"
+          if s.offscreen = Some true then yield "[offscreen]"
+          if s.readOnly = Some true then yield "[readonly]"
+          if not s.patterns.IsEmpty then yield "{" + String.Join(",", s.patterns |> List.map Text.token) + "}"
+          match s.enabledAt with
+          | Some at when at <= t -> yield sprintf "enabled %.1fs before" (t - at).TotalSeconds
+          | _ -> ()
+      | None -> () ]
+
+/// `os "…" dpi=144 screens=1920x1080,2560x1440 ja-JP`
+let envText (env: RecordingEnv) =
+    [ yield "os " + Text.quote env.os
+      match env.dpi with
+      | Some d -> yield $"dpi={d}"
+      | None -> ()
+      if not env.screens.IsEmpty then
+          yield "screens=" + String.Join(",", env.screens |> List.map (fun s -> $"{s.width}x{s.height}"))
+      yield! env.uiLanguage |> Option.map Text.token |> Option.toList ]
+
 let private details (e: Event) =
     match e.payload with
-    | Some(Payload.Dialog(_, _, buttons, text, owner, modal)) ->
-        [ yield buttonList buttons
+    | Some(Payload.Dialog(_, _, buttons, text, owner, modal, icon, defaultButton)) ->
+        [ match icon with
+          | Some i -> yield "(" + Text.token i + ")"
+          | None -> ()
+          yield buttonList buttons
+          match defaultButton with
+          | Some d -> yield "default " + Text.quote d
+          | None -> ()
           for t in List.truncate 2 text do
               yield Text.quote t
           if modal = Some true then yield "[modal]"
@@ -133,14 +181,15 @@ let private details (e: Event) =
           | Some o, Some a when o.exe = a.exe -> ()
           | Some o, _ -> yield "owner " + o.exe
           | None, _ -> () ]
-    | Some(Payload.Input(keys, aiTurn, clipSeq, via, range)) ->
+    | Some(Payload.Input(keys, aiTurn, clipSeq, via, range, uniqueness, target)) ->
         [ yield! Option.toList keys
           if via = Some "command" then yield "(command)"
           yield! range |> Option.bind rangeText |> Option.toList
           match aiTurn with
           | Some a -> yield "from " + Text.token a
           | None -> ()
-          yield! clipSeq |> Option.map clip |> Option.toList ]
+          yield! clipSeq |> Option.map clip |> Option.toList
+          yield! replayFacts e.t uniqueness target ]
     | Some(Payload.AiPrompt(_, kind, _, text, attachments)) -> // the site is the URL shown before
         [ yield Text.token kind
           match text with
@@ -205,7 +254,31 @@ let private details (e: Event) =
     | Some(Payload.Responsiveness(state, ms)) -> [ sprintf "%A" state; $"{ms}ms" ]
     | Some(Payload.Process(Some code)) -> [ $"exit={code}" ]
     | Some(Payload.Mark label) -> [ Text.quote label ]
-    | Some(Payload.Recording(state, reason, _)) -> [ yield sprintf "%A" state; yield! Option.toList (Text.quoteOpt reason) ]
+    | Some(Payload.Recording(state = state; reason = reason; env = env)) ->
+        [ yield sprintf "%A" state
+          yield! Option.toList (Text.quoteOpt reason)
+          match env with
+          | Some env -> yield! envText env
+          | None -> () ]
+    | Some(Payload.AppSeen(_, fileVersion, productVersion, bitness, tech)) -> // the exe is the subject
+        [ match productVersion, fileVersion with
+          | Some p, _ -> yield "v" + Text.token p
+          | None, Some f -> yield "v" + Text.token f
+          | None, None -> ()
+          match fileVersion, productVersion with
+          | Some f, Some p when f <> p -> yield "file " + Text.token f
+          | _ -> ()
+          match bitness with
+          | Some b -> yield $"{b}-bit"
+          | None -> ()
+          match tech with
+          | Some t -> yield sprintf "%A" t
+          | None -> () ]
+    | Some(Payload.Busy(cursor, duration)) ->
+        [ yield Text.token cursor
+          match duration with
+          | Some ms -> yield sprintf "%.1fs" (float ms / 1000.0)
+          | None -> () ]
     | Some(Payload.SourceHealth(src, state, dropped, errors, detail)) ->
         [ yield sprintf "%A %A" src state
           if dropped > 0L then yield $"dropped={dropped}"
@@ -243,7 +316,7 @@ let body (e: Event) =
           yield! details e
           yield! change e
           match e.app with
-          | Some a when e.subject.kind <> SubjectKind.Recording -> yield "(" + a.exe + ")"
+          | Some a when e.subject.kind <> SubjectKind.Recording && e.verb <> "app_seen" -> yield "(" + a.exe + ")"
           | _ -> ()
           match e.count with
           | Some n -> yield $"x{n}"

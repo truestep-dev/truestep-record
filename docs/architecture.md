@@ -61,7 +61,15 @@ ISource ─┘        many writers                              one consumer tas
   (`RawEvent.Count`, e.g. a burst of typing). Fused events are held for 1.5 s (`ReorderHold`) and written in event-time
   order, so a report that arrives late — a click whose element UI Automation needed 200 ms to identify — is still
   written before the effects it caused.
-* **PrivacyFilter** applies the user's choices before anything touches the disk (see [privacy.md](privacy.md)).
+* **ElementAliases** (between fusion and the privacy filter) gives a web element seen by UI Automation and by the
+  browser probe one ref ([browser.md](browser.md#one-element-identity)): it learns the probe's tabs and DOM elements as
+  raw events enter the pipeline, maps each browser window to the tab it shows, matches UI Automation elements of web
+  content (page-relative paths) with the tab's DOM elements, rewrites them to the DOM ref (the canonical one; the other
+  is kept as an ancestor ref for `causeConfidence`) and lists aliases in the element table. Then **EnabledTracker** adds
+  `target.enabledAt` to clicks from earlier `enabled_change` events, and the lineage linker runs.
+* **PrivacyFilter** applies the user's choices before anything touches the disk (see [privacy.md](privacy.md)). An
+  application's first event that passes it is preceded by an `app_seen` (its version facts); `recording_state`
+  Started carries `env` ([event-schema.md](event-schema.md#replay-facts)).
 * **EventEncoder** assigns `seq` and links effects to causes: an event within 2 s after an input-family event
   (`click`, `key`, `paste`, …) in the same process (or where either process is unknown) gets
   `causedBy = <seq of the input>` and a `causeConfidence` (`sameElement` / `sameProcess` / `timeWindowOnly`). Only
@@ -138,7 +146,7 @@ interop FlaUI also builds on).
 | `Input` | `WH_MOUSE_LL`, `WH_KEYBOARD_LL` (button presses; key facts only; the clipboard sequence number on copy / paste keys and left presses; the left release only while a capture overlay is in front) | hooks: own thread; consumer: own thread + UIA worker (element under the pointer) | `click` `double_click` `right_click` `key` `shortcut` `copy` `cut` `paste` (also `via: command` from Paste / Copy / Cut menu items and buttons), `ai_prompt` (desktop AI apps; [lineage.md](lineage.md)) |
 | `Clipboard` | `AddClipboardFormatListener` (+ `GetClipboardSequenceNumber`) | message loop; content read on a throw-away thread (500 ms) | `clipboard_update`, `screen_capture` (with the input source's capture region; [lineage.md](lineage.md)) |
 | `Session` | `WTSRegisterSessionNotification`, `WM_POWERBROADCAST` | message loop (hidden top-level window) | `session_lock` `session_unlock` `remote_connect` `remote_disconnect` `console_connect` `console_disconnect` `logoff` `power_suspend` `power_resume` |
-| `Win32` | `SendMessageTimeout(WM_NULL, SMTO_ABORTIFHUNG, 200 ms)` to the foreground window every second | own task | `app_responsiveness` (state changes only) |
+| `Win32` | `SendMessageTimeout(WM_NULL, SMTO_ABORTIFHUNG, 200 ms)` to the foreground window every second; `GetCursorInfo` every 100 ms (cursor shape only; not for browsers; off with the ping) | own tasks | `app_responsiveness` (state changes only), `busy_start` `busy_end` (wait / app-starting cursor over the foreground application for ≥ 300 ms) |
 | `FileSystem` | `FileSystemWatcher` on the `--folder`s | thread pool | `file_created` `file_changed` `file_deleted` `file_renamed` |
 | `Browser` | the browser extension through the native host and the pipe `wintrail-browser-<SID>` ([browser.md](browser.md)) | one task per connection | `navigate` `tab_activate` `title_change` `click` `invoke` `submit` `focus` `value_change` `toggle_change` `itemstatus_change` `alert_show` `dialog_open` `dialog_close` |
 
@@ -147,7 +155,16 @@ interop FlaUI also builds on).
   are identified by process + UIA RuntimeId (else by their descriptive fields); `topLevelRef` is the `w…` / `d…` of the
   root window (a `#32770` window or one reported by `EVENT_SYSTEM_DIALOGSTART` is a dialog).
 * **Element paths** are computed once per element by navigating parents with element-scope cache requests (O(depth)
-  calls, no subtree or sibling enumeration), so steps carry `[@AutomationId]` / `[@Name]` but never a sibling index.
+  calls, no subtree or sibling enumeration), so steps carry `[@AutomationId]` / `[@Name]`; a sibling index only after a
+  click's uniqueness walk enumerated the siblings (below). In a browser, web content paths start below the page's
+  `Document` (the one directly under `Chrome_RenderWidgetHostHWND`; page-relative, like the browser probe's), browser
+  UI stays window-relative.
+* **DPI.** Both recorder processes are per-monitor DPI aware (v2): the tray app through WinForms, `wintrail.exe` through
+  its application manifest (new: before, `wintrail record` ran DPI-unaware and Windows scaled what it saw on scaled
+  monitors). In such a process the low-level mouse hook's points, `WindowFromPoint`, `ElementFromPoint`,
+  `GetWindowRect` / monitor rectangles and UI Automation bounding rectangles all use physical pixels, so capture regions
+  (`rect`), the windows under them and `env.screens` agree between the CLI and the tray. Recordings made by the CLI
+  before this change on a scaled monitor have logical (scaled) capture coordinates.
   Elements first seen through UIA focus events get their path from a separate worker (the callback never calls UIA;
   the focus handler keeps a live reference to the element for it), and the pipeline fills the path into events still
   held for reordering, so the first events of an element carry it too.
@@ -191,6 +208,15 @@ interop FlaUI also builds on).
 * **Clicks** are reported on the nearest ancestor (at most 5 parents) that supports Invoke / Toggle / SelectionItem /
   ExpandCollapse — the Button, not the Text inside it — so the click and the button's `invoke` share a ref. The other
   elements fetched on the way count as the same element for `causeConfidence`.
+* **Replay facts of clicks** ([event-schema.md](event-schema.md#replay-facts)): `target` comes from the same element
+  cache request (IsEnabled, IsOffscreen, Value.IsReadOnly, the `Is…PatternAvailable` properties). `uniqueness` is a
+  bounded walk on a worker of its own (`ScopeCounter`): the element's ancestors, then children-only queries until 120
+  elements were read (40 for heavy providers), within 150 ms — never a descendants search. Not for browsers (the probe
+  counts in the page), slow applications, a minute after a timeout in that application, or while an abandoned walk is
+  still stuck. Only for clicks, never for WinEvent or value events.
+* **Standard dialogs** (`#32770`): the icon (`STM_GETICON` on the icon static, compared with the shared system icons)
+  and the default button (`DM_GETDEFID`, then the control's text) are read with `SendMessageTimeout` (100 ms,
+  `SMTO_ABORTIFHUNG`) — queries that change nothing.
 * **Top levels:** a `#32770` window is a dialog (`d…`) from its first event on, including its foreground event and
   `topLevelRef` of the elements in it. UIA focus events carry no window; their element's window is the one it was last
   reliably seen in (its own handle, a per-window subscription, the WinEvent's or the click's window), before falling
@@ -205,8 +231,10 @@ messages (a test checks every `NativeMethods.txt`), and the UIA / MSAA methods t
 patterns, `Invoke`, `Expand`, `Select`, `Toggle`, `SetValue`, `DoDefaultAction`, `accSelect`, `accDoDefaultAction` — are
 banned at build time (`BannedSymbols.txt`, RS0030). The calls that do reach into an observed process are reads:
 element-scope UIA cache requests and parent navigation, children-only `FindAll` on dialogs, `ElementFromPoint` after a
-click, MSAA `accName` / `accRole` / `accState` / `accValue` (values under the value policy), `WM_NULL` (ping),
-`WM_IME_CONTROL` get-queries to the IME window, Excel COM property reads.
+click and the bounded children-only uniqueness walk that follows it, MSAA `accName` / `accRole` / `accState` / `accValue` (values
+under the value policy), `WM_NULL` (ping), `WM_IME_CONTROL` get-queries to the IME window, `STM_GETICON` /
+`DM_GETDEFID` to standard dialogs, Excel COM property reads. `GetCursorInfo`, `LoadIcon` / `LoadCursor` (shared system
+resources, no module) and the version resources of executables touch no observed process.
 
 ## COM foundation (`Wintrail.Com`)
 
@@ -347,10 +375,10 @@ Program (mutex, consent, lock check)
   first titled window in z-order that is not the tray app's or the shell's). *Record typed values* writes
   `values.json`; the icon (`RecordingValues`) and the menu show the time left.
 
-## Prototype measurements
+## Measurements
 
-Measured with the prototype collector (WinEvents + UIA + window classes + MSAA + clipboard + files) on a Windows Server
-2022 desktop session, scripted Notepad / Excel / Edge scenario of about 3.5 minutes:
+Measured with an earlier version of the collector (WinEvents + UIA + window classes + MSAA + clipboard + files) in a
+desktop session on a 2-vCPU Windows Server 2022 VM, scripted Notepad / Excel / Edge scenario of about 3.5 minutes:
 
 | | Result |
 |---|---|
@@ -378,8 +406,8 @@ Lessons that shaped the design:
 | Text views (timeline, snapshot, digest) | implemented, golden-tested |
 | MCP server, channel push | implemented, wire-tested (channel delivery into a live Claude Code session not yet verified) |
 | Pipeline: fusion, privacy filter, encoder, store sink, JSONL export | implemented, tested |
-| Excel COM source | ported from the prototype |
-| WinEvent / UIA / MSAA / input / clipboard / file / session / responsiveness sources | ported from the prototype (see *Desktop sources*); platform-independent logic unit-tested, Windows runtime to be verified on Windows 11 |
+| Excel COM source | implemented; exercised on Windows Server 2022 |
+| WinEvent / UIA / MSAA / input / clipboard / file / session / responsiveness sources | implemented (see *Desktop sources*), exercised on Windows Server 2022; platform-independent logic unit-tested, Windows runtime to be verified on Windows 11 |
 | Element table writer | implemented (`elements` table; `elements.json` on export) |
 | SQLite store, retention, encryption at rest (DPAPI data key, AES-GCM rows) | implemented, tested on Linux with the test key provider; DPAPI to be verified on Windows |
 | Context pack (`Wintrail.Render.Context`), MCP `context`, `wintrail context`, time-boxed value recording | implemented, golden / unit tested; foreground capture and tray dialog to be verified on Windows |

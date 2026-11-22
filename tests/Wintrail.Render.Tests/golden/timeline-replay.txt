@@ -1,0 +1,16 @@
+events  (#1..#15, 15 events, 0 coalesced)  t0=2026-12-01T11:00:00.000+09:00
++0.000 #1   rec     Started os "Microsoft Windows 10.0.26100" dpi=144 screens=2560x1440,1920x1080 ja-JP
++1.500 #2   app     "SampleOrderApp.exe" v2.4.1 file 2.4.1.0 64-bit Wpf
++1.500 #3   fg      w1 "Order entry - SampleOrderApp" (SampleOrderApp.exe)
++7.800 #4   ~       e2 Button "Save" #btnSave "disabled" → "enabled" (SampleOrderApp.exe)
++10.000 #5  click   e2 Button "Save" #btnSave uniq(id=1 name=2+ path=1) {Invoke} enabled 2.2s before (SampleOrderApp.exe)
++10.200 #6  busy+   w1 "Order entry - SampleOrderApp" wait (SampleOrderApp.exe)  causedBy=#5
++11.500 #7  busy-   w1 "Order entry - SampleOrderApp" wait 1.3s (SampleOrderApp.exe)
++11.600 #8  dialog+ d1 "Confirm" (Question) ["Yes", "No"] default "Yes" "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#5
++13.000 #9  click   e3 Button "Yes" #6 uniq(id=1 name=1 in-container) {Invoke} (SampleOrderApp.exe)
++13.100 #10 dialog- d1 "Confirm" [] (SampleOrderApp.exe)  causedBy=#9
++20.000 #11 app     "msedge.exe" v142.0.3595.53 64-bit Chromium
++20.000 #12 tab     t1 "受注 [number] - 受注管理" "https://orders.example.com/orders/:id" (msedge.exe)
++24.300 #13 click   e5 Button "請求書発行" #issue uniq(id=1 name=1 path=1) {Invoke} (msedge.exe)
++24.350 #14 invoke  e5 Button "請求書発行" #issue (msedge.exe)  causedBy=#13
++30.000 #15 rec     Stopped

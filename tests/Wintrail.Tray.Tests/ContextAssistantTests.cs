@@ -83,7 +83,7 @@ public class ContextAssistantTests
         Assert.Equal("エラー相談", ContextAssistant.Templates("ja")[1].Title);
     }
 
-    /// <summary>Round-2 major 2: an exclusion made in the dialog keeps applying after more events arrive.</summary>
+    /// <summary>an exclusion made in the dialog keeps applying after more events arrive.</summary>
     [Fact]
     public void ExclusionsAreCarriedForwardAsEventsArrive()
     {

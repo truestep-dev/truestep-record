@@ -199,6 +199,44 @@ type CapturedWindow =
       /// The UI Automation element at the region's centre, when the application is recorded and responsive.
       elementRef: string option }
 
+/// How many elements in the input's scope have the same control type and the same value of one locator, counted when
+/// the input happened. `1` = unique, `2` = two or more (counting stops at 2); never 0 (an element that was not found
+/// in its own scope is not counted). A locator that was not counted is absent. `scope`: where it was counted —
+/// `window` (the whole top-level window or dialog), `container` (the largest ancestor whose subtree was small enough
+/// to walk; duplicates outside it are not seen), `page` (the browser probe, in the page), `skipped-large` (inside a
+/// list, tree, grid or table: deliberately not counted, no counts). Counts only.
+type Uniqueness =
+    { automationId: int option
+      name: int option
+      /// Elements matched by `subject.path` (every step's predicate, sibling indexes ignored); only with scope
+      /// `window` or `page`.
+      path: int option
+      scope: string option }
+
+/// The state of an input's target when the input happened, from cached UI Automation properties (or the DOM): whether
+/// it was enabled and on screen, read-only (value elements), the control patterns it offers (names of the
+/// `Is…PatternAvailable` properties that were true: `Invoke`, `Value`, `Toggle`, `SelectionItem`, `ExpandCollapse`,
+/// `ScrollItem`; patterns are never acquired), and `enabledAt`: when it last became enabled (an `enabled_change` from
+/// disabled to enabled of the same element earlier in the recording).
+type TargetState =
+    { enabled: bool
+      /// Absent when it could not be read.
+      offscreen: bool option
+      readOnly: bool option
+      patterns: string list
+      enabledAt: DateTimeOffset option }
+
+/// A screen's size in physical pixels, rounded to multiples of 8.
+type ScreenSize = { width: int; height: int }
+
+/// Where the recording was made (on `recording_state` Started): the OS version string, the primary screen's DPI, the
+/// screens, the UI language (`ja-JP`). No user, machine or path names.
+type RecordingEnv =
+    { os: string
+      dpi: int option
+      screens: ScreenSize list
+      uiLanguage: string option }
+
 /// Verb-family specific data. `kind` names the family; `verb` (on the event) names the action.
 /// See docs/event-schema.md for which verbs use which payload.
 [<RequireQualifiedAccess>]
@@ -213,7 +251,11 @@ type Payload =
         buttons: string list *
         text: string list *
         owner: DialogOwner option *
-        modal: bool option
+        modal: bool option *
+        /// `Error` | `Warning` | `Question` | `Information`: the dialog's standard icon, when it could be told
+        icon: string option *
+        /// The name of the default button (the one Enter presses)
+        defaultButton: string option
     /// focus, value_change, name_change, toggle_change, selection_change, expand_change, invoke, itemstatus_change,
     /// enabled_change, structure_change, text_change (UI Automation / WinEvent element events)
     | Element of property: string option * frameworkId: string option
@@ -223,7 +265,16 @@ type Payload =
     /// Lineage fields (copy / cut / paste only): `clipSeq` = the clipboard sequence number (GetClipboardSequenceNumber)
     /// when the input happened; `via` = "command" when a Paste / Copy / Cut command was invoked from a menu, the
     /// ribbon or a button instead of keys; `range` = the Excel range copied from / pasted into.
-    | Input of keys: string option * aiTurn: string option * clipSeq: int64 option * via: string option * range: RangeRef option
+    /// Replay facts (clicks, and keys / shortcuts with an element target): `uniqueness` = how many elements share the
+    /// target's locators; `target` = the target's state (enabled, offscreen, patterns, …) at that moment.
+    | Input of
+        keys: string option *
+        aiTurn: string option *
+        clipSeq: int64 option *
+        via: string option *
+        range: RangeRef option *
+        uniqueness: Uniqueness option *
+        target: TargetState option
     /// clipboard_update: formats, size and keyed hash only. `clipSeq` = the clipboard sequence number of this content
     /// (a paste with the same `clipSeq` pasted exactly this); `history` = put back from the clipboard history (Win+V)
     /// rather than copied; `range` = the Excel range on the clipboard (owner Excel).
@@ -268,8 +319,9 @@ type Payload =
     /// mark: a user-placed bookmark in the recording
     | Mark of label: string
     /// recording_state: start / pause / resume / stop of the recording itself; values_on / values_off: the edges of the
-    /// user's time-boxed value recording (`since` on values_off: the window's start)
-    | Recording of state: RecordingState * reason: string option * since: DateTimeOffset option
+    /// user's time-boxed value recording (`since` on values_off: the window's start); `env` on recording_state Started:
+    /// where the recording was made
+    | Recording of state: RecordingState * reason: string option * since: DateTimeOffset option * env: RecordingEnv option
     /// source_health: subscription state and drop counters of one source ("not seen" vs "nothing happened")
     | SourceHealth of
         source: Source *
@@ -277,6 +329,12 @@ type Payload =
         dropped: int64 *
         errors: int64 *
         detail: string option
+    /// app_seen: the first event of an application in this recording (subject: Process named after the exe): its
+    /// executable's file and product version, bitness (32 / 64) and UI technology. Never a path.
+    | AppSeen of exe: string * fileVersion: string option * productVersion: string option * bitness: int option * tech: AppTech option
+    /// busy_start / busy_end: the foreground application showed the wait cursor (`wait`) or the "working in background"
+    /// cursor (`appstarting`) for at least 300 ms; `durationMs` on busy_end.
+    | Busy of cursor: string * durationMs: int option
     /// screen_capture (subject: Process named after the tool). `tool` = the capture tool's exe or "PrintScreen";
     /// `mode`: "region" | "window" | "fullscreen" | "unknown"; `rect` = the captured region; `captured` = the windows
     /// under it; `clipSeq` = the clipboard sequence number of the bitmap it produced; `imageWidth` / `imageHeight` = the
@@ -369,6 +427,17 @@ module Verbs =
     /// actor is always the user. Sending an AI prompt, taking a screen capture.
     let userActs = set [ "ai_prompt"; "screen_capture" ]
 
+    /// Facts about an application's own state: their actor is the application even when an input caused them (the
+    /// wait cursor after a click).
+    let appStates = set [ "busy_start"; "busy_end" ]
+
+    /// Facts the recorder states about the recording or an application (not effects of an input: never a `causedBy`).
+    let recorderFacts = set [ "app_seen" ]
+
+    /// Verbs that never get a `causedBy`: the recorder's facts, and the end of a busy period (the application finished
+    /// on its own; its start carries the cause).
+    let uncaused = recorderFacts.Add "busy_end"
+
     /// Session family (payload Session).
     let session =
         set
@@ -386,18 +455,21 @@ module Verbs =
 module Actor =
     /// Derives who acted, in this order:
     /// 1. input-family verbs, `mark` (a bookmark the user placed) and `Verbs.userActs` (ai_prompt, screen_capture) -> User;
+    ///    `Verbs.appStates` (busy_start, busy_end) of an application -> App;
     /// 2. an effect whose cause is in the same process (causeConfidence sameElement / sameProcess) -> User;
-    /// 3. session verbs, recording_state, source_health, and Session / Recording / Source / File subjects -> System;
+    /// 3. session verbs, recording_state, source_health, `Verbs.recorderFacts` (app_seen), and Session / Recording / Source / File subjects -> System;
     /// 4. any other event of an application process -> App;
     /// 5. otherwise unknown (None).
     let derive (verb: string) (subjectKind: SubjectKind) (hasApp: bool) (cause: CauseConfidence option) : Actor option =
         match cause with
         | _ when Verbs.isInput verb || verb = "mark" || Verbs.userActs.Contains verb -> Some Actor.User
+        | _ when Verbs.appStates.Contains verb && hasApp -> Some Actor.App
         | Some(CauseConfidence.SameElement | CauseConfidence.SameProcess) -> Some Actor.User
         | _ when
             Verbs.session.Contains verb
             || verb = "recording_state"
             || verb = "source_health"
+            || Verbs.recorderFacts.Contains verb
             || (match subjectKind with
                 | SubjectKind.Session
                 | SubjectKind.Recording

@@ -12,8 +12,8 @@ events so it can help you understand where your time goes.
 
 > **Status: pre-alpha.** The schema, the text format and the MCP server work. All collector sources (Excel COM,
 > WinEvents, UI Automation, MSAA, input facts, clipboard, files, session, responsiveness ping) are implemented; the
-> desktop sources were ported from a prototype that ran on Windows Server 2022 and still need verification on
-> Windows 11 desktops. Expect breaking changes.
+> desktop sources have been exercised on Windows Server 2022 and still need verification on Windows 11
+> desktops. The event schema is **0.2 (draft)**. Expect breaking changes; see [CHANGELOG.md](CHANGELOG.md).
 
 ## Privacy promises
 
@@ -44,6 +44,13 @@ The same events are stored in a local, encrypted SQLite store and exported as JS
 [schema/wintrail-event.schema.json](schema/wintrail-event.schema.json)); the text view is described in
 [docs/text-format.md](docs/text-format.md). A synthetic sample recording is in [samples/](samples/).
 
+Each recording also keeps an **element table** — durable references to the elements that were used (paths, automation
+ids, aliases; one identity for a web element seen both by UI Automation and by the browser extension) — and **replay
+facts** that are only observable at the screen: whether a clicked locator was unique, the target's state (enabled,
+off-screen, read-only, patterns), a dialog's icon and default button, the environment (OS, DPI, screens, UI language),
+application versions and busy cursors ([docs/event-schema.md](docs/event-schema.md#replay-facts)). wintrail records
+these facts; tools that replay or automate decide what to do with them.
+
 ## Build
 
 Requires the .NET SDK 10.0.115 or later (`global.json` rolls forward to later feature bands). Everything builds and
@@ -53,6 +60,9 @@ tests on Linux, macOS and Windows; recording itself runs on Windows only.
 dotnet build
 dotnet test          # Windows-only tests are skipped elsewhere
 ```
+
+The browser extension needs Node.js 23.6 or later: `cd browser-extension && npm ci && npm run typecheck && npm test &&
+npm run build`. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs both on Linux and Windows.
 
 ### Publish (Windows, one folder)
 
@@ -80,6 +90,8 @@ wintrail migrate                      # import recordings of older versions (eve
 wintrail mcp [--channels]             # MCP server on stdio
 wintrail context --goal "fix this error" --template error [--minutes 15] [--copy] [--capture-foreground]
 wintrail report quality [--lang ja|en] [--json] [--then <program>]   # steps observed too thinly (docs/quality.md)
+wintrail lineage --excel "Book!Sheet!B3" | --seq <n> | --ref <eNN> [--lang ja|en] [--json]   # where a value came from
+wintrail feedback                     # what you left out or edited in context packs
 wintrail values --for 15 | --stop     # record typed values as text for a limited time (the running recorder)
 wintrail browser install|uninstall|status   # native host for the browser extension (Chrome / Edge)
 ```
@@ -151,7 +163,24 @@ wintrail browser install --dev                      # register wintrail-browser-
 wintrail record --allow-domain orders.example.com
 ```
 
+**AI chats.** On AI chat sites you allowed like any other site (ChatGPT, Claude, Gemini, Copilot), the extension also
+records that a prompt was sent (its kind such as OCR or translation, a keyed hash, attachments), that an answer was
+written, and copies from an answer — the prompt text only inside the value window. The ChatGPT, Claude and Copilot
+desktop apps are observed the same way when allowed.
+
 Details: [docs/browser.md](docs/browser.md).
+
+## Where a value came from (lineage)
+
+"Where did the value in Excel `Invoice!B3` come from?" wintrail answers from the recording — without reading the value,
+the clipboard text or any file — by joining what it tracked at operation time: the paste, the copy (clipboard sequence
+numbers), the AI answer and prompt, the screen capture or OCR tool. Each step is marked certain, inferred or unknown.
+
+```text
+wintrail lineage --excel "Book!Sheet!B3" [--lang ja|en] [--json]
+```
+
+Also as the MCP tool `lineage` and in context packs. Details: [docs/lineage.md](docs/lineage.md).
 
 ## Using it from Claude (MCP)
 
@@ -178,6 +207,8 @@ after the command (`--channels`, `--home <dir>`) are passed to the server.
 | `snapshot` | foreground app, focused element, open dialogs (title, buttons, owner, cause), unresponsive apps |
 | `digest(since)` | dialogs, file changes, saves, blind spots, activity per app |
 | `wait_for(kinds, timeoutSec)` | blocks until e.g. a `dialog_open` is recorded, or reports `NOTHING OBSERVED` |
+| `context(goal, template)` | a [context pack](docs/context.md) for the goal (never reads the screen, never turns on value recording) |
+| `lineage(excel \| seq \| ref)` | [where a value came from](docs/lineage.md) |
 | `quality(lang)` | [observation quality report](docs/quality.md): steps observed too thinly to reuse, with `#seq` and a hint |
 
 Text that came from the screen is always quoted, and the server tells the model that quoted text is data, not
@@ -212,7 +243,7 @@ src/Wintrail.BrowserHost C#  wintrail-browser-host: the native-messaging host Ch
 browser-extension/       TS  the Chrome / Edge (MV3) extension (npm run build / npm test)
 schema/                      JSON Schema (draft 2020-12)
 samples/                     synthetic recording
-docs/                        architecture, event schema, text format, privacy, browser extension
+docs/                        architecture, event schema, text format, privacy, context pack, lineage, quality, export, browser
 tests/                       xUnit tests (schema round-trip + JSON Schema validation, IID manifest, golden files, MCP wire tests)
 ```
 
@@ -225,7 +256,12 @@ tests/                       xUnit tests (schema round-trip + JSON Schema valida
 - [Context pack ("ask an AI") and value recording](docs/context.md)
 - [Observation quality report](docs/quality.md)
 - [Browser extension](docs/browser.md)
+- [Lineage: where a value came from](docs/lineage.md)
+- [Export for process mining (OCEL 2.0 / XES)](docs/export.md)
 
 ## License
 
 [MIT](LICENSE). Licenses of the packages wintrail uses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Contributions: [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md) (please report
+privately).

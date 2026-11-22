@@ -10,6 +10,8 @@
     <RootNamespace>Wintrail.Cli</RootNamespace>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- per-monitor DPI aware (v2), like the tray app: UI Automation coordinates and the recording env in physical pixels -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>

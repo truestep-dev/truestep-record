@@ -2,7 +2,7 @@
 要素を特定する手がかりが無い入力(automationId・name・path なし): 1
   #10 13:00:07 click e4 Custom (LEDGER.EXE)  >> ここに mark を付けて、操作した対象を書き留める
 効果が観測されなかった入力: 2
-  #8 13:00:05 click e3 Button "Post \"now\"" #btnPost (LEDGER.EXE)  >> この操作をもう一度(アプリの反応を待って)
+  #8 13:00:05 click e3 Button "Post \"now\"" #btnPost {Invoke} (LEDGER.EXE)  >> この操作をもう一度(アプリの反応を待って)
   #10 13:00:07 click e4 Custom (LEDGER.EXE)  >> この操作をもう一度(アプリの反応を待って)
 原因の根拠が時間だけの効果(timeWindowOnly): 2
   #14 13:00:10 clip CF_TEXT <text len=7>  causedBy=#12  >> ここに mark を付けて、この操作で起きるはずのことを書き留める

@@ -21,6 +21,8 @@ internal sealed class UiaWorker : IDisposable
         public required IUIAutomationCacheRequest NamesOnly;
         /// <summary>Name + control type with a live reference (dialog containers are queried further).</summary>
         public required IUIAutomationCacheRequest NamesLive;
+        /// <summary>What the bounded uniqueness walk reads of each element (<see cref="Uia.WalkCache"/>).</summary>
+        public required IUIAutomationCacheRequest Walk;
     }
 
     private sealed class Item(Func<Ctx, object?> work)
@@ -33,6 +35,24 @@ internal sealed class UiaWorker : IDisposable
     {
         public readonly BlockingCollection<Item> Queue = [];
         public volatile bool Abandoned;
+        /// <summary>A call is running on this instance's thread.</summary>
+        public volatile bool Busy;
+    }
+
+    private readonly List<Instance> _abandoned = [];
+
+    /// <summary>An abandoned thread of this worker is still inside a call (a provider that has not returned). Callers
+    /// that may skip their work (uniqueness counting) do, so stuck threads never pile up.</summary>
+    public bool Stuck
+    {
+        get
+        {
+            lock (_lock)
+            {
+                _abandoned.RemoveAll(i => !i.Busy);
+                return _abandoned.Count > 0;
+            }
+        }
     }
 
     private readonly string _name;
@@ -72,7 +92,7 @@ internal sealed class UiaWorker : IDisposable
             lock (Uia.InitLock)
             {
                 var auto = Uia.Automation();
-                ctx = new Ctx { Auto = auto, Cache = Uia.ElementCache(auto, live: true), NamesOnly = Uia.NamesCache(auto), NamesLive = Uia.NamesCache(auto, live: true) };
+                ctx = new Ctx { Auto = auto, Cache = Uia.ElementCache(auto, live: true), NamesOnly = Uia.NamesCache(auto), NamesLive = Uia.NamesCache(auto, live: true), Walk = Uia.WalkCache(auto) };
             }
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
@@ -82,8 +102,10 @@ internal sealed class UiaWorker : IDisposable
         foreach (var item in inst.Queue.GetConsumingEnumerable())
         {
             if (inst.Abandoned || ctx == null) { item.Tcs.TrySetCanceled(); continue; }
+            inst.Busy = true;
             try { item.Tcs.TrySetResult(item.Work(ctx)); }
             catch (Exception ex) { item.Tcs.TrySetException(ex); }
+            finally { inst.Busy = false; }
         }
     }
 
@@ -125,6 +147,7 @@ internal sealed class UiaWorker : IDisposable
                 {
                     inst.Abandoned = true;
                     inst.Queue.CompleteAdding();
+                    if (inst.Busy) _abandoned.Add(inst);
                     _cur = StartInstance();
                     Interlocked.Increment(ref _restarts);
                 }
@@ -147,7 +170,7 @@ internal sealed class UiaWorker : IDisposable
 internal static class Uia
 {
     /// <summary>Held during UIA client initialisation: creating / initialising two clients at once failed on Windows
-    /// Server 2022 ("Unexpected HRESULT", prototype run 2026-11-21).</summary>
+    /// Server 2022 ("Unexpected HRESULT").</summary>
     public static readonly Lock InitLock = new();
     private static CUIAutomation8? _shared;
 
@@ -177,6 +200,8 @@ internal static class Uia
         UiaIds.IsPassword, UiaIds.NativeWindowHandle, UiaIds.FrameworkId, UiaIds.IsValuePatternAvailable,
         UiaIds.IsExpandCollapsePatternAvailable, UiaIds.ExpandCollapseState, UiaIds.ItemStatus,
         UiaIds.IsInvokePatternAvailable, UiaIds.IsTogglePatternAvailable, UiaIds.IsSelectionItemPatternAvailable,
+        // replay facts (target): state and pattern availability as properties; patterns are never acquired
+        UiaIds.IsEnabled, UiaIds.IsOffscreen, UiaIds.IsScrollItemPatternAvailable, UiaIds.ValueIsReadOnly,
     ];
 
     /// <summary>The event's own element only (TreeScope_Element): one round trip, no tree walk (screenpipe #4350).
@@ -200,6 +225,54 @@ internal static class Uia
         return c;
     }
 
+    /// <summary>Name + control type + AutomationId + RuntimeId, with a live reference: what the bounded uniqueness walk
+    /// reads of each element (<see cref="ScopeCounter"/>).</summary>
+    public static IUIAutomationCacheRequest WalkCache(IUIAutomation auto)
+    {
+        var c = auto.CreateCacheRequest();
+        foreach (var p in new[] { UiaIds.RuntimeId, UiaIds.ControlType, UiaIds.AutomationId, UiaIds.Name, UiaIds.NativeWindowHandle }) c.AddProperty(p);
+        c.TreeScope = TreeScope.TreeScope_Element;
+        c.AutomationElementMode = AutomationElementMode.AutomationElementMode_Full;
+        return c;
+    }
+
+    /// <summary>
+    /// W1 <c>uniqueness</c> of a clicked element on the desktop (docs/event-schema.md#replay-facts): the element's
+    /// ancestors up to the top-level window (parent navigation), then <see cref="ScopeCounter"/> with children-only
+    /// queries (control view), at most <paramref name="maxNodes"/> elements. Never a descendants search. Reads only; the
+    /// caller bounds it with a short timeout.
+    /// </summary>
+    public static ScopeCount? Uniqueness(UiaWorker.Ctx c, IUIAutomationElement target, ElementInfo info, string? name,
+        long topLevelHwnd, IReadOnlyList<Pipeline.PathStepInfo>? path, int maxNodes)
+    {
+        var walker = c.Auto.ControlViewWalker;
+        var ancestors = new List<IUIAutomationElement>();
+        var cur = walker.GetParentElementBuildCache(target, c.Walk);
+        bool reachedTop = false;
+        for (int i = 0; cur != null && i < 24; i++)
+        {
+            ancestors.Add(cur);
+            if (cur.GetCachedPropertyValue(UiaIds.NativeWindowHandle) is int h && h == topLevelHwnd) { reachedTop = true; break; }
+            cur = walker.GetParentElementBuildCache(cur, c.Walk);
+        }
+        if (!reachedTop) return null;
+        var view = c.Auto.ControlViewCondition;
+        return ScopeCounter.Count(target, ancestors,
+            node =>
+            {
+                var found = node.FindAllBuildCache(TreeScope.TreeScope_Children, view, c.Walk);
+                int n = Math.Min(found?.Length ?? 0, maxNodes + 1);
+                var list = new List<IUIAutomationElement>(n);
+                for (int k = 0; k < n; k++) list.Add(found!.GetElement(k));
+                return list;
+            },
+            node => new NodeFacts(
+                node.GetCachedPropertyValue(UiaIds.RuntimeId) is int[] rid ? string.Join('.', rid) : null,
+                node.GetCachedPropertyValue(UiaIds.ControlType) is int ct ? ct : 0,
+                Str(node, UiaIds.AutomationId), Str(node, UiaIds.Name)),
+            info.AutomationId, name, info.ControlTypeId, path, maxNodes);
+    }
+
     private static string? Str(IUIAutomationElement e, int p) => e.GetCachedPropertyValue(p) is string s && s.Length > 0 ? s : null;
 
     /// <summary>Cached properties only: never a cross-process call.</summary>
@@ -219,10 +292,15 @@ internal static class Uia
         if (e.GetCachedPropertyValue(UiaIds.IsExpandCollapsePatternAvailable) is true && e.GetCachedPropertyValue(UiaIds.ExpandCollapseState) is int es)
             info.ExpandState = es;
         info.ItemStatus = Str(e, UiaIds.ItemStatus);
-        info.IsActionable = e.GetCachedPropertyValue(UiaIds.IsInvokePatternAvailable) is true
-                            || e.GetCachedPropertyValue(UiaIds.IsTogglePatternAvailable) is true
-                            || e.GetCachedPropertyValue(UiaIds.IsSelectionItemPatternAvailable) is true
-                            || e.GetCachedPropertyValue(UiaIds.IsExpandCollapsePatternAvailable) is true;
+        info.HasInvoke = e.GetCachedPropertyValue(UiaIds.IsInvokePatternAvailable) is true;
+        info.HasToggle = e.GetCachedPropertyValue(UiaIds.IsTogglePatternAvailable) is true;
+        info.HasSelectionItem = e.GetCachedPropertyValue(UiaIds.IsSelectionItemPatternAvailable) is true;
+        info.HasExpandCollapse = e.GetCachedPropertyValue(UiaIds.IsExpandCollapsePatternAvailable) is true;
+        info.HasScrollItem = e.GetCachedPropertyValue(UiaIds.IsScrollItemPatternAvailable) is true;
+        info.IsActionable = info.HasInvoke || info.HasToggle || info.HasSelectionItem || info.HasExpandCollapse;
+        if (e.GetCachedPropertyValue(UiaIds.IsEnabled) is bool enabled) info.IsEnabled = enabled;
+        if (e.GetCachedPropertyValue(UiaIds.IsOffscreen) is bool offscreen) info.IsOffscreen = offscreen;
+        if (info.HasValue && e.GetCachedPropertyValue(UiaIds.ValueIsReadOnly) is bool ro) info.IsReadOnly = ro;
         return info;
     }
 
@@ -257,7 +335,12 @@ internal static class Uia
     /// The parent chain of <paramref name="e"/> up to the top-level window, with element-scope cache requests only
     /// (O(depth) calls, no subtree or sibling enumeration). Null if the top level was not reached within <paramref name="maxDepth"/>.
     /// </summary>
-    public static IReadOnlyList<Pipeline.PathStepInfo>? Path(UiaWorker.Ctx c, IUIAutomationElement e, long topLevelHwnd, int maxDepth = 24)
+    public static IReadOnlyList<Pipeline.PathStepInfo>? Path(UiaWorker.Ctx c, IUIAutomationElement e, long topLevelHwnd, int maxDepth = 24) =>
+        Path(c, e, topLevelHwnd, false, out _, maxDepth);
+
+    /// <summary>As <see cref="Path(UiaWorker.Ctx, IUIAutomationElement, long, int)"/>; in a browser
+    /// (<paramref name="browser"/>) web content gets a page-relative path (<see cref="PathBuilder.Build(IReadOnlyList{AncestorFact}, long, bool, out WebRoot)"/>).</summary>
+    public static IReadOnlyList<Pipeline.PathStepInfo>? Path(UiaWorker.Ctx c, IUIAutomationElement e, long topLevelHwnd, bool browser, out WebRoot? web, int maxDepth = 24)
     {
         var walker = c.Auto.ControlViewWalker;
         var chain = new List<AncestorFact>();
@@ -269,7 +352,7 @@ internal static class Uia
             if (info.NativeHwnd == topLevelHwnd) break;
             cur = walker.GetParentElementBuildCache(cur, c.Cache);
         }
-        return PathBuilder.Build(chain, topLevelHwnd);
+        return PathBuilder.Build(chain, topLevelHwnd, browser, out web);
     }
 
     /// <summary>Buttons below a dialog's containers (see <see cref="DialogContent.DeepButtons"/>).</summary>

@@ -21,6 +21,16 @@ public sealed class ElementInfo
     public string? ItemStatus { get; set; }
     /// <summary>Supports Invoke, Toggle, SelectionItem or ExpandCollapse: something a click acts on.</summary>
     public bool IsActionable { get; set; }
+    /// <summary>Cached IsEnabled / IsOffscreen / Value.IsReadOnly (null = not read); the <c>Is…PatternAvailable</c>
+    /// properties (never the patterns themselves). For <c>target</c> on input facts.</summary>
+    public bool? IsEnabled { get; set; }
+    public bool? IsOffscreen { get; set; }
+    public bool? IsReadOnly { get; set; }
+    public bool HasInvoke { get; set; }
+    public bool HasToggle { get; set; }
+    public bool HasSelectionItem { get; set; }
+    public bool HasExpandCollapse { get; set; }
+    public bool HasScrollItem { get; set; }
     /// <summary>MSAA role text when MSAA filled in.</summary>
     public string? MsaaRole { get; set; }
     /// <summary>MSAA contributed (name / role / state / value).</summary>
@@ -42,12 +52,21 @@ public static class UiaIds
         IsTogglePatternAvailable = 30041, HelpText = 30013, ItemStatus = 30026, IsPassword = 30019,
         NativeWindowHandle = 30020, FrameworkId = 30024, IsExpandCollapsePatternAvailable = 30028,
         IsValuePatternAvailable = 30043, ValueValue = 30045, ExpandCollapseState = 30070,
-        SelectionItemIsSelected = 30079, ToggleState = 30086, LabeledBy = 30018, BoundingRectangle = 30001;
+        SelectionItemIsSelected = 30079, ToggleState = 30086, LabeledBy = 30018, IsOffscreen = 30022,
+        IsScrollItemPatternAvailable = 30035, ValueIsReadOnly = 30046, BoundingRectangle = 30001;
 
     public const int InvokeInvokedEvent = 20009, WindowOpenedEvent = 20016;
 
     public const int ButtonType = 50000, ComboBoxType = 50003, EditType = 50004, TextType = 50020, DocumentType = 50030,
         WindowType = 50032, PaneType = 50033;
+
+    /// <summary>The control type id of a <see cref="ControlTypeName"/> (0 when unknown).</summary>
+    public static int ControlTypeId(string? name)
+    {
+        for (int id = 50000; id <= 50040; id++)
+            if (ControlTypeName(id) == name) return id;
+        return 0;
+    }
 
     public static string ControlTypeName(int id) => id switch
     {

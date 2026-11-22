@@ -161,18 +161,33 @@ public sealed class RefRegistry : IElementCatalog
             {
                 // keep a path learned earlier (events from UIA subscriptions carry no path)
                 var old = Descriptions.GetValueOrDefault(r);
-                if (Descriptions.Set(r, description.Path == null && old?.Path != null ? description with { Path = old.Path } : description, out var evicted))
+                if (Descriptions.Set(r, description.Path == null && old?.Path != null ? description with { Path = old.Path, WebContent = old.WebContent, InFrame = old.InFrame, WebRootName = old.WebRootName } : description, out var evicted))
                     _renderedPaths.Remove(evicted);
             }
             return r;
         }
     }
 
-    public void SetPath(string elementRef, IReadOnlyList<PathStepInfo> path)
+    /// <summary>Records the element's path; <paramref name="web"/>: the path is page-relative (web content in a browser,
+    /// rebased onto the page's Document; docs/event-schema.md#element-paths), null = window-relative.</summary>
+    public void SetPath(string elementRef, IReadOnlyList<PathStepInfo> path, WebRoot? web = null)
     {
         lock (_lock)
-            if (Descriptions.TryGetValue(elementRef, out var d)) { Descriptions.Set(elementRef, d with { Path = path }, out _); _renderedPaths.Remove(elementRef); }
+            if (Descriptions.TryGetValue(elementRef, out var d))
+            {
+                Descriptions.Set(elementRef, d with { Path = path, WebContent = web != null, InFrame = web?.InFrame == true, WebRootName = web?.Name }, out _);
+                _renderedPaths.Remove(elementRef);
+            }
     }
+
+    /// <summary>The page an element of web content lives in (null: not web content, or not known).</summary>
+    public WebRoot? WebRootOf(string elementRef)
+    {
+        lock (_lock) return Descriptions.TryGetValue(elementRef, out var d) && d.WebContent ? new WebRoot(d.InFrame, d.WebRootName) : null;
+    }
+
+    /// <summary>The element is web content of a browser (its path is page-relative).</summary>
+    public bool IsWebContent(string elementRef) { lock (_lock) return Descriptions.TryGetValue(elementRef, out var d) && d.WebContent; }
 
     /// <summary>The rendered <c>subject.path</c> of an element, when known.</summary>
     public string? PathOf(string elementRef)

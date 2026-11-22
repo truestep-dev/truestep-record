@@ -39,6 +39,12 @@ public sealed class PipelineOptions
     /// A <see cref="ValuePermission"/> is also followed in <c>values.json</c> (<see cref="ValuePermission.Sync"/>) and
     /// ended on pause, session lock / sign-out / sleep / disconnect and at stop. Null = no permission.</summary>
     public IValuePermission? Values { get; init; }
+    /// <summary>Where the recording is made (<c>env</c> of <c>recording_state</c> Started: OS version, DPI, screens, UI
+    /// language; schema <c>RecordingEnv</c>). Null or a null result = not written.</summary>
+    public Func<JsonObject?>? Environment { get; init; }
+    /// <summary>Version facts of an application's executable for its <c>app_seen</c> (pid, exe as the source reported
+    /// it). Null = <c>app_seen</c> carries the executable name and technology only.</summary>
+    public Func<int, string, AppVersionInfo?>? AppVersion { get; init; }
 }
 
 /// <summary>
@@ -68,17 +74,23 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy };
         var privacy = new PrivacyFilter(options.Privacy);
         var linker = new LineageLinker();
+        var identity = new ElementAliases(options.Elements);
+        var enabled = new EnabledTracker(identity.AliasesOf);
+        var apps = new AppSeenTracker(options.AppVersion);
         var encoder = new EventEncoder(options.RecordingId);
         var elements = options.Elements is { } catalog && options.SaveElements != null
-            ? new ElementTableWriter(options.RecordingId, catalog, privacy) : null;
+            ? new ElementTableWriter(options.RecordingId, catalog, privacy, identity) : null;
         ValueWindow? values = null; // the window values_on was written for
         string? endValues = null;   // set by Emit when a session event ends the permission; handled on the tick
         var owned = options.Values as ValuePermission; // one the pipeline can end and sync with values.json
 
         void Emit(FusedEvent f)
         {
-            f = linker.Apply(WithKnownPath(f, options.Elements));
+            f = linker.Apply(enabled.Apply(identity.Apply(WithKnownPath(f, options.Elements))));
+            foreach (var r in identity.TakeChanged()) elements?.Touch(r); // aliases changed: save the entry again
+            if (f.Event.Verb == Sources.Browser.BrowserEventMap.TabLeave) return; // internal: the window ↔ tab mapping only
             if (privacy.Apply(f) is not { } ok) return;
+            if (apps.FirstOf(ok) is { } seen) writer.Write(encoder.Encode(seen), false);
             var o = encoder.Encode(ok);
             writer.Write(o, privacy.LastHadWindowData);
             if (EndsValuePermission(ok.Event.Verb))
@@ -99,6 +111,13 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { options.Log($"element table: {ex.Message}"); }
         }
         void EmitAll(IEnumerable<FusedEvent> fs) { foreach (var f in fs) Emit(f); }
+        IReadOnlyList<FusedEvent> Push(RawEvent raw)
+        {
+            identity.Learn(raw); // the page's elements are known before the UI Automation events of the same moment are written
+            if (raw.App is { } ra && options.Privacy.AllowsApp(Path.GetFileName(ra.Exe.Replace('\\', '/'))))
+                apps.Prefetch(raw); // version facts are looked up off this thread (recorded applications only)
+            return fusion.Push(raw);
+        }
         void Recorder(string verb, JsonObject payload, string kind = "Recording", string? name = null, DateTimeOffset? at = null, string? subjectRef = null) =>
             Emit(new FusedEvent(new RawEvent(SourceNames.Recorder, at ?? options.Clock(), verb, new RawSubject(kind) { Name = name, Ref = subjectRef }) { Payload = payload }, [SourceNames.Recorder], 1));
         void Health()
@@ -142,7 +161,13 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             }, at: w.StartedAt <= now ? w.StartedAt : now, subjectRef: w.Ref);
         }
 
-        Recorder("recording_state", new JsonObject { ["kind"] = "Recording", ["state"] = "Started" });
+        var started = new JsonObject { ["kind"] = "Recording", ["state"] = "Started" };
+        try
+        {
+            if (options.Environment?.Invoke() is { } env) started["env"] = env;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { options.Log($"environment: {ex.Message}"); }
+        Recorder("recording_state", started);
         using var stopSources = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var running = sources.Select(s => Task.Run(() => RunSource(s, channel.Writer, stopSources.Token), CancellationToken.None)).ToList();
         var allDone = Task.WhenAll(running);
@@ -179,7 +204,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                             // the fusion stage (1.5 s) and is discarded, not written
                             var since = PauseCutoff(options.PausedSince(), now);
                             EmitAll(fusion.FlushBefore(since, out _));
-                            while (channel.Reader.TryRead(out var late)) if (late.Time < since) EmitAll(fusion.Push(late));
+                            while (channel.Reader.TryRead(out var late)) if (late.Time < since) EmitAll(Push(late));
                             EmitAll(fusion.FlushBefore(since, out _));
                         }
                         else EmitAll(fusion.FlushAll());
@@ -205,7 +230,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                 while (channel.Reader.TryRead(out var raw))
                 {
                     if (paused) continue;
-                    EmitAll(fusion.Push(raw));
+                    EmitAll(Push(raw));
                 }
                 if (endValues != null) { ValuesOff(endValues, now); endValues = null; }
                 while (_marks.TryDequeue(out var label))
@@ -220,7 +245,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         {
             await stopSources.CancelAsync().ConfigureAwait(false);
             try { await allDone.ConfigureAwait(false); } catch (Exception ex) { options.Log($"source shutdown: {ex.Message}"); }
-            while (channel.Reader.TryRead(out var raw)) if (!paused) EmitAll(fusion.Push(raw));
+            while (channel.Reader.TryRead(out var raw)) if (!paused) EmitAll(Push(raw));
             EmitAll(fusion.FlushAll());
             var stoppedAt = options.Clock();
             owned?.End(stoppedAt); // a value permission never outlives its recording
