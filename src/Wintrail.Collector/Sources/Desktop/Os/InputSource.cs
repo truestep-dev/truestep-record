@@ -134,6 +134,7 @@ public sealed partial class InputSource(DesktopContext context) : ISource
             consumer.Join(TimeSpan.FromSeconds(3));
             Health.Detail = Stats(worker);
             _counter?.Dispose();
+            _menuWorker?.Dispose();
         }
     }
 
@@ -303,7 +304,7 @@ public sealed partial class InputSource(DesktopContext context) : ISource
             }
             Flush(stopping);
             OverlayTick();
-            MenuTick(worker);
+            MenuTick();
             foreach (var p in ConfirmPrompts(worker)) Write(p);
             CaptureElement(worker);
             Write(Slice(stopping ? slicer.Interrupt() : slicer.Tick(context.Clock())));

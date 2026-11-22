@@ -10,40 +10,73 @@ namespace Wintrail.Collector.Sources.Desktop.Os;
 /// the element under the pointer could be looked up.</summary>
 public sealed partial class InputSource
 {
-    private sealed record MenuSnapshot(long Hwnd, int Pid, string ClassName, IReadOnlyList<MenuBox> Boxes, DateTimeOffset At, bool Refreshed);
+    private sealed record MenuSnapshot(long Hwnd, int Pid, string ClassName, CaptureRect? Bounds, IReadOnlyList<MenuBox> Boxes, DateTimeOffset At, bool Refreshed);
 
-    private MenuSnapshot? _menu;
+    /// <summary>The read of one menu: its own worker (never the click worker) and a short timeout; a read that times out
+    /// is not retried for that menu.</summary>
+    private static readonly TimeSpan MenuReadTimeout = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>A menu is forgotten this long after another window came to the front (a press queued while the menu was
+    /// still in front is handled first).</summary>
+    private static readonly TimeSpan MenuForgetAfter = TimeSpan.FromMilliseconds(500);
+
+    private volatile MenuSnapshot? _menu;
     private long _menuChecked = -1;
+    private DateTimeOffset? _menuLeftAt;
+    private Task? _menuRead;
+    private UiaWorker? _menuWorker;
 
-    /// <summary>Per consumer tick: when the foreground window is a popup menu of an allowed application, read its elements
-    /// once (and once more shortly after, for items the application adds after showing the menu). Forgotten when another
-    /// window comes to the front — but not before a press seen in the menu was handled (the press is queued first).</summary>
-    private void MenuTick(UiaWorker worker)
+    /// <summary>Per consumer tick (cheap: no UI Automation on this thread): when the foreground window becomes a popup
+    /// menu of an allowed application that answers, its elements are read in the background, once, and once more
+    /// shortly after (items the application adds after showing the menu). Forgotten on pause and shortly after the menu
+    /// left the front.</summary>
+    private void MenuTick()
     {
         nint fg = Win.Foreground();
         var now = context.Clock();
-        if (fg == 0 || context.IsPaused) { _menuChecked = fg; return; }
+        if (context.IsPaused) { _menu = null; _menuLeftAt = null; _menuChecked = fg; return; }
+        if (_menu is { } cur && cur.Hwnd != fg)
+        {
+            _menuLeftAt ??= now;
+            if (now - _menuLeftAt.Value > MenuForgetAfter) { _menu = null; _menuLeftAt = null; }
+        }
+        else _menuLeftAt = null;
+        if (fg == 0) return;
         if (fg != _menuChecked)
         {
             _menuChecked = fg;
             var cls = Win.ClassName(fg);
-            if (!PopupMenus.IsMenuWindowClass(cls)) return; // keep the last menu until a press elsewhere replaces the need
+            if (!PopupMenus.IsMenuWindowClass(cls)) return;
             int pid = Win.Pid(fg);
-            if (!context.Allowed(Processes.Exe(pid))) return;
-            _menu = Snapshot(worker, fg, pid, cls!, now, refreshed: false);
+            var exe = Processes.Exe(pid);
+            if (!context.Allowed(exe) || context.Ping.IsSlow(pid, now)) return;
+            if (!StartMenuRead(fg, pid, cls!, exe!, now, refreshed: false)) _menuChecked = -1; // a read in flight: next tick
             return;
         }
-        if (_menu is { Refreshed: false } m && m.Hwnd == fg && now - m.At > TimeSpan.FromMilliseconds(600))
-            _menu = Snapshot(worker, fg, m.Pid, m.ClassName, now, refreshed: true) ?? m with { Refreshed = true };
+        if (_menu is { Refreshed: false } m && m.Hwnd == fg && now - m.At > TimeSpan.FromMilliseconds(600) && !context.Ping.IsSlow(m.Pid, now))
+            StartMenuRead(fg, m.Pid, m.ClassName, Processes.Exe(m.Pid) ?? "", now, refreshed: true);
     }
 
-    private MenuSnapshot? Snapshot(UiaWorker worker, nint hwnd, int pid, string cls, DateTimeOffset now, bool refreshed) =>
-        worker.TryRun(c => ReadMenu(c, hwnd), out var boxes, out _) && boxes is { Count: > 0 }
-            ? new MenuSnapshot(hwnd, pid, cls, boxes, now, refreshed) : null;
+    private bool StartMenuRead(nint hwnd, int pid, string cls, string exe, DateTimeOffset now, bool refreshed)
+    {
+        if (_menuRead is { IsCompleted: false }) return false; // one read at a time
+        var worker = _menuWorker ??= new UiaWorker("menus", MenuReadTimeout);
+        int cap = HeavyProviders.Contains(Path.GetFileName(exe)) ? PopupMenus.MaxVisitedHeavy : PopupMenus.MaxVisited;
+        var bounds = CaptureOs.Bounds(hwnd);
+        _menuRead = Task.Run(() =>
+        {
+            if (worker.TryRun(c => ReadMenu(c, hwnd, cap), out var boxes, out _) && boxes is { Count: > 0 })
+                _menu = new MenuSnapshot(hwnd, pid, cls, bounds, boxes, now, refreshed);
+            else if (_menu is { } m && m.Hwnd == hwnd)
+                _menu = m with { Refreshed = true }; // timed out or empty: keep what was read, no further attempt
+        });
+        return true;
+    }
 
     /// <summary>The menu's elements breadth-first through children queries (element-scope cache requests: names, control
-    /// types, rectangles; no values, no patterns), at most <see cref="PopupMenus.MaxBoxes"/> and 8 levels.</summary>
-    private static List<MenuBox> ReadMenu(UiaWorker.Ctx c, nint hwnd)
+    /// types, rectangles, on-screen; no values, no patterns), at most <paramref name="cap"/> visited elements and 8
+    /// levels.</summary>
+    private static List<MenuBox> ReadMenu(UiaWorker.Ctx c, nint hwnd, int cap)
     {
         var boxes = new List<MenuBox>();
         var req = c.Auto.CreateCacheRequest();
@@ -52,18 +85,20 @@ public sealed partial class InputSource
         req.TreeScope = TreeScope.TreeScope_Element;
         req.AutomationElementMode = AutomationElementMode.AutomationElementMode_Full; // children are queried from it
         var all = c.Auto.CreateTrueCondition();
+        int visited = 0;
         try
         {
             var root = c.Auto.ElementFromHandleBuildCache(hwnd, req);
             if (root == null) return boxes;
             var level = new List<IUIAutomationElement> { root };
-            for (int depth = 0; depth < 8 && level.Count > 0 && boxes.Count < PopupMenus.MaxBoxes; depth++)
+            for (int depth = 0; depth < 8 && level.Count > 0 && visited < cap; depth++)
             {
                 var next = new List<IUIAutomationElement>();
                 foreach (var e in level)
                 {
+                    if (visited >= cap) break;
                     var found = e.FindAllBuildCache(TreeScope.TreeScope_Children, all, req);
-                    for (int i = 0; i < (found?.Length ?? 0) && boxes.Count < PopupMenus.MaxBoxes; i++)
+                    for (int i = 0; i < (found?.Length ?? 0) && visited < cap; i++, visited++)
                     {
                         var child = found!.GetElement(i);
                         if (child.GetCachedPropertyValue(UiaIds.BoundingRectangle) is double[] { Length: 4 } r && r[2] > 0 && r[3] > 0)
@@ -78,16 +113,24 @@ public sealed partial class InputSource
         return boxes;
     }
 
-    /// <summary>A left press the hook saw while the snapshotted menu was in front, on one of its items: the click on that
-    /// item, and the paste / copy / cut it gives (Office's paste variants included). Null: not a menu press.</summary>
+    /// <summary>A left press the hook saw while the read menu was in front, on one of its items: the click on that item,
+    /// and the paste / copy / cut it gives (Office's paste variants included). The item keeps its name only when it is
+    /// a known command (<see cref="PopupMenus.RecordedName"/>). Null: not a menu press.</summary>
     private List<RawEvent>? MenuClick(string verb, DateTimeOffset t, int x, int y, long clipSeq, long foregroundAtPress)
     {
-        if (verb != "click" || context.IsPaused || _menu is not { } m || foregroundAtPress == 0 || m.Hwnd != foregroundAtPress) return null;
-        if (PopupMenus.Hit(m.Boxes, x, y) is not { } item) return null;
+        var m = _menu;
+        if (verb != "click" || context.IsPaused || m == null || foregroundAtPress == 0 || m.Hwnd != foregroundAtPress) return null;
+        if (PopupMenus.Hit(m.Boxes, x, y, m.Bounds) is not { } item) return null;
         var exe = Processes.Exe(m.Pid);
         if (!context.Allowed(exe) || Processes.App(m.Pid, (nint)m.Hwnd) is not { } app) return null;
-        var info = item.Info;
-        if (info.Pid == 0) info.Pid = m.Pid;
+        var src = item.Info;
+        var info = new ElementInfo
+        {
+            Name = PopupMenus.RecordedName(item, m.Boxes), ControlTypeId = src.ControlTypeId, ControlType = src.ControlType,
+            AutomationId = src.AutomationId, ClassName = src.ClassName, FrameworkId = src.FrameworkId,
+            Pid = src.Pid != 0 ? src.Pid : m.Pid, RuntimeId = src.RuntimeId, NativeHwnd = src.NativeHwnd,
+            IsActionable = src.IsActionable, FromUia = true,
+        };
         var topRef = context.Refs.TopLevel((nint)m.Hwnd, m.ClassName);
         var subject = DesktopEvents.ElementSubject(info, context.Refs, topRef, exe, m.ClassName, app.Title);
         var events = new List<RawEvent>

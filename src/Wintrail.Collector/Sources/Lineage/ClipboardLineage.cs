@@ -63,4 +63,18 @@ public static class ClipboardLineage
     /// leaves until the overlay's release is handled).</summary>
     public static bool HasRegion(PendingCapture? pending, string tool) =>
         pending != null && pending.Tool.Equals(tool, StringComparison.OrdinalIgnoreCase) && pending.Mode != "unknown";
+
+    /// <summary>A delegated change stands for the pending capture's tool only with what that tool produces: an image, or
+    /// recognised text when the tool reads text (an OCR overlay, a capture tool's text action).</summary>
+    public static bool DelegatedFits(string tool, bool bitmap, bool text) =>
+        bitmap || text && (tool.Equals("PowerToys.TextExtractor.exe", StringComparison.OrdinalIgnoreCase) || ToolCatalog.Of(tool)?.AlsoOcr == true);
+
+    /// <summary>How close an empty change must follow the content it is an alias of.</summary>
+    public static readonly TimeSpan EmptyAliasWithin = TimeSpan.FromSeconds(2);
+
+    /// <summary>An empty change is an alias of the content before it only when the same process owns both and it
+    /// follows within <see cref="EmptyAliasWithin"/> (Excel re-rendering its own copy); otherwise it is dropped without
+    /// an alias (a paste of an emptied clipboard links to nothing).</summary>
+    public static bool AliasEmpty(int previousPid, DateTimeOffset? previousAt, int pid, DateTimeOffset t) =>
+        pid != 0 && pid == previousPid && previousAt is { } at && t >= at && t - at <= EmptyAliasWithin;
 }

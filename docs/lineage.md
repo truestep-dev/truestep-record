@@ -82,9 +82,12 @@ All additive within schema 0.2 ([event-schema.md](event-schema.md#lineage-fields
   and galleries: window classes `Net UI Tool Window`, `MsoCommandBarPopup`, `#32768`) every item of a "Paste Options"
   / 貼り付けのオプション group is a paste too (Keep Source Formatting, Match Destination Formatting, Keep Text Only,
   Values, Formulas, Transpose, Formatting, Paste Link, Picture). A menu closes as soon as the click is handled, before
-  the element under the pointer can be looked up, so the menu's elements (labels, control types, rectangles — no
-  values, children queries, at most 300) are read when it comes to the front, and a press the hook saw while that
-  menu was in front is resolved against them.
+  the element under the pointer can be looked up, so the menu's elements (labels, control types, rectangles, on-screen —
+  no values; children queries on a worker of their own, off the input thread, 400 ms timeout and no retry, at most
+  150 visited elements, 50 for heavy providers, skipped while the application is slow) are read when it comes to the
+  front, and a press the hook saw while that menu was in front is resolved against them (on-screen items inside the
+  menu window only). The menu is forgotten on pause and 0.5 s after it left the front. The clicked item keeps its name
+  only when it is a command ([privacy.md](privacy.md)).
 * **Excel ranges**: the Excel source keeps the selection of each Excel instance in memory (book, sheet, address from
   `SheetSelectionChange` — written as events only with `--selection`), so a copy / paste in Excel and Excel's clipboard
   update carry `range`. Selection changes are coalesced: the latest one, read at most every 250 ms.
@@ -129,13 +132,15 @@ All additive within schema 0.2 ([event-schema.md](event-schema.md#lineage-fields
   overlay's release waits up to 300 ms for that region. The snipping overlay (`ScreenClippingHost.exe`, a packaged
   app) puts its image on the clipboard through the clipboard user service: the owner window is the service's
   `CLIPBRDWNDCLASS` window in `svchost.exe`. Such a delegated owner is the pending capture's tool when a capture is
-  pending, else the change counts as ownerless. `clipSeq` is that update's number;
+  pending — for an image, or recognised text of a tool that reads text — else the change is not recorded (never
+  attributed to the window in front). `clipSeq` is that update's number;
   `imageWidth` / `imageHeight` come from the first 12 bytes of the BITMAPINFOHEADER (never pixels).
 * The capture tools' and the clipboard history's own clipboard changes are recorded **without an application** (formats
   and number only), even when the tools are not in the allow list: they hold no document content of their own.
   `wintrail record --no-capture-lineage` (tray: settings) turns all of this off.
 * A clipboard change that holds no format at all (Excel empties and re-renders its delayed formats after a paste) is
-  not recorded; its number is an alias of the content before it, so a paste reading it still links.
+  not recorded; when the same process owned the content before it and it follows within 2 s, its number is an alias
+  of that content, so a paste reading it still links; otherwise it is dropped without an alias.
 * Not seen: a capture saved only to a file (no clipboard change) is not written; a capture tool that is not in the
   catalog is a plain clipboard change of its owner.
 

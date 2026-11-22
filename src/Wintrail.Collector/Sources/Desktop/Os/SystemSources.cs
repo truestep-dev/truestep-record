@@ -24,6 +24,7 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
     private long _timeouts, _repeats, _optedOut;
     private ClipboardReports.Content? _previous;
     private long _copiesAtPrevious, _previousClipSeq;
+    private DateTimeOffset? _previousAt;
 
     /// <summary>How long a capture tool's image waits for its pending capture (the overlay's release still in the input
     /// consumer's queue): 6 × 50 ms.</summary>
@@ -71,8 +72,9 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                 if (own != 0 && ClipboardLineage.IsDelegatedOwner(Processes.Exe(Win.Pid(own)), Win.ClassName(own)))
                 {
                     // the clipboard service holds a packaged app's content (the snipping overlay): the pending capture's
-                    // tool when there is one, else an ownerless change like any other
+                    // tool when there is one; otherwise not recorded (never attributed to the window in front)
                     delegatedTool = context.Options.ObserveCaptures ? ClipboardLineage.DelegatedTool(pending) : null;
+                    if (delegatedTool == null) continue;
                     own = 0;
                 }
                 bool maybePrintScreen = own == 0 && delegatedTool == null && pending?.Tool == ClipboardLineage.PrintScreenOwner;
@@ -87,12 +89,15 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                 if (optedOut) { Interlocked.Increment(ref _optedOut); continue; } // the owner asked monitors to ignore it
                 if (ClipboardLineage.IsEmptyRender(formats, partial))
                 {
-                    // nothing on it (Excel re-rendering): not a content; a paste reading this number links to the one before
-                    if (clipSeq != 0 && _previousClipSeq != 0) context.Lineage.Alias(clipSeq, _previousClipSeq);
+                    // nothing on it (Excel re-rendering its own copy): not a content; a paste reading this number links to
+                    // the one before — only for the same owner shortly after it
+                    if (clipSeq != 0 && _previousClipSeq != 0 && ClipboardLineage.AliasEmpty(_previous?.OwnerPid ?? 0, _previousAt, pid, t))
+                        context.Lineage.Alias(clipSeq, _previousClipSeq);
                     Interlocked.Increment(ref _repeats);
                     continue;
                 }
                 bool bitmap = LineageState.IsBitmapFormats(formats);
+                if (delegatedTool != null && !ClipboardLineage.DelegatedFits(delegatedTool, bitmap, formats.Any(LineageState.IsTextFormat))) continue;
                 bool printScreen = maybePrintScreen && bitmap; // the PrintScreen's image: recorded with the pseudo owner
                 if (printScreen) { len = null; hash = null; }
                 bool allowed = allowedOwner && !printScreen;
@@ -101,7 +106,7 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                 var content = new ClipboardReports.Content(pid, formats, len, hash);
                 long copies = context.CopyInputs;
                 bool repeat = partial == null && ClipboardReports.IsRepeat(_previous, content, copies != _copiesAtPrevious);
-                if (partial == null) { _previous = content; _copiesAtPrevious = copies; }
+                if (partial == null) { _previous = content; _copiesAtPrevious = copies; _previousAt = t; }
                 if (repeat)
                 {
                     // a delayed render: the same content under a new number; a paste that reads the new number still

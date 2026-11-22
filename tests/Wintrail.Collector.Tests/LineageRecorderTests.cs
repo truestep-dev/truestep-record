@@ -251,6 +251,62 @@ public class LineageRecorderTests
     }
 
     [Fact]
+    public void MenuItemsKeepTheirNamesOnlyAsCommands()
+    {
+        // review M1: spelling suggestions (typed words), recent files and people are menu items too
+        var menu = new[]
+        {
+            Box("Paste Options:", 50026, 0, 0, 200, 60), Box("Keep Text Only", 50007, 10, 30, 40, 60),
+            Box("Copy", 50011, 0, 70, 200, 90), Box("Delete...", 50011, 0, 90, 200, 110), Box("削除", 50011, 0, 110, 200, 130),
+            Box("Yamada Taro", 50011, 0, 130, 200, 150), Box("請求書_山田様.xlsx", 50011, 0, 150, 200, 170), Box("recieve", 50011, 0, 170, 200, 190),
+        };
+        Assert.Equal("Keep Text Only", PopupMenus.RecordedName(menu[1], menu));
+        Assert.Equal("Copy", PopupMenus.RecordedName(menu[2], menu));
+        Assert.Equal("Delete...", PopupMenus.RecordedName(menu[3], menu));
+        Assert.Equal("削除", PopupMenus.RecordedName(menu[4], menu));
+        Assert.Null(PopupMenus.RecordedName(menu[5], menu));
+        Assert.Null(PopupMenus.RecordedName(menu[6], menu));
+        Assert.Null(PopupMenus.RecordedName(menu[7], menu)); // a spelling suggestion
+    }
+
+    [Fact]
+    public void MenuHitsAreOnScreenInsideTheMenuAndNotTheGroupHeader()
+    {
+        var offscreen = Box("Keep Text Only", 50007, 10, 30, 40, 60);
+        offscreen.Info.IsOffscreen = true;
+        var header = Box("Paste Options:", 50011, 0, 0, 200, 28); // a header exposed as a menu item
+        var menu = new[] { Box("Paste Options:", 50026, 0, 0, 200, 60), header, offscreen, Box("Values", 50007, 50, 30, 80, 60) };
+        Assert.Null(PopupMenus.Hit(menu, 20, 45)); // the only item there is off screen
+        Assert.Equal("Values", PopupMenus.Hit(menu, 60, 45)!.Info.Name);
+        Assert.Null(PopupMenus.Hit(menu, 60, 45, menu: new CaptureRect(100, 0, 300, 200))); // outside the menu window
+        Assert.Null(PopupMenus.Command(header, menu)); // the group's header is no paste
+        Assert.Equal("paste", PopupMenus.Command(menu[3], menu));
+        Assert.True(PopupMenus.MaxVisitedHeavy < PopupMenus.MaxVisited);
+    }
+
+    [Fact]
+    public void ADelegatedChangeStandsForTheToolOnlyWithWhatTheToolMakes()
+    {
+        // review M3 / m5: without a pending capture the source skips it; with one, only an image (or OCR text) is the tool's
+        Assert.True(ClipboardLineage.DelegatedFits("ScreenClippingHost.exe", bitmap: true, text: false));
+        Assert.True(ClipboardLineage.DelegatedFits("ScreenClippingHost.exe", bitmap: false, text: true)); // its text action (alsoOcr)
+        Assert.True(ClipboardLineage.DelegatedFits("PowerToys.TextExtractor.exe", bitmap: false, text: true));
+        Assert.False(ClipboardLineage.DelegatedFits("ShareX.exe", bitmap: false, text: true) && ToolCatalog.Of("ShareX.exe")?.AlsoOcr != true);
+        Assert.False(ClipboardLineage.DelegatedFits("ScreenClippingHost.exe", bitmap: false, text: false)); // files, HTML, …
+    }
+
+    [Fact]
+    public void EmptyChangesAreAliasesOnlyOfTheSameOwnerShortlyBefore()
+    {
+        // review m4
+        Assert.True(ClipboardLineage.AliasEmpty(100, T0, 100, T0.AddSeconds(1)));
+        Assert.False(ClipboardLineage.AliasEmpty(100, T0, 200, T0.AddSeconds(1))); // another owner
+        Assert.False(ClipboardLineage.AliasEmpty(100, T0, 100, T0.AddSeconds(5))); // too late: the clipboard was emptied
+        Assert.False(ClipboardLineage.AliasEmpty(0, T0, 0, T0.AddSeconds(1)));
+        Assert.False(ClipboardLineage.AliasEmpty(100, null, 100, T0));
+    }
+
+    [Fact]
     public void TheClassicSnippingToolOverlayArms()
     {
         // Microsoft-Windows-SnipperCaptureForm: 0,0-640,480 on a 640x480 screen, WS_EX_TOPMOST | WS_EX_TOOLWINDOW

@@ -271,9 +271,15 @@ time. **Newly recorded:**
 * **Excel ranges** of copies and pastes (book, sheet, address of the selection). Excel's selection is kept in memory
   for this; it is written as events only with `--selection`. No cell value is read for it.
 * **Paste / copy / cut commands** clicked in menus or on buttons (by the command's name).
+* **Popup menu items: commands only.** The labels and positions of an open popup menu (Office's context menus) are read
+  into memory when it comes to the front, so that a click in it can be told even after the menu closed; nothing of
+  it is stored. A clicked item is recorded with its name only when it is a command (paste / copy / cut, an item of
+  "Paste Options", or a common command such as Delete or 削除); other items — spelling suggestions (your typed
+  words), recent files, people — are recorded by control type and automation id only.
 * **Whether a clipboard change came from the clipboard history** (Win+V).
 * **Screen captures**: the tool (or PrintScreen), the mode, the **region** (screen coordinates rounded to 8 pixels —
-  the only time the mouse hook keeps positions, and only while a capture tool's region overlay is the window in front; `--no-capture-lineage` turns captures off), the **top-level
+  the only time the mouse hook keeps positions, and only while a capture tool's region overlay is the window in front
+  (an overlay that appears under a held button takes over that press, kept in memory for at most 1 second); `--no-capture-lineage` turns captures off), the **top-level
   windows under it** (application, window ref, title — redacted like every title; applications that are not recorded,
   and password managers, only as "(not recorded app)"), the UI Automation element at its centre (recorded
   applications only), the clipboard number and the **image size** (from the bitmap header). The capture tools' and the
