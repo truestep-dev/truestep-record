@@ -110,7 +110,8 @@ All additive within schema 0.2 ([event-schema.md](event-schema.md#lineage-fields
   2 minutes. A release the hook saw in the overlay counts even when the consumer has already seen the overlay close
   (tools close it on the release). An overlay that comes to the front while the left button is held (the classic
   Snipping Tool shows its capture form only once the drag has started) takes over that press when it was at most 1 s
-  earlier; the consumer keeps the last press outside an overlay in memory for that second only. Otherwise the hook
+  earlier (the hook keeps only whether the left button is down); the consumer keeps the last press outside an overlay in
+  memory for that second only. Otherwise the hook
   keeps no coordinates (as before: presses only, no movement). A click without a drag is a window capture (the window
   under the point).
 * Windows under the region: the top-level windows in z-order at the press (the overlay's process and wintrail

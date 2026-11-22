@@ -48,6 +48,7 @@ public sealed partial class InputSource(DesktopContext context) : ISource
     /// queues the left button's release (its position is the region's corner); otherwise releases are passed on
     /// untouched, as all movement is.</summary>
     private long _overlayHwnd;
+    private int _leftDown;
 
     private readonly CaptureArming _arming = new();
     private nint _lastForeground = -1;
@@ -157,6 +158,8 @@ public sealed partial class InputSource(DesktopContext context) : ISource
         if (code >= 0)
         {
             uint msg = (uint)(nuint)wParam;
+            if (msg == WM_LBUTTONDOWN) Volatile.Write(ref _leftDown, 1); // the button state only, no position (an overlay that
+            else if (msg == WM_LBUTTONUP) Volatile.Write(ref _leftDown, 0); // comes to the front under a held press takes it over)
             long overlay = Interlocked.Read(ref _overlayHwnd);
             bool inOverlay = overlay != 0 && msg is WM_LBUTTONDOWN or WM_LBUTTONUP && (nint)PInvoke.GetForegroundWindow() == (nint)overlay;
             if (msg is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN || (msg == WM_LBUTTONUP && inOverlay)) // movement, wheel, other button-ups: untouched
@@ -479,7 +482,7 @@ public sealed partial class InputSource(DesktopContext context) : ISource
                     overlay = CaptureArming.IsOverlay(exe, (Win.ExStyle(fg) & 0x8) != 0 /* WS_EX_TOPMOST */, bounds, CaptureOs.PrimaryScreen(), CaptureOs.VirtualScreen(), CaptureOs.MonitorOf(fg));
             }
             // an overlay that comes to the front under a held button (the classic Snipping Tool) takes over that press
-            if (_arming.Foreground(fg, overlay, exe == null ? null : Path.GetFileName(exe.Replace('\\', '/')), now, overlay && PInvoke.GetAsyncKeyState(0x01 /* VK_LBUTTON */) < 0))
+            if (_arming.Foreground(fg, overlay, exe == null ? null : Path.GetFileName(exe.Replace('\\', '/')), now, overlay && Volatile.Read(ref _leftDown) == 1))
                 _zOrder = CaptureOs.ZOrder(new HashSet<int> { Win.Pid(fg), Environment.ProcessId });
         }
         _arming.Tick(now);
