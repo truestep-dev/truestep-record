@@ -36,6 +36,10 @@ public sealed partial class BrowserTabs
         }
     }
 
+    /// <summary>The tabs of a browser process with a recorded title.</summary>
+    public IEnumerable<(string Ref, string Title)> TitlesOf(int pid) =>
+        _tabs.TryGetValue(pid, out var list) ? list.Where(x => !string.IsNullOrEmpty(x.Title)).Select(x => (x.Ref, x.Title!)).ToList() : [];
+
     /// <summary>The recorded title of a tab, or null.</summary>
     public string? TitleOf(int pid, string tabRef) =>
         _tabs.TryGetValue(pid, out var list) ? list.FirstOrDefault(x => x.Ref == tabRef)?.Title : null;
@@ -248,25 +252,51 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         // (a) a click both sides reported: the hook's window shows the page's tab
         if (s.FusedWith?.TopLevelRef is { } hookWindow && hookWindow.StartsWith('w'))
         {
-            Map(hookWindow, tab, app.Pid);
+            Map(hookWindow, tab, app.Pid, fused: true);
             if (_windowTab.ContainsKey(hookWindow)) { if (_fusedLinks.Count > 4096) _fusedLinks.Clear(); _fusedLinks.Add(hookWindow); }
         }
         // (b) the tab came to the front, or the user acted in it, right after a window of that browser came to the front
         // (the same switch seen from both sides); a fused click (a) is the stronger evidence and is preferred
         else if (e.Verb is "tab_activate" or "focus" or "click" or "double_click" && _foreground is { } fg && fg.pid == app.Pid
                  && fg.window.StartsWith('w') && e.Time >= fg.at && e.Time - fg.at <= ForegroundLink && !_fusedLinks.Contains(fg.window))
-            Map(fg.window, tab, app.Pid);
+            Map(fg.window, tab, app.Pid, fused: false);
     }
 
-    private void Map(string window, string tab, int pid)
+    private void Map(string window, string tab, int pid, bool fused)
     {
         // the title is required as well: the window's title must show the tab's
-        if (_windowTitle.GetValueOrDefault(window) is { } wt && _tabs.TitleOf(pid, tab) is { Length: > 0 } tt && BrowserTabs.TitleMatches(wt, tt, out var profile))
+        if (_windowTitle.GetValueOrDefault(window) is { } wt && _tabs.TitleOf(pid, tab) is { Length: > 0 } tt && BrowserTabs.TitleMatches(wt, tt, out var profile)
+            && ProfileAccepted(wt, tab, pid, profile, fused))
         {
             Remember(_windowTab, window, tab);
             Remember(_windowProfile, window, profile);
+            if (fused && profile.Length > 0)
+            {
+                if (_pidProfiles.Count > 256 && !_pidProfiles.ContainsKey(pid)) _pidProfiles.Clear();
+                if (!_pidProfiles.TryGetValue(pid, out var set)) _pidProfiles[pid] = set = [];
+                if (set.Count < 16) set.Add(profile);
+            }
         }
         else _windowTab.Remove(window);
+    }
+
+    /// <summary>Profile names (window-title segments) of each browser process, learned from fused clicks only.</summary>
+    private readonly Dictionary<int, HashSet<string>> _pidProfiles = [];
+
+    /// <summary>
+    /// Whether a window title's profile segment can be trusted for this link. A segment is ambiguous on its own
+    /// ("Orders - Sato - Microsoft Edge": the page "Orders" in profile "Sato", or the page "Orders - Sato"), so:
+    /// an exact match wins — when another tab of the browser has the window's whole title (no profile), the window shows
+    /// that one; a profile is learned from a fused click (the strongest evidence) and, once the browser process has
+    /// profiles, a link by a weaker evidence needs one of them, and a window title without any is not linked.
+    /// </summary>
+    private bool ProfileAccepted(string windowTitle, string tab, int pid, string profile, bool fused)
+    {
+        var known = _pidProfiles.GetValueOrDefault(pid);
+        if (profile.Length == 0) return known == null || known.Count == 0;
+        foreach (var (other, title) in _tabs.TitlesOf(pid))
+            if (other != tab && BrowserTabs.TitleMatches(windowTitle, title, out var p) && p.Length == 0) return false;
+        return fused || known?.Contains(profile) == true;
     }
 
     private static void Remember(Dictionary<string, string> d, string key, string value)

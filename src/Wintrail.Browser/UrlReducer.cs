@@ -47,44 +47,227 @@ public static partial class UrlReducer
     }
 
     /// <summary>
-    /// Every URL inside a label (a UI Automation name, a window title, a page title, link text) reduced by the same rule
-    /// as a page URL (<see cref="Reduce"/>): <c>http(s)://…</c> and scheme-less <c>host/…</c> forms (a host name with a
-    /// dot-separated top-level domain, <c>localhost</c> or an IPv4 address, followed by <c>/</c>, <c>?</c> or <c>#</c>).
-    /// A URL that does not parse becomes <c>[url]</c>; one the rule leaves as it is (apart from letter case) is not
-    /// touched; trailing punctuation stays outside the URL. Browsers show history and suggestions with their full query
-    /// strings (Edge's address-bar dropdown: "http://host/orders?token=…"), so no label is trusted to be URL-free.
-    /// The extension does the same (browser-extension/src/url.ts, <c>reduceUrlsIn</c>); both are tested against
+    /// Every URL inside a label (a UI Automation name, a window title, a page title, link text) reduced by the page-URL
+    /// rule (<see cref="Reduce"/>). Browsers show history and suggestions with full query strings (Edge's address-bar
+    /// dropdown: "http://host/orders?token=…"), so no label is trusted to be URL-free. Recognised:
+    /// <list type="bullet">
+    /// <item>any <c>scheme://</c> (http, https, ftp, file, edge, chrome, …): for http(s) the page-URL rule; for others
+    /// scheme, host and the templated path; credentials (<c>user:pass@</c>) dropped;</item>
+    /// <item>scheme-less <c>host/…</c>, <c>host?…</c>, <c>host#…</c>: <c>localhost</c>, an IPv4 address (not a CIDR
+    /// block like <c>10.0.0.0/24</c>), a bracketed IPv6 address, or a dotted name whose top-level domain is a known one
+    /// (<see cref="Tlds"/>; file names such as <c>README.md#install</c> are not hosts) or an internationalised one;
+    /// with an optional <c>user@</c> (dropped) and port;</item>
+    /// <item><c>mailto:</c> (its query dropped), <c>about:</c> (its query dropped), <c>data:</c> (only the media
+    /// type kept), <c>javascript:</c> (nothing kept).</item>
+    /// </list>
+    /// A URL's path ends at whitespace unless the next word continues it (has <c>/ ? # = &amp;</c>), at quotes and
+    /// angle brackets, at CJK punctuation, and at non-ASCII letters glued to an ASCII segment ("…/48213を開く").
+    /// Once its query or fragment starts, everything up to a clear delimiter (" - ", " | ", a line break, a tab, a
+    /// quote, the end) is part of it and dropped: query values may contain spaces. A URL that does not parse becomes
+    /// <c>[url]</c>; one the rule leaves as it is (apart from ASCII letter case) is not touched. The extension does the
+    /// same (browser-extension/src/url.ts, <c>reduceUrlsIn</c>); both are tested against
     /// browser-extension/test/vectors/labels.json.
     /// </summary>
     public static string ReduceUrlsIn(string label)
     {
-        if (label.IndexOfAny(['/', '?', '#']) < 0) return label; // no URL without one of them
-        return UrlInText().Replace(label, m =>
+        if (label.IndexOfAny([':', '/', '?', '#']) < 0) return label; // no URL without one of them
+        var sb = new System.Text.StringBuilder(label.Length);
+        int copied = 0, at = 0;
+        while (at < label.Length)
         {
-            var cut = TrailingPunctuation().Match(m.Value).Index;
-            var core = m.Value[..cut];
-            var trail = m.Value[cut..];
-            if (core.Length == 0) return m.Value;
-            bool bare = !core.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !core.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-            var reduced = Reduce(bare ? "http://" + core : core);
-            if (reduced == null) return "[url]" + trail;
-            if (bare) reduced = reduced["http://".Length..];
-            var afterScheme = bare ? core : core[(core.IndexOf("//", StringComparison.Ordinal) + 2)..];
-            // no path in the label ("x.example?q=1"): none added
-            int hostEnd = afterScheme.IndexOfAny(['/', '?', '#']);
-            if ((hostEnd < 0 || afterScheme[hostEnd] != '/') && reduced.EndsWith('/')) reduced = reduced[..^1];
-            return string.Equals(reduced, core, StringComparison.OrdinalIgnoreCase) ? m.Value : reduced + trail;
-        });
+            var m = UrlStart().Match(label, at);
+            if (!m.Success) break;
+            var rewritten = RewriteUrl(label, m, out int end);
+            if (rewritten == null) { at = m.Index + 1; continue; }
+            sb.Append(label, copied, m.Index - copied).Append(rewritten);
+            copied = at = end;
+        }
+        if (copied == 0) return label;
+        sb.Append(label, copied, label.Length - copied);
+        return sb.ToString();
     }
 
-    /// <summary>A URL in free text: with an http(s) scheme, or a host (dotted name with a letter top-level domain,
-    /// localhost, IPv4) and optional port followed by a path, query or fragment. Same pattern as url.ts.</summary>
-    [GeneratedRegex(@"(?<![A-Za-z0-9+.-])https?://[^\s""'<>]+|(?<![A-Za-z0-9_@.:/-])(?:localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,63})(?::[0-9]{1,5})?[/?#][^\s""'<>]*", RegexOptions.IgnoreCase)]
-    private static partial Regex UrlInText();
+    /// <summary>Top-level domains a scheme-less host may end in (lower case). Not file extensions that are also
+    /// country codes (md, py, sh, rs, pl, ps, …).</summary>
+    public static readonly IReadOnlySet<string> Tlds = new HashSet<string>
+    {
+        "com", "net", "org", "edu", "gov", "mil", "int", "info", "biz", "name", "pro", "mobi", "app", "dev", "io", "ai",
+        "co", "me", "tv", "cc", "us", "uk", "jp", "de", "fr", "it", "es", "nl", "ru", "cn", "kr", "tw", "hk", "sg", "au",
+        "ca", "in", "br", "mx", "ch", "se", "no", "fi", "dk", "be", "at", "nz", "ie", "il", "za", "ar", "cl", "id", "my",
+        "th", "vn", "ph", "tr", "gr", "cz", "hu", "ro", "pt", "ua", "eu", "asia", "online", "site", "tech", "cloud",
+        "store", "shop", "blog", "xyz", "top", "club", "live", "news", "example", "test", "invalid", "local", "internal",
+        "intranet", "corp", "lan", "home", "arpa",
+    };
 
-    /// <summary>Punctuation that ends a sentence or closes a bracket after a URL ("see https://x.example/a.").</summary>
-    [GeneratedRegex(@"[.,;:!?)\]}'""」』）。、]*$")]
-    private static partial Regex TrailingPunctuation();
+    private static string? RewriteUrl(string s, Match m, out int end)
+    {
+        end = m.Index + m.Length;
+        if (m.Groups["opaque"].Success) return Opaque(s, m.Groups["opaque"].Value, end, out end);
+        bool bare = m.Groups["bare"].Success;
+        string scheme, hostPort;
+        int restStart;
+        if (bare)
+        {
+            var host = m.Groups["host"].Value;
+            if (!HostLooksReal(host)) return null;
+            scheme = "http";
+            hostPort = m.Groups["hostport"].Value;
+            restStart = end;
+        }
+        else
+        {
+            scheme = AsciiLower(m.Groups["scheme"].Value);
+            int a = end;
+            while (a < s.Length && s[a] is not ('/' or '?' or '#') && !IsSpace(s[a]) && !IsStop(s[a])) a++;
+            var authority = s[end..a];
+            if (authority.Length == 0 && scheme != "file") return null;
+            int userEnd = authority.LastIndexOf('@');
+            hostPort = userEnd >= 0 ? authority[(userEnd + 1)..] : authority;
+            restStart = a;
+        }
+        end = ScanRest(s, restStart, out bool query);
+        if (bare && !query && IsCidr(m.Groups["host"].Value, hostPort, s[restStart..end])) return null;
+        var original = s[m.Index..end];
+        var rest = s[restStart..end];
+        if (!query)
+        {
+            // trailing sentence punctuation is not part of a URL that ended in its path
+            int t = rest.Length;
+            while (t > 0 && rest[t - 1] is '.' or ',' or ';' or ':' or '!' or ')' or ']' or '}') t--;
+            end -= rest.Length - t;
+            original = original[..(original.Length - (rest.Length - t))];
+            rest = rest[..t];
+        }
+        var encoded = EncodeSpaces(rest);
+        string? reduced;
+        if (scheme is "http" or "https")
+        {
+            reduced = Reduce(scheme + "://" + hostPort + encoded);
+            if (reduced == null) return "[url]";
+            if (bare) reduced = reduced[(scheme.Length + 3)..];
+            if ((rest.Length == 0 || rest[0] != '/') && reduced.EndsWith('/')) reduced = reduced[..^1]; // none added
+        }
+        else
+        {
+            int q = encoded.IndexOfAny(['?', '#']);
+            reduced = scheme + "://" + AsciiLower(hostPort) + ReducePath(q >= 0 ? encoded[..q] : encoded);
+        }
+        return AsciiLower(reduced) == AsciiLower(original) ? original : reduced;
+    }
+
+    /// <summary><c>mailto:</c> / <c>about:</c> / <c>data:</c> / <c>javascript:</c>.</summary>
+    private static string Opaque(string s, string kind, int start, out int end)
+    {
+        int p = start;
+        switch (kind)
+        {
+            case "mailto":
+                while (p < s.Length && s[p] is not ('?' or '#') && !IsSpace(s[p]) && !IsStop(s[p])) p++;
+                end = p < s.Length && s[p] is '?' or '#' ? QueryEnd(s, p) : p;
+                return "mailto:" + s[start..p];
+            case "about":
+                while (p < s.Length && (char.IsAsciiLetterOrDigit(s[p]) || s[p] == '-')) p++;
+                end = p < s.Length && s[p] is '?' or '#' ? QueryEnd(s, p) : p;
+                return "about:" + s[start..p];
+            case "data":
+                while (p < s.Length && (char.IsAsciiLetterOrDigit(s[p]) || s[p] is '.' or '+' or '/' or '-')) p++;
+                end = p;
+                if (p < s.Length && s[p] is ';' or ',') while (end < s.Length && !IsSpace(s[end]) && !IsStop(s[end])) end++;
+                return "data:" + s[start..p];
+            default: // javascript
+                end = QueryEnd(s, p);
+                return "javascript:";
+        }
+    }
+
+    /// <summary>The end of a URL's path, query and fragment starting at <paramref name="p"/>; <paramref name="query"/>:
+    /// a query or fragment started (everything up to a delimiter belongs to it).</summary>
+    private static int ScanRest(string s, int p, out bool query)
+    {
+        query = false;
+        bool segStart = true, segNonAscii = false;
+        while (p < s.Length)
+        {
+            char c = s[p];
+            if (c is '?' or '#') { query = true; return QueryEnd(s, p); }
+            if (IsSpace(c))
+            {
+                if (DelimiterAt(s, p)) return p;
+                int q = p;
+                while (q < s.Length && IsSpace(s[q])) q++;
+                int w = q;
+                while (w < s.Length && !IsSpace(s[w])) w++;
+                if (q == s.Length || s.AsSpan(q, w - q).IndexOfAny("/?#=&") < 0) return p;
+                p = q; // the next word continues the path ("/a b?token=…")
+                continue;
+            }
+            if (IsStop(c)) return p;
+            if (c == '/') { segStart = true; segNonAscii = false; p++; continue; }
+            if (c > 0x7F)
+            {
+                if (!segStart && !segNonAscii) return p; // "48213を開く": text glued to the URL
+                segNonAscii = true;
+            }
+            segStart = false;
+            p++;
+        }
+        return p;
+    }
+
+    /// <summary>Where a query or fragment starting at <paramref name="p"/> ends: at a clear delimiter or the end.</summary>
+    private static int QueryEnd(string s, int p)
+    {
+        while (p < s.Length && !DelimiterAt(s, p) && s[p] is not ('\r' or '\n' or '\t' or '\u0085' or '\u2028' or '\u2029' or '"' or '<' or '>')) p++;
+        return p;
+    }
+
+    /// <summary>" - ", " – ", " — ", " | " (window-title and label separators).</summary>
+    private static bool DelimiterAt(string s, int p) =>
+        p + 2 < s.Length && s[p] == ' ' && s[p + 2] == ' ' && s[p + 1] is '-' or '\u2013' or '\u2014' or '|';
+
+    /// <summary>The whitespace both reducers know (the same explicit list in url.ts).</summary>
+    public static bool IsSpace(char c) =>
+        c is '\t' or '\n' or '\v' or '\f' or '\r' or ' ' or '\u0085' or '\u00A0' or '\u1680' or '\u2028' or '\u2029' or '\u202F' or '\u205F' or '\u3000' or '\uFEFF'
+        || c is >= '\u2000' and <= '\u200A';
+
+    /// <summary>Characters that end a URL in text: quotes, angle brackets, backtick, CJK and full-width punctuation.</summary>
+    private static bool IsStop(char c) =>
+        c is '"' or '\'' or '<' or '>' or '`'
+        || c is >= '\u3000' and <= '\u303F'
+        || c is >= '\uFF01' and <= '\uFF0F' || c is >= '\uFF1A' and <= '\uFF20' || c is >= '\uFF3B' and <= '\uFF40' || c is >= '\uFF5B' and <= '\uFF65';
+
+    private static string EncodeSpaces(string s)
+    {
+        var sb = new System.Text.StringBuilder(s.Length);
+        foreach (var c in s) sb.Append(IsSpace(c) ? "%20" : c.ToString());
+        return sb.ToString();
+    }
+
+    /// <summary>A scheme-less host is a URL's host: localhost, an IP address, a known or internationalised TLD.</summary>
+    private static bool HostLooksReal(string host)
+    {
+        if (host == "localhost" || host.StartsWith('[') || IPv4().IsMatch(host)) return true;
+        var tld = host[(host.LastIndexOf('.') + 1)..];
+        return Tlds.Contains(AsciiLower(tld)) || tld.StartsWith("xn--", StringComparison.OrdinalIgnoreCase) || tld.Any(ch => ch > 0x7F);
+    }
+
+    /// <summary>"192.168.1.0/24": an IPv4 block, not a URL.</summary>
+    private static bool IsCidr(string host, string hostPort, string rest) =>
+        host == hostPort && IPv4().IsMatch(host) && rest.Length is 2 or 3 && rest[0] == '/' && rest[1..].All(char.IsAsciiDigit);
+
+    /// <summary>Lower-cases ASCII letters only (the same in url.ts; no culture or Unicode case folding).</summary>
+    internal static string AsciiLower(string s) => string.Create(s.Length, s, (span, src) =>
+    {
+        for (int i = 0; i < src.Length; i++) span[i] = src[i] is >= 'A' and <= 'Z' ? (char)(src[i] + 32) : src[i];
+    });
+
+    /// <summary>Where a URL starts in text (url.ts has the same pattern): a <c>scheme://</c>, an opaque scheme, or a
+    /// scheme-less host (optionally after <c>user@</c>) with an optional port, followed by <c>/ ? #</c>.</summary>
+    [GeneratedRegex(@"(?<![A-Za-z0-9+.\-])(?:(?<scheme>[A-Za-z][A-Za-z0-9+.\-]*)://|(?<opaque>mailto|about|data|javascript):)|(?<![\p{L}\p{N}_@.\/\-])(?<bare>(?:[A-Za-z0-9._%+~!$&*=\-]+(?::[A-Za-z0-9._%+~!$&*=\-]*)?@)?(?<hostport>(?<host>localhost|\[[0-9A-Fa-f:.]+\]|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|(?:[\p{L}\p{N}](?:[\p{L}\p{N}\-]*[\p{L}\p{N}])?\.)+[\p{L}\p{N}\-]{2,63})(?::[0-9]{1,5})?))(?=[\/?#])")]
+    private static partial Regex UrlStart();
+
+    [GeneratedRegex(@"^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$")]
+    private static partial Regex IPv4();
 
     /// <summary>Every segment through <see cref="Segment"/>, with the collection rules.</summary>
     internal static string ReducePath(string path)

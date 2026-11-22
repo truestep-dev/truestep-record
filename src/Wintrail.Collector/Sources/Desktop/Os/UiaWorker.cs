@@ -331,13 +331,14 @@ internal static class Uia
         return PathBuilder.FirstWindowHandle(chain);
     }
 
+    /// <summary>In a web browser, the parent walk's budget below the first Document (the page's DOM depth), and again
+    /// from it to the window (an outer page around an iframe, and the browser's own panes: about ten in Edge 158).</summary>
+    public const int BrowserPageDepth = 40, BrowserFrameDepth = 40;
+
     /// <summary>
     /// The parent chain of <paramref name="e"/> up to the top-level window, with element-scope cache requests only
     /// (O(depth) calls, no subtree or sibling enumeration). Null if the top level was not reached within <paramref name="maxDepth"/>.
     /// </summary>
-    /// <summary>The parent-chain depth for an element of a web browser (page depth plus the browser's own panes).</summary>
-    public const int BrowserMaxDepth = 40;
-
     public static IReadOnlyList<Pipeline.PathStepInfo>? Path(UiaWorker.Ctx c, IUIAutomationElement e, long topLevelHwnd, int maxDepth = 24) =>
         Path(c, e, topLevelHwnd, false, out _, maxDepth);
 
@@ -346,15 +347,21 @@ internal static class Uia
     public static IReadOnlyList<Pipeline.PathStepInfo>? Path(UiaWorker.Ctx c, IUIAutomationElement e, long topLevelHwnd, bool browser, out WebRoot? web, int maxDepth = 24)
     {
         var walker = c.Auto.ControlViewWalker;
-        // Edge 158 puts about ten view panes (BrowserRootView … View) between the window and the page's document
-        if (browser) maxDepth = Math.Max(maxDepth, BrowserMaxDepth);
+        // a browser: a deep page (single-page applications) and the browser's panes above it each get their own budget
+        int budget = browser ? Math.Max(maxDepth, BrowserPageDepth) : maxDepth;
+        bool pastDocument = false;
         var chain = new List<AncestorFact>();
         var cur = e;
-        for (int i = 0; cur != null && i < maxDepth; i++)
+        for (int i = 0; cur != null && i < budget; i++)
         {
             var info = Extract(cur);
             chain.Add(new AncestorFact(info.ControlTypeId, info.AutomationId, info.Name, info.ClassName, info.NativeHwnd, HasValue: info.HasValue));
             if (info.NativeHwnd == topLevelHwnd) break;
+            if (browser && !pastDocument && info.ControlTypeId == UiaIds.DocumentType)
+            {
+                pastDocument = true;
+                budget = i + 1 + BrowserFrameDepth;
+            }
             cur = walker.GetParentElementBuildCache(cur, c.Cache);
         }
         return PathBuilder.Build(chain, topLevelHwnd, browser, out web);

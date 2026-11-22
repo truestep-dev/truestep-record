@@ -167,7 +167,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             : (values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain)) || filtered.Payload?["promptText"] is JsonObject
               || (aiTool != null && aiWindow && s.Kind == "Element") // message names of an AI app kept in the window
               || (browserWindow && aiTool != null && aiWindow) // an AI chat tab's title kept in the window
-              || (browserWindow && aiWindow && (HasAiTabTitle(app!.Exe, filtered.App?.Title) || HasAiTabTitle(app.Exe, filtered.Subject.Name) || HasAiTabTitle(app.Exe, filtered.Subject.Path)));
+              || (browserWindow && aiWindow && (HasAiTabTitle(app!.Exe, filtered.App?.Title) || HasAiTabTitle(app.Exe, filtered.Subject.Name) || PathHasAiTabTitle(app.Exe, filtered.Subject.Path)));
         return f with { Event = filtered };
     }
 
@@ -260,8 +260,15 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// <c>OmniboxPopupViewViews</c> list) are named after history entries, open tabs and search suggestions — full URLs of
     /// any site and the text being typed. Their names are never recorded (the address bar itself,
     /// <c>OmniboxViewViews</c>, keeps its label "Address and search bar").</summary>
-    internal static bool IsOmniboxPopup(string? exe, string? className) =>
-        DomIds.IsChromium(exe) && className != null && className.StartsWith("Omnibox", StringComparison.Ordinal) && className != "OmniboxViewViews";
+    internal static bool IsOmniboxPopup(string? exe, string? className) => DomIds.IsChromium(exe) && IsOmniboxPopupClass(className);
+
+    /// <summary>The class-name part of <see cref="IsOmniboxPopup"/> (the caller knows the window is a browser's).</summary>
+    internal static bool IsOmniboxPopupClass(string? className) =>
+        className != null && className.StartsWith("Omnibox", StringComparison.Ordinal) && className != "OmniboxViewViews";
+
+    /// <summary>An element of <paramref name="exe"/> whose description is in or below the address-bar dropdown.</summary>
+    internal static bool InOmniboxPopup(string? exe, string? className, IEnumerable<PathStepInfo>? path) =>
+        DomIds.IsChromium(exe) && (IsOmniboxPopupClass(className) || path?.Any(p => IsOmniboxPopupClass(p.ClassName)) == true);
 
     /// <summary>A path step as recorded: its Name, AutomationId and class name redacted and capped like any label
     /// (in Chromium browsers, a data-like DOM id dropped: <see cref="DomId"/>).</summary>
@@ -312,6 +319,10 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// <summary>A recorded label of a browser window still shows an AI chat tab's title (kept in the value window).</summary>
     private bool HasAiTabTitle(string exe, string? recorded) =>
         recorded != null && Options.AiTabTitles is { } ai && ai.Scrub(exe, recorded) != recorded;
+
+    /// <summary>As <see cref="HasAiTabTitle"/> for an element path: any step's name.</summary>
+    private bool PathHasAiTabTitle(string exe, string? path) =>
+        path != null && ElementPath.tryParse(path) is { } steps && steps.Value.Any(st => HasAiTabTitle(exe, st.name?.Value));
 
     private readonly Regex? _profile = ProfilePattern(options.UserProfile);
 

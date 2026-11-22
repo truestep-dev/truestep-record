@@ -131,19 +131,46 @@ public class ElementIdentityTests
         Assert.Null(none);
     }
 
+    /// <summary>A click both the hook (in window w9) and the page (in tab <paramref name="tab"/>, titled
+    /// <paramref name="title"/>) reported.</summary>
+    private static FusedEvent FusedClick(string tab = "t1", string title = PageTitle)
+    {
+        var click = Dom("click");
+        click = click with
+        {
+            App = Edge with { Title = title },
+            Subject = click.Subject with { TopLevelRef = tab, FusedWith = new RawSubject("Element") { Ref = "e4", TopLevelRef = "w9", ControlType = "Button", Name = "請求書発行" } },
+        };
+        return new FusedEvent(click, [SourceNames.Browser, SourceNames.Input], 1);
+    }
+
+    private static RawEvent TitledTab(string tab, string title, double at = -5) =>
+        new(SourceNames.Browser, T0.AddSeconds(at), "tab_activate", new RawSubject("Window") { Ref = tab, Name = title, Frame = 0, Document = "" }) { App = Edge with { Title = title } };
+
     [Fact]
     public void AProfileWindowIsMappedAndAliasedButNotAfterItsTitleShowsAnotherPage()
     {
-        const string profileTitle = "受注 1234567 - 受注管理 - Profile 1 - Microsoft​ Edge";
+        const string profileTitle = "受注 1234567 - 受注管理 - Profile 1 - Microsoft\u200b Edge";
         var a = new ElementAliases(new Catalog().Web("e4"));
         a.Learn(Tab());
         a.Apply(Foreground(title: profileTitle));
+        // a tab activation alone does not establish a profile segment
         a.Apply(Fused(Tab()));
+        Assert.Null(a.TabOfWindow("w9"));
+        // a fused click does; then the window is linked and its UIA elements are aliased
+        var click = FusedClick();
+        a.Learn(click.Event);
+        a.Apply(click);
         Assert.Equal("t1", a.TabOfWindow("w9"));
         a.Learn(Dom("click"));
         var profiled = Uia("invoke", "e4", "請求書発行", "issue", IssuePath);
         profiled = profiled with { Event = profiled.Event with { App = EdgeWindow with { Title = profileTitle } } };
         Assert.Equal(("e5", "t1"), (a.Apply(profiled).Event.Subject.Ref, a.Apply(profiled).Event.Subject.TopLevelRef));
+        // once known, a tab activation in a window of that profile links it too
+        a.Apply(Fused(TabLeave(-0.5)));
+        a.Apply(Foreground(title: profileTitle, at: 0.5));
+        a.Apply(Fused(Tab() with { Time = T0.AddSeconds(1) }));
+        Assert.Equal("t1", a.TabOfWindow("w9"));
 
         // linked without a profile: a later title "<tab title> - X - Microsoft Edge" is another page ("… - X"), not a profile
         var b = Learned(new Catalog().Web("e4"), Dom("click"));
@@ -155,22 +182,59 @@ public class ElementIdentityTests
     }
 
     [Fact]
+    public void AnAmbiguousProfileSegmentDoesNotLinkAWindow()
+    {
+        // tab "Orders"; the window shows "Orders - Sato - Microsoft Edge": the page "Orders - Sato" or "Orders" in profile "Sato"
+        var a = new ElementAliases(new Catalog().Web("e4", root: "Orders"));
+        a.Learn(TitledTab("t1", "Orders"));
+        a.Apply(Foreground(title: "Orders - Sato - Microsoft Edge"));
+        a.Apply(Fused(TitledTab("t1", "Orders")));
+        Assert.Null(a.TabOfWindow("w9"));                              // weak evidence, profile not known
+
+        // another reported tab has the window's whole title: an exact match wins, even over a fused click
+        var b = new ElementAliases(new Catalog().Web("e4", root: "Orders"));
+        b.Learn(TitledTab("t2", "Orders - Sato", at: -7));
+        b.Learn(TitledTab("t1", "Orders"));
+        b.Apply(Foreground(title: "Orders - Sato - Microsoft Edge"));
+        var click = FusedClick("t1", "Orders");
+        b.Learn(click.Event);
+        b.Apply(click);
+        Assert.Null(b.TabOfWindow("w9"));
+
+        // a process whose profile is known: another profile segment, or none, is not linked by weaker evidence
+        var c = new ElementAliases(new Catalog().Web("e4", root: "Orders"));
+        c.Learn(TitledTab("t1", "Orders"));
+        c.Apply(Foreground(title: "Orders - Profile 1 - Microsoft Edge"));
+        var first = FusedClick("t1", "Orders");
+        c.Learn(first.Event);
+        c.Apply(first);
+        Assert.Equal("t1", c.TabOfWindow("w9"));
+        foreach (var title in new[] { "Orders - Sato - Microsoft Edge", "Orders - Microsoft Edge" })
+        {
+            c.Apply(Foreground("w7", title, at: 0.5));
+            c.Apply(Fused(TitledTab("t1", "Orders", at: 1)));
+            Assert.Null(c.TabOfWindow("w7"));
+        }
+    }
+
+    [Fact]
     public void TwoTabsWithTheSameTitleInAProfileWindowAreNotMergedWrongly()
     {
         // t1 "Dashboard" on an allowed site is linked; then a tab of a site that is not allowed, also titled "Dashboard",
         // comes to the front (the probe reports only that a tab it does not report is in front): no alias, no tab
-        var dash = Tab(title: "Dashboard");
-        var a = new ElementAliases(new Catalog().Web("e4", root: "Dashboard"));
-        a.Learn(dash);
+        var a = new ElementAliases(new Catalog().Web("e4", root: "Dashboard").Web("e7", root: "Dashboard"));
+        a.Learn(Tab(title: "Dashboard"));
         a.Apply(Foreground(title: "Dashboard - Profile 1 - Microsoft Edge"));
-        a.Apply(Fused(dash));
+        var click = FusedClick("t1", "Dashboard");
+        a.Learn(click.Event);
+        a.Apply(click);
         Assert.Equal("t1", a.TabOfWindow("w9"));
-        a.Learn(Dom("click"));
+        a.Learn(Dom("click") with { App = Edge with { Title = "Dashboard" } });
         a.Apply(Fused(TabLeave(-1)));
         Assert.Null(a.TabOfWindow("w9"));
-        var invoke = Uia("invoke", "e4", "請求書発行", "issue", IssuePath);
+        var invoke = Uia("invoke", "e7", "請求書発行", "issue", IssuePath);
         invoke = invoke with { Event = invoke.Event with { App = EdgeWindow with { Title = "Dashboard - Profile 1 - Microsoft Edge" } } };
-        Assert.Equal(("e4", "w9"), (a.Apply(invoke).Event.Subject.Ref, a.Apply(invoke).Event.Subject.TopLevelRef));
+        Assert.Equal(("e7", "w9"), (a.Apply(invoke).Event.Subject.Ref, a.Apply(invoke).Event.Subject.TopLevelRef));
     }
 
     [Fact]

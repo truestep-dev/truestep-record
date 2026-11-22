@@ -192,11 +192,24 @@ The content script turns the event target into a small description; nothing else
 * The page title is redacted like window titles (URLs, e-mail addresses, 7+ digit runs, 200 characters).
 * **URLs inside labels** — page titles, element names, link texts here, and every UI Automation name, window title
   and element-path step the desktop sources record (the browser's tab strip, history, its address-bar dropdown) — are
-  reduced by the same rule: `http(s)://…` and scheme-less `host/…` forms (a dotted host name with a letter top-level
-  domain, `localhost` or an IPv4 address, followed by `/`, `?` or `#`). A URL that does not parse becomes `[url]`.
+  reduced by the same rule:
+  * any `scheme://` — `http(s)` by the page-URL rule; `ftp`, `file`, `edge`, `chrome`, … keep scheme, host and the
+    templated path; credentials (`user:pass@`) are dropped;
+  * scheme-less `host/…`, `host?…`, `host#…` — `localhost`, an IPv4 address (not a CIDR block such as
+    `10.0.0.0/24`), a bracketed IPv6 address, or a dotted name whose top-level domain is a common one or an
+    internationalised one (`README.md#install` and `main.py#L10` are file names, not hosts), with an optional port;
+    a `user@` before it is dropped;
+  * `mailto:` and `about:` lose their query, `data:` keeps only its media type, `javascript:` nothing.
+
+  A path ends at whitespace unless the next word continues it (contains `/ ? # = &`: `/a b?token=…`), at quotes and
+  angle brackets, at CJK punctuation, and at Japanese text glued to an ASCII segment (`…/48213を開く`). **Once a
+  query or fragment starts, everything up to a clear delimiter** (`" - "`, `" | "`, a line break, a tab, a quote or
+  the end of the label) **belongs to it and is dropped** — query values can contain spaces (`?q=sato taro`). A URL
+  that does not parse becomes `[url]`.
   The rows of Chromium's address-bar dropdown (`OmniboxResultView` and the other `Omnibox…` classes, not the address
-  bar itself) are recorded without names at all: they list history, open tabs and search suggestions — sites that are
-  not allowed and the text being typed.
+  bar itself) and every element inside them are recorded without names, and element paths carry no names from the
+  dropdown down: they list history, open tabs and search suggestions — sites that are not allowed and the text being
+  typed.
 * The same reduction runs in the extension (TypeScript) and again in the recorder (C#); both are tested against the
   same vectors (`browser-extension/test/vectors/url.json`, and `labels.json` for URLs inside labels).
 
@@ -369,9 +382,13 @@ different elements under one ref) is worse for a replaying consumer than two ref
   and only while the window's title shows the tab's title: equal, or followed by one of Chromium's literal suffixes
   (`" - Google Chrome"`, `" - Microsoft Edge"` also with Edge's zero-width space, optionally after `" and 2 more pages"`
   / `"、他 2 ページ"`, and with several browser profiles after the profile's name: `" - Profile 1 - Microsoft Edge"`
-  — one segment without `" - "`, at most 64 characters; no other tail). A window keeps the profile segment it had
-  when it was linked: a later title `"<tab title> - X - Microsoft Edge"` in a window linked without one is another
-  page (titled `"<tab title> - X"`), not a profile, and drops the link. The mapping is dropped when the window's title
+  — one segment without `" - "`, at most 64 characters; no other tail). A profile segment is ambiguous on its own
+  (`"Orders - Sato - Microsoft Edge"`: the page `"Orders"` in profile `Sato`, or the page `"Orders - Sato"`), so:
+  an exact match wins (another reported tab of the browser titled `"Orders - Sato"` means the window shows that
+  one); a profile is learned only from a fused click, and once a browser process has profiles, a link by weaker
+  evidence needs one of them, and a window title without one is not linked. A window keeps the profile segment it
+  had when it was linked: a later title `"<tab title> - X - Microsoft Edge"` in a window linked without one is
+  another page (titled `"<tab title> - X"`), not a profile, and drops the link. The mapping is dropped when the window's title
   stops showing the tab's, when the window is destroyed, and on `tab_leave` for that tab: the service worker reports (tab id
   and time only, not rate-limited, never written) that a reported tab is no longer in front of its window — another
   tab came to the front (reported or not), or it started loading a site that is not allowed. Every window linked to

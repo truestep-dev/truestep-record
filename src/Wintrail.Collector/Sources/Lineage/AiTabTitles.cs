@@ -37,8 +37,10 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     public void Clear() { lock (_lock) _byBrowser.Clear(); }
 
     /// <summary>The site's name when <paramref name="windowTitle"/> (a desktop title of a <paramref name="browserExe"/>
-    /// window) shows a known AI chat tab: the title without the browser's suffix equals or starts with a known tab
-    /// title. Null otherwise.</summary>
+    /// window) shows a known AI chat tab: the title without the browser's suffix equals a known tab title (both in the
+    /// <see cref="Canonical"/> form, so titles longer than <see cref="MaxCompared"/> compare by their first 200
+    /// characters). A title that merely starts with a known one ("受注管理メニュー" for "受注管理") is another page.
+    /// Null otherwise.</summary>
     public string? SiteOf(string? browserExe, string? windowTitle)
     {
         if (browserExe == null || string.IsNullOrWhiteSpace(windowTitle)) return null;
@@ -50,68 +52,70 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
             var now = _clock();
             list.RemoveAll(x => now - x.at > MaxAge);
             foreach (var (title, site, _) in list.AsEnumerable().Reverse())
-                if (candidates.Any(c => c == title || c.StartsWith(title, StringComparison.Ordinal))) return site;
+                if (candidates.Contains(title)) return site;
         }
         return null;
     }
 
-    /// <summary>Titles shorter than this replace only a whole label, or a label's start followed by " - " or " and "
-    /// (window titles, the browser's own panes): a short title ("見積") would otherwise eat into unrelated names.</summary>
-    public const int MinSubstringLength = 4;
-
     /// <summary>
     /// <paramref name="label"/> (a desktop name or title of a <paramref name="browserExe"/> window, already redacted as a
-    /// label) with every known AI chat tab title in it replaced by the site's name: the browser shows the conversation's
-    /// title in places other than the window title — the tab strip, the root pane ("… - Microsoft Edge"), tooltips — and
-    /// in every window, not only the one showing the tab. Compared in the <see cref="Canonical"/> form (whitespace
-    /// collapsed); the label is returned unchanged when no title is in it.
+    /// label) with a known AI chat tab title replaced by the site's name where the browser shows the conversation's
+    /// title outside the window title: the tab strip's item (the whole name), the root pane and other windows' titles
+    /// ("&lt;title&gt; - Microsoft Edge", also with " and N more pages" and a profile's name). Only a whole name, or a
+    /// name that is the title followed by such a browser suffix, is replaced — never a part of another name
+    /// ("受注一覧 - 受注管理 - Microsoft Edge" and "受注管理メニュー" stay for the title "受注管理"). Compared in the
+    /// <see cref="Canonical"/> form; the label is returned unchanged when it does not show a known title.
     /// </summary>
     public string Scrub(string? browserExe, string label)
     {
         if (browserExe == null || string.IsNullOrEmpty(label)) return label;
         var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
-        var text = Whitespace().Replace(label, " ");
-        bool changed = false;
+        var text = Collapse(label).Trim();
         lock (_lock)
         {
             if (!_byBrowser.TryGetValue(exe, out var list)) return label;
             var now = _clock();
             list.RemoveAll(x => now - x.at > MaxAge);
-            // longer titles first: one that contains another is replaced as a whole
+            // longer titles first: "見積 - 確認" before "見積"
             foreach (var (title, site, _) in list.OrderByDescending(x => x.title.Length))
             {
                 if (title.Length == 0 || title == site) continue;
-                if (title.Length >= MinSubstringLength)
-                {
-                    if (text.Contains(title, StringComparison.Ordinal)) { text = text.Replace(title, site, StringComparison.Ordinal); changed = true; }
-                }
-                else if (text == title || text.StartsWith(title + " - ", StringComparison.Ordinal) || text.StartsWith(title + " and ", StringComparison.Ordinal))
-                {
-                    text = site + text[title.Length..];
-                    changed = true;
-                }
+                if (text == title) return site;
+                if (text.StartsWith(title, StringComparison.Ordinal) && BrowserTail().IsMatch(text[title.Length..])) return site + text[title.Length..];
             }
         }
-        return changed ? text : label;
+        return label;
     }
 
     /// <summary>Maximum length compared (the label cap of the extension and the recorder).</summary>
     public const int MaxCompared = 200;
 
-    /// <summary>The form both sides are compared in: whitespace collapsed, then the label redaction the extension and
-    /// the recorder apply (e-mail addresses → [email], runs of 7+ digits → [number]), cut to <see cref="MaxCompared"/>
-    /// characters (a "…" the cap added is dropped). So a title the extension already redacted matches the desktop
-    /// window's raw title.</summary>
+    /// <summary>The form both sides are compared in: whitespace collapsed (the reducers' explicit whitespace list), a
+    /// "…" a cap added dropped, the label redaction the extension and the recorder apply (URLs, e-mail addresses → [email],
+    /// runs of 7+ digits → [number]), whitespace collapsed again, cut to <see cref="MaxCompared"/> characters and
+    /// trimmed. The extension redacts before it collapses and caps; collapsing on both sides before and after the
+    /// redaction and cutting after it make a title the extension already redacted (or capped) equal the desktop window's
+    /// raw title.</summary>
     public static string Canonical(string title)
     {
-        var t = Whitespace().Replace(title, " ").Trim();
-        if (t.EndsWith('…')) t = t[..^1];
-        t = Pipeline.PrivacyFilter.Redact(t);
-        return t.Length <= MaxCompared ? t : t[..MaxCompared];
+        var t = Collapse(title).Trim();
+        if (t.EndsWith('\u2026')) t = t[..^1].TrimEnd();
+        t = Collapse(Pipeline.PrivacyFilter.Redact(t)).Trim();
+        return t.Length <= MaxCompared ? t : t[..MaxCompared].TrimEnd();
     }
 
-    [GeneratedRegex(@"\s+")]
-    private static partial Regex Whitespace();
+    /// <summary>Runs of whitespace (<see cref="Wintrail.Browser.UrlReducer.IsSpace"/>) as one space.</summary>
+    private static string Collapse(string s)
+    {
+        var sb = new System.Text.StringBuilder(s.Length);
+        bool space = false;
+        foreach (var c in s)
+        {
+            if (Wintrail.Browser.UrlReducer.IsSpace(c)) { if (!space) sb.Append(' '); space = true; }
+            else { sb.Append(c); space = false; }
+        }
+        return sb.ToString();
+    }
 
     /// <summary>A browser window title without the browser's suffix: " - Google Chrome", " - Microsoft Edge" (also with a
     /// zero-width space), a profile name before it (" - Personal - Microsoft Edge": both with and without the last
@@ -131,6 +135,11 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
 
     [GeneratedRegex(@"^(?<rest>.*?)\s+[-–—]\s+(Microsoft​?\s?Edge|Google Chrome|Chromium|Brave|Opera|Vivaldi|Mozilla Firefox|Arc)$")]
     private static partial Regex BrowserSuffix();
+
+    /// <summary>What a browser appends to a page title in its window title and root pane: optionally the other pages of
+    /// a tab group, optionally a profile's name (one segment), then the browser's name.</summary>
+    [GeneratedRegex(@"^(?: and [0-9]+ more pages?|、?他 ?[0-9]+ ?(?:個の)?ページ|とその他 ?[0-9]+ ?ページ)?(?: - (?:(?! - )[^\r\n]){1,64})? - (?:Microsoft\u200b? ?Edge|Google Chrome|Chromium|Brave|Opera|Vivaldi|Mozilla Firefox|Arc)$")]
+    private static partial Regex BrowserTail();
 
     [GeneratedRegex(@"\s*(and \d+ more pages?|他 ?\d+ ?(個の)?ページ|、他 ?\d+ ?ページ|とその他 ?\d+ ?ページ)\s*$")]
     private static partial Regex MorePages();

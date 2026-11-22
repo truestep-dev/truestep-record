@@ -56,10 +56,13 @@ public static class PathBuilder
                     break;
                 }
         var steps = new List<PathStepInfo>(root);
+        bool popup = false;
         for (int i = root - 1; i >= 0; i--)
         {
             var a = chainUp[i];
-            var name = ValuePolicy.NameIsValue(a.ControlTypeId, a.HasValue) ? null : Blank(a.Name);
+            // a browser's address-bar dropdown: no names from its rows down (history, open tabs, typed text)
+            popup |= browser && PrivacyFilter.IsOmniboxPopupClass(a.ClassName);
+            var name = popup || ValuePolicy.NameIsValue(a.ControlTypeId, a.HasValue) ? null : Blank(a.Name);
             steps.Add(new PathStepInfo(UiaIds.ControlTypeName(a.ControlTypeId), Blank(a.AutomationId), name, Blank(a.ClassName),
                 a.Index is >= 1 ? a.Index : null));
         }

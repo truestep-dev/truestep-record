@@ -236,7 +236,45 @@ public class PrivacyFilterTests
         // the same class name in another application is not a browser's dropdown (its URL is still reduced)
         var other = item with { App = new RawApp(1, "app.exe") };
         var o = new PrivacyFilter(Opts("app.exe")).Apply(F(other))!.Event.Subject;
-        Assert.Equal(" http://localhost:8765/orders location from history, press Tab then Enter to Remove Suggestion.", o.Name);
+        Assert.Equal(" http://localhost:8765/orders", o.Name); // the query, and the text after it, dropped
+    }
+
+    [Fact]
+    public void ElementsInsideTheDropdownLoseTheirNamesAndTheirPathsNamesFromTheDropdownDown()
+    {
+        // the source leaves names out from the dropdown down
+        List<Sources.Desktop.AncestorFact> chain =
+        [
+            new(50020, null, "sato - Bing search", "OmniboxTextView", 0),                // a Text inside a row
+            new(50007, null, Suggestion, "OmniboxResultView", 0),
+            new(50033, null, null, "OmniboxRowView", 0),
+            new(50008, null, "Suggestions", "OmniboxPopupViewViews", 0),
+            new(50033, null, "受注 48213 - テスト受注 - Microsoft Edge", "BrowserRootView", 0),
+            new(50032, null, "x - Microsoft Edge", "Chrome_WidgetWin_1", 0x10),
+        ];
+        var steps = Sources.Desktop.PathBuilder.Build(chain, 0x10, browser: true, out _)!;
+        Assert.Equal("/Pane[@Name='受注 48213 - テスト受注 - Microsoft Edge']/List/Pane/ListItem/Text", PathStepInfo.Render(steps));
+        // an event whose subject's own class is not the dropdown's, but whose path passes through it: no name, and a path
+        // learned earlier (with names) is re-rendered without them
+        IReadOnlyList<PathStepInfo> withNames =
+        [
+            new("Pane", Name: "Edge", ClassName: "BrowserRootView"), new("List", Name: "Suggestions", ClassName: "OmniboxPopupViewViews"),
+            new("ListItem", Name: Suggestion, ClassName: "OmniboxResultView"), new("Text", Name: "sato - Bing search"),
+        ];
+        var catalog = new Catalog(new ElementDescription(null, "sato - Bing search", "Text", null, "Chrome", withNames, "msedge.exe"));
+        var e = new RawEvent(SourceNames.Uia, T0, "name_change", new RawSubject("Element")
+        {
+            Ref = "e1", Name = "sato - Bing search", ControlType = "Text", Path = PathStepInfo.Render(withNames),
+        })
+        { App = new RawApp(9652, "msedge.exe", "x", "Chromium"), Before = new RawValue.Label("sat"), After = new RawValue.Label("sato - Bing search") };
+        var r = RecordingPipeline.WithKnownPath(F(e), catalog).Event;
+        Assert.Null(r.Subject.Name);
+        Assert.Equal("/Pane[@Name='Edge']/List/ListItem/Text", r.Subject.Path);
+        Assert.IsType<RawValue.NotRead>(r.Before);
+        Assert.IsType<RawValue.NotRead>(r.After);
+        // another application with the same class names: untouched
+        var other = new Catalog(new ElementDescription(null, "x", "Text", null, null, withNames, "app.exe"));
+        Assert.Equal("sato - Bing search", RecordingPipeline.WithKnownPath(F(e), other).Event.Subject.Name);
     }
 
     [Fact]
@@ -313,16 +351,39 @@ public class PrivacyFilterTests
     }
 
     [Fact]
-    public void ShortAiTabTitlesReplaceOnlyWholeLabelsOrTitleStarts()
+    public void AnAiTabTitleReplacesOnlyWholeNamesOrTheTitleBeforeABrowserSuffix()
     {
         var titles = new Sources.Lineage.AiTabTitles();
-        titles.Add("msedge.exe", "見積", "Claude");
-        Assert.Equal("Claude", titles.Scrub("msedge.exe", "見積"));
-        Assert.Equal("Claude - Microsoft Edge", titles.Scrub("msedge.exe", "見積 - Microsoft Edge"));
-        Assert.Equal("見積一覧 - 受注管理", titles.Scrub("msedge.exe", "見積一覧 - 受注管理"));
-        Assert.Equal("見積", titles.Scrub("chrome.exe", "見積"));       // per browser
+        titles.Add("msedge.exe", "受注管理", "ChatGPT");
+        titles.Add("msedge.exe", "Orders", "Claude");
+        // the tab strip's item, the root pane, a window title (also with more pages and a profile)
+        Assert.Equal("ChatGPT", titles.Scrub("msedge.exe", "受注管理"));
+        Assert.Equal("ChatGPT - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - Microsoft Edge"));
+        Assert.Equal("ChatGPT and 1 more page - Profile 1 - Microsoft\u200b Edge", titles.Scrub("msedge.exe", "受注管理 and 1 more page - Profile 1 - Microsoft\u200b Edge"));
+        // never a part of another page's name or title
+        foreach (var other in new[] { "受注一覧 - 受注管理 - Microsoft Edge", "受注管理メニュー", "受注管理メニュー - Microsoft Edge", "受注一覧 - 受注管理", "Purchase Orders", "Purchase Orders - Microsoft Edge", "Orders list" })
+            Assert.Equal(other, titles.Scrub("msedge.exe", other));
+        Assert.Null(titles.SiteOf("msedge.exe", "受注管理メニュー - Microsoft Edge")); // a title that starts with one is another page
+        Assert.Null(titles.SiteOf("msedge.exe", "Purchase Orders - Microsoft Edge"));
+        Assert.Equal("Claude", titles.SiteOf("msedge.exe", "Orders - Microsoft Edge"));
+        Assert.Equal("受注管理", titles.Scrub("chrome.exe", "受注管理"));       // per browser
+        // whitespace is compared collapsed
         titles.Add("msedge.exe", "見積の確認  依頼", "Claude");
-        Assert.Equal("Tab: Claude", titles.Scrub("msedge.exe", "Tab: 見積の確認 依頼"));
+        Assert.Equal("Claude", titles.Scrub("msedge.exe", "見積の確認\u00a0依頼"));
+    }
+
+    [Fact]
+    public void CanonicalTitlesOfTheExtensionAndTheWindowAgree()
+    {
+        // the extension redacted, then capped at 300 ("…"); the window shows the raw title
+        var raw = "注文  0312345678 " + new string('x', 400);
+        var fromExtension = Redact300(raw);
+        Assert.Equal(Sources.Lineage.AiTabTitles.Canonical(raw), Sources.Lineage.AiTabTitles.Canonical(fromExtension));
+        Assert.Equal(Sources.Lineage.AiTabTitles.MaxCompared, Sources.Lineage.AiTabTitles.Canonical(raw).Length);
+        // a cut that ends in a space compares trimmed
+        var spaced = new string('a', 199) + " b";
+        Assert.Equal(new string('a', 199), Sources.Lineage.AiTabTitles.Canonical(spaced));
+        static string Redact300(string s) { var r = PrivacyFilter.Redact(s); return r.Length <= 300 ? r : r[..300] + "\u2026"; }
     }
 
     private sealed class WindowPermission(DateTimeOffset from, DateTimeOffset until) : IValuePermission
