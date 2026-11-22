@@ -400,8 +400,14 @@ let ``the focus of another application is not the current focus`` () =
     Assert.Single(focusItems (now (evs @ [ edgeFg; focusIn (last.seq + 2L) edge "Amount" "t1" ]))) |> ignore
     Assert.Empty(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) edge "Amount" "t1" ])))      // Notepad in front
     // two windows of the browser: a page focus from before the other window came to the front is not the current one
-    let edgeFg2 seq = { edgeFg with seq = seq; subject = { edgeFg.subject with ref = Some "w55" } }
+    let edgeFg2 seq = { edgeFg with seq = seq; t = at 3.; subject = { edgeFg.subject with ref = Some "w55" } }
     let pageFocus = focusIn (last.seq + 2L) edge "Amount" "t1"
     Assert.Empty(focusItems (now (evs @ [ edgeFg; pageFocus; edgeFg2 (last.seq + 3L) ])))
-    let refocused = { pageFocus with seq = last.seq + 4L }
+    let refocused = { pageFocus with seq = last.seq + 4L; t = at 3.5 }
     Assert.Single(focusItems (now (evs @ [ edgeFg; pageFocus; edgeFg2 (last.seq + 3L); refocused ]))) |> ignore
+    // the extension's events are written late: a page focus recorded after the window came to the front, but that
+    // happened before it, is not the current focus; one recorded before it, that happened after, is
+    let lateRecord = { pageFocus with seq = last.seq + 4L; t = at 0.5 }
+    Assert.Empty(focusItems (now (evs @ [ edgeFg; { edgeFg2 (last.seq + 3L) with t = at 2. }; lateRecord ])))
+    let earlyRecord = { pageFocus with seq = last.seq + 2L; t = at 4. }
+    Assert.Single(focusItems (now (evs @ [ edgeFg; earlyRecord; { edgeFg2 (last.seq + 3L) with t = at 3. } ]))) |> ignore

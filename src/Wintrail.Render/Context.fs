@@ -625,8 +625,9 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
         | Some g ->
             match f.subject.topLevelRef, g.subject.ref with
             // a web page's element lives in a tab (`t…`), not in a window (the events do not say which window shows which
-            // tab): it is in front when its browser process is, and the focus was reported after that window came to the
-            // front — or the browser has no other window (a page focus happens only in the window in front)
+            // tab): it is in front when its browser process is, and the focus happened after that window came to the
+            // front — by time, not by record number (the extension's events are written seconds late), with 0.5 s for
+            // the two sides' stamps — or the browser has no other window (a page focus happens only in the window in front)
             | Some top, Some _ when top.StartsWith "t" ->
                 match g.app, f.app with
                 | Some fg, Some a when a.pid = fg.pid ->
@@ -635,7 +636,12 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
                         |> List.filter (fun e -> e.verb = "foreground" && e.app |> Option.exists (fun x -> x.pid = fg.pid))
                         |> List.choose (fun e -> e.subject.ref)
                         |> List.distinct
-                    f.seq > g.seq || windows.Length <= 1
+                    let timeOf seq = c.bySeq.TryFind seq |> Option.map (fun e -> e.t)
+                    let after =
+                        match timeOf f.seq, timeOf g.seq with
+                        | Some ft, Some gt -> ft >= gt - TimeSpan.FromMilliseconds 500.
+                        | _ -> f.seq > g.seq
+                    after || windows.Length <= 1
                 | _ -> false
             | Some top, Some fg -> top = fg
             | _ ->
