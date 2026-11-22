@@ -134,17 +134,22 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   `value_change` is written, with its time, its cause and its lineage — only a value that is not settled is written
   as *not read*:
   * the value after is text only when settled; the value before is text only when it is the field's last settled
-    value (or the field had no change at all before, inside or outside the window: its value from before);
-  * a change of the field within 1.5 s (typing, Enter or an IME commit followed by more typing, Delete, Ctrl+Z, a paste
-    followed by typing) makes the value before it *not read*; a change reported out of order (not later than one
-    already seen for the field) is never settled;
+    value (or the field had no change at all before, inside or outside the window: its value from before — unless the
+    recorder has had to forget fields, after 10,000 of them: then a field it does not know is unknown, *not read*);
+  * a change of the field at the same time or within 1.5 s after (typing, Enter or an IME commit followed by more
+    typing, Delete, Ctrl+Z, a paste followed by typing) makes the value before it *not read*; a change reported out of
+    order (not later than one already seen for the field), or older than the time the recorder had already passed,
+    is never settled. A later change decides nothing by itself: only the time does;
   * a **cut** settles nothing: when the window ends (expiry, `wintrail values --stop`, a renewal), at a lock, sign-out
-    or sleep, at a pause and at the recording's stop, a value whose 1.5 s had not passed is written as *not read*. So
-    **the last value typed within 1.5 s before a cut may be unrecorded**.
-  * A value change that would be written as text is held for this decision, and the events after it with it, so the
-    file stays in order; nothing outside the window is held. The time that decides is the events' own (how far the
-    recorder has written events, or knows that none older can still come), never the clock of the recorder's own
-    events (health reports, marks) — so a value is held about 1.5 s after the fusion stage's own 1.5 s hold.
+    or sleep, at a pause, at the recording's stop, and when the clock steps (back by more than 1.5 s, or ahead of the
+    time that passed), a value whose 1.5 s had not passed is written as *not read*. So **the last value typed within
+    1.5 s (plus how late the sources were) before a cut may be unrecorded**.
+  * The time that decides is a **watermark**: the time before which no event can still come — the clock minus the
+    reorder hold (1.5 s) and the largest delay of a source in the last minute, and no later than the oldest event the
+    fusion stage still holds or a source has stamped but not written yet (UI Automation calls can take seconds). Never
+    an event's own time, the recorder's own events (health reports, marks) or a clock that steps. A value change that
+    would be written as text is held for this decision (about 3 s, longer while a source is late), and the events
+    after it with it, so the file stays in order; nothing outside the window is held.
   * What is **not** covered: a pause of more than 1.5 s in the middle of a value writes the value at the pause. The
     value rule then still masks an e-mail address begun (`sato@`, `sato@e`, `sato@example.` → `[email]`; at least two
     characters before the `@` and only letters after it, so `react@18.3.1` and `3@100円` stay), but **not** a part of

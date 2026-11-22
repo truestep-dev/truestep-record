@@ -65,10 +65,14 @@ ISource ─┘        many writers                              one consumer tas
   in the value window may be written as text ([privacy.md](privacy.md#value-recording-for-a-limited-time)): a `value_change` whose value
   the privacy filter would keep as text (`PrivacyFilter.KeepsValueText`; `value_change`, and `name_change` /
   `text_change` with a value read as text) is held until it is *settled* (no change of the same field — process,
-  canonical element ref, verb — within 1.5 s of event time) or not (the next change came within 1.5 s, it came out of
-  order, or a cut: the window's end, a lock, a pause, the stop). Event time is driven only by what fusion releases
-  and, when the channel is drained, by fusion's watermark (its oldest held event, or the clock minus the reorder
-  hold) — never by the recorder's own events or the wall clock directly. A value that is not settled becomes
+  canonical element ref, verb — within 1.5 s of event time) or not (a change at the same time or within 1.5 s after,
+  it came out of order or older than the watermark, or a cut: the window's end, a lock, a pause, the stop, a step of
+  the clock). Only the **watermark** settles: computed each tick once the channel is drained
+  (`RecordingPipeline.Watermark`): the clock minus the reorder hold and the largest recent lag of a source
+  (`LagTracker`), no later than fusion's oldest held event (`FusionStage.OldestPending`) and each source's oldest
+  stamped-but-unwritten event (`SourceHealth.OldestPending`: the WinEvent source's fact being enriched or queued).
+  A watermark that steps back by more than the gap, or ahead of the recorder's Stopwatch by more than it, is a cut.
+  At a cut the watermark is applied first (capped at the lock's or the pause's time). A value that is not settled becomes
   `NotRead`; a value before is kept only when it is the field's last settled value. It never merges, splits, drops or
   reorders events: a held value holds the events after it too, so the file stays in fusion's order. The recorder's
   own events (`source_health`, `mark`, `values_on` / `values_off`, `recording_state`) go through it as well (keeping

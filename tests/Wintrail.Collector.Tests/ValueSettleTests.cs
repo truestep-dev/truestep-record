@@ -54,8 +54,15 @@ public class ValueSettleTests
         // a pause noticed once everything is in, while the clock is past its start
         var now = clockFrom ?? (pausedSince is { } ps ? ps.AddSeconds(1) : T0);
         var sw = new StringWriter();
+        // until everything is decided: the event that comes last (behind every held value) is written — the values
+        // settle by the watermark only, not at the stop (a stop settles nothing)
+        var last = events.MaxBy(e => e.Time)!;
+        Func<WatchedSink, ScriptedSource, Task> until = pausedSince != null || last.Verb == "value_change"
+            ? (_, s) => s.Written
+            : (w, _) => w.WhenWritten(o => (string?)o["verb"] == last.Verb && (string?)o["subject"]?["ref"] == last.Subject.Ref);
         using (var jsonl = new JsonlWriter(sw))
         {
+            var watched = new WatchedSink(jsonl);
             await new RecordingPipeline([src], new PipelineOptions
             {
                 RecordingId = "rec-test",
@@ -67,9 +74,9 @@ public class ValueSettleTests
                 Values = window,
                 IsPaused = () => pausedSince != null && src.Written.IsCompleted,
                 PausedSince = () => pausedSince,
-                Clock = () => now = now.AddMilliseconds(100),
+                Clock = () => now = now.AddMilliseconds(600),
                 HealthInterval = health ?? TimeSpan.FromMinutes(1),
-            }, jsonl).RunUntilAsync(src.Written);
+            }, watched).RunUntilAsync(until(watched, src));
         }
         var lines = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList();
         var all = lines.Select(l => (JsonObject)JsonNode.Parse(l)!).ToList();
@@ -96,7 +103,7 @@ public class ValueSettleTests
     public async Task TypingThenStoppingWritesTheFinalValueOnlyAndEveryEvent()
     {
         var events = Typing(0, "", "1234567890123");                       // 0 – 4.8 s, the 12-digit number and more
-        var (all, lines) = await Record([.. events, Later(9)]);
+        var (all, lines) = await Record([.. events, Later(7)]);
         var changes = Changes(all);
         Assert.Equal(events.Count, changes.Count);                          // no event merged or lost
         Assert.All(changes.SkipLast(1), c => Assert.Equal("NotRead", Kind(c["after"])));
@@ -112,12 +119,92 @@ public class ValueSettleTests
     public async Task HealthTicksDuringTypingSettleNothing()
     {
         var events = Typing(0, "", "1234567890");
-        var (all, lines) = await Record([.. events, Later(9)], health: TimeSpan.Zero, clockFrom: T0.AddSeconds(1.6));
+        var (all, lines) = await Record([.. events, Later(7)], health: TimeSpan.Zero, clockFrom: T0.AddSeconds(1.6));
         Assert.Contains(all, o => (string?)o["verb"] == "source_health");
         var changes = Changes(all);
         Assert.Equal(events.Count, changes.Count);
         Assert.All(changes.SkipLast(1), c => Assert.Equal("NotRead", Kind(c["after"])));
         Assert.Equal("1234567890", Text(changes[^1]["after"]));
+    }
+
+    /// <summary>A source that writes each event once the pipeline's clock has passed its time plus a lag (a backlog in
+    /// front of the channel); with <paramref name="publish"/> it says which stamped event it has not written yet.</summary>
+    private sealed class LaggingSource(List<RawEvent> events, Func<DateTimeOffset> clock, TimeSpan lag, bool publish) : ISource
+    {
+        public string Name => SourceNames.Uia;
+        public SourceHealth Health { get; } = new();
+        private int _next;
+        public async Task RunAsync(System.Threading.Channels.ChannelWriter<RawEvent> output, CancellationToken ct)
+        {
+            if (publish) Health.OldestPending = () => Volatile.Read(ref _next) < events.Count && events[_next].Time <= clock() ? events[_next].Time : null;
+            while (_next < events.Count)
+            {
+                if (clock() >= events[_next].Time + lag) { await output.WriteAsync(events[_next], ct); Interlocked.Increment(ref _next); }
+                else await Task.Delay(5, ct);
+            }
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+    }
+
+    /// <summary>A source running seconds behind its own time stamps: the watermark waits for it (its lag, or what it
+    /// says it has not written), so the changes still to come decide the earlier ones.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALaggingSourceSettlesNothingEarly(bool publish)
+    {
+        var events = new List<RawEvent> { Typed(0, "", "1234"), Typed(0.6, "1234", "1234 5678"), Typed(1.2, "1234 5678", "1234 5678 9012") };
+        var window = Window(T0.AddMinutes(-1), TimeSpan.FromMinutes(10));
+        var now = T0;
+        var gate = new Lock();
+        DateTimeOffset Read() { lock (gate) return now; }
+        var src = new LaggingSource(events, Read, TimeSpan.FromSeconds(3.2), publish);
+        var sw = new StringWriter();
+        using (var jsonl = new JsonlWriter(sw))
+        {
+            var watched = new WatchedSink(jsonl);
+            await new RecordingPipeline([src], new PipelineOptions
+            {
+                RecordingId = "rec-test",
+                Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, ValuePermission = window, HashKey = new byte[32] },
+                Values = window,
+                Clock = () => { lock (gate) return now = now.AddMilliseconds(250); },
+            }, watched).RunUntilAsync(watched.WhenWritten(WatchedSink.Verb("value_change"), 3));
+        }
+        var all = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList();
+        var changes = Changes(all);
+        Assert.Equal(3, changes.Count);
+        Assert.Equal(["NotRead", "NotRead"], changes.Take(2).Select(c => Kind(c["after"])));
+        Assert.Equal("1234 5678 9012", Text(changes[2]["after"]));
+    }
+
+    /// <summary>Typing stops and nothing else happens: the final value is written once the watermark (the clock minus the
+    /// reorder hold) has passed it by the gap — not before, and not much later.</summary>
+    [Fact]
+    public async Task TypingThatStopsWithNothingAfterIsWrittenByTheWatermark()
+    {
+        var events = Typing(0, "", "12345");                                  // 0 – 1.6 s
+        var window = Window(T0.AddMinutes(-1), TimeSpan.FromMinutes(10));
+        var now = T0;
+        var sw = new StringWriter();
+        DateTimeOffset? writtenAt = null;
+        using (var jsonl = new JsonlWriter(sw))
+        {
+            var watched = new WatchedSink(jsonl);
+            var last = watched.WhenWritten(o => (string?)o["verb"] == "value_change" && Text(o["after"]) == "12345");
+            _ = last.ContinueWith(_ => writtenAt = now, TaskScheduler.Default);
+            await new RecordingPipeline([new ScriptedSource(events)], new PipelineOptions
+            {
+                RecordingId = "rec-test",
+                Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, ValuePermission = window, HashKey = new byte[32] },
+                Values = window,
+                Clock = () => now = now.AddMilliseconds(200),
+            }, watched).RunUntilAsync(last);
+        }
+        var changes = Changes(sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList());
+        Assert.Equal("12345", Text(changes[^1]["after"]));
+        // decided when the clock passed the last change + reorder hold (1.5 s) + gap (1.5 s): 1.6 + 3.0 = 4.6 s
+        Assert.InRange(writtenAt!.Value - T0, TimeSpan.FromSeconds(4.6), TimeSpan.FromSeconds(6.5));
     }
 
     [Theory]
@@ -128,7 +215,7 @@ public class ValueSettleTests
     public async Task AKeyInTheMiddleOfAFieldWritesNoIntermediateValue(string verb, string keys)
     {
         var events = new List<RawEvent> { Typed(0, "", "1234"), Typed(0.4, "1234", "1234 5678"), Input(0.7, verb, keys),
-            Typed(0.75, "1234 5678", "1234 5678 90"), Typed(1.1, "1234 5678 90", "1234 5678 9018"), Later(9) };
+            Typed(0.75, "1234 5678", "1234 5678 90"), Typed(1.1, "1234 5678 90", "1234 5678 9018"), Later(7) };
         var (all, lines) = await Record(events);
         var changes = Changes(all);
         Assert.Equal(4, changes.Count);
@@ -142,7 +229,7 @@ public class ValueSettleTests
     {
         var window = Window(T0.AddSeconds(-1), TimeSpan.FromSeconds(3));    // ends at 2 s
         var events = Typing(0, "", "sato@example.com");                     // 0 – 6 s
-        var (all, lines) = await Record([.. events, Later(9)], window);
+        var (all, lines) = await Record([.. events, Later(7)], window);
         var changes = Changes(all);
         Assert.Equal(events.Count, changes.Count);
         Assert.All(changes, c => Assert.Null(Text(c["after"])));            // inside: not settled; outside: masked
@@ -164,7 +251,7 @@ public class ValueSettleTests
     public async Task ALockSettlesNothing()
     {
         var lockEvent = new RawEvent(SourceNames.Session, T0.AddSeconds(1.4), "session_lock", new RawSubject("Session")) { Payload = new JsonObject { ["kind"] = "Session" } };
-        var events = new List<RawEvent> { Typed(0, "", "a"), Typed(1.2, "a", "ab"), lockEvent, Typed(3.0, "ab", "abc"), Later(9) };
+        var events = new List<RawEvent> { Typed(0, "", "a"), Typed(1.2, "a", "ab"), lockEvent, Typed(3.0, "ab", "abc"), Later(7) };
         var (all, lines) = await Record(events);
         var changes = Changes(all);
         Assert.Equal(3, changes.Count);
@@ -183,7 +270,7 @@ public class ValueSettleTests
         {
             Input(0, "key"), Typed(0.01, "", "a"), Typed(0.4, "a", "ab"),
             Input(0.9, "paste", "Ctrl+V"), Typed(0.9 + effectAfter, "ab", "abACME-42"),
-            Input(1.95, "key"), Typed(2.0, "abACME-42", "abACME-42x"), Typed(2.4, "abACME-42x", "abACME-42xy"), Later(9),
+            Input(1.95, "key"), Typed(2.0, "abACME-42", "abACME-42x"), Typed(2.4, "abACME-42x", "abACME-42xy"), Later(7),
         };
         var (all, lines) = await Record(events);
         var changes = Changes(all);
@@ -206,7 +293,7 @@ public class ValueSettleTests
         var events = new List<RawEvent>();
         for (int i = 0; i <= 5; i++) events.Add(Typed(i, $"0{i}", $"0{i + 1}", clock));
         events.Add(Typed(0.5, "", "note", other));
-        var (all, _) = await Record([.. events.OrderBy(e => e.Time), Later(9)]);
+        var (all, _) = await Record([.. events.OrderBy(e => e.Time), Later(7)]);
         var ticks = Changes(all, "e30");
         Assert.Equal(6, ticks.Count);
         Assert.All(ticks.SkipLast(1), c => Assert.Equal("NotRead", Kind(c["after"])));
@@ -221,7 +308,7 @@ public class ValueSettleTests
             new(SourceNames.Browser, T0.AddSeconds(s), "value_change", new RawSubject("Element") { Ref = "e40", Url = "https://orders.example.com/orders/1" })
             { App = new RawApp(5000, "msedge.exe", "Orders"), Before = new RawValue.Plain(before), After = new RawValue.Plain(after),
               Payload = new JsonObject { ["kind"] = "Element", ["property"] = "value", ["frameworkId"] = "DOM" } };
-        var events = new List<RawEvent> { Page(0, "", "sa"), Page(0.4, "sa", "sato@e"), Page(0.8, "sato@e", "sato@example.com"), Later(9) };
+        var events = new List<RawEvent> { Page(0, "", "sa"), Page(0.4, "sa", "sato@e"), Page(0.8, "sato@e", "sato@example.com"), Later(7) };
         var (all, lines) = await Record(events, browser: true);
         var changes = Changes(all, "e40");
         Assert.Equal(3, changes.Count);
@@ -259,12 +346,82 @@ public class ValueSettleTests
         var s = new ValueSettle(_ => true);
         var outp = new List<FusedEvent>();
         outp.AddRange(s.Push(F(Typed(0, "", "1234"))));                      // released by fusion at wall 1.6 s
-        outp.AddRange(s.Push(Health(T0.AddSeconds(1.7)), fromFusion: false));
+        outp.AddRange(s.Push(Health(T0.AddSeconds(1.7))));
+        outp.AddRange(s.Push(F(Later(5))));                                  // nor do fusion's: only the watermark
         outp.AddRange(s.Push(F(Typed(0.4, "1234", "12345"))));               // the next keystroke, released later
         outp.AddRange(s.Cut());
-        Assert.Equal(["value_change", "source_health", "value_change"], outp.Select(f => f.Event.Verb));
+        Assert.Equal(["value_change", "source_health", "title_change", "value_change"], outp.Select(f => f.Event.Verb));
         Assert.Equal(RawValue.NotReadValue, outp[0].Event.After);
-        Assert.Equal(T0, s.Clock - TimeSpan.FromSeconds(0.4));
+        Assert.Equal(DateTimeOffset.MinValue, s.Clock);
+    }
+
+    /// <summary>A change of the field later than the gap decides nothing: a report in between may still come (late).
+    /// Only the watermark settles.</summary>
+    [Fact]
+    public void ALateReportBetweenTwoChangesUnsettlesTheFirst()
+    {
+        var s = new ValueSettle(_ => true);
+        var outp = new List<FusedEvent>();
+        outp.AddRange(s.Push(F(Typed(0, "", "sato@e"))));
+        outp.AddRange(s.Push(F(Typed(2.0, "sato@exa", "sato@example.com"))));
+        Assert.Empty(outp);
+        outp.AddRange(s.Push(F(Typed(1.0, "sato@e", "sato@exa"))));          // reported late
+        outp.AddRange(s.Advance(T0.AddSeconds(10)));
+        Assert.Equal([RawValue.NotReadValue, new RawValue.Plain("sato@example.com"), RawValue.NotReadValue], outp.Select(f => f.Event.After));
+    }
+
+    [Fact]
+    public void AChangeAtTheSameTimeUnsettles()
+    {
+        var s = new ValueSettle(_ => true);
+        var outp = new List<FusedEvent>();
+        outp.AddRange(s.Push(F(Typed(0, "", "sato@e"))));
+        outp.AddRange(s.Push(F(Typed(0, "sato@e", "sato@ex"))));
+        outp.AddRange(s.Advance(T0.AddSeconds(10)));
+        Assert.All(outp, f => Assert.Equal(RawValue.NotReadValue, f.Event.After));
+    }
+
+    /// <summary>A step of the wall clock is not time that passed: back by more than the gap, or ahead of the monotonic
+    /// time by more than it, settles nothing (a cut).</summary>
+    [Fact]
+    public void AStepOfTheClockIsACut()
+    {
+        var s = new ValueSettle(_ => true);
+        s.Advance(T0.AddSeconds(100));
+        var older = s.Push(F(Typed(0, "", "sato@e")));                       // older than the watermark: the clock stepped
+        Assert.Equal(RawValue.NotReadValue, Assert.Single(older).Event.After);
+        s.Push(F(Typed(101, "sato@e", "sato@ex")));
+        var back = s.Advance(T0.AddSeconds(1));                              // the watermark stepped back by 99 s
+        Assert.Equal(RawValue.NotReadValue, Assert.Single(back).Event.After);
+
+        var real = TimeSpan.Zero;
+        var t = new ValueSettle(_ => true, elapsed: () => real);
+        t.Advance(T0.AddSeconds(-1));
+        t.Push(F(Typed(0, "", "sato@e")));
+        real = TimeSpan.FromSeconds(0.2);
+        var ahead = t.Advance(T0.AddSeconds(30.2));                         // +30 s on the wall clock in 0.2 s
+        Assert.Equal(RawValue.NotReadValue, Assert.Single(ahead).Event.After);
+        t.Push(F(Typed(31, "sato@e", "sato@example.com")));
+        real = TimeSpan.FromSeconds(3);
+        var settled = t.Advance(T0.AddSeconds(33));                          // time that passed: settled
+        Assert.Equal(new RawValue.Plain("sato@example.com"), Assert.Single(settled).Event.After);
+    }
+
+    /// <summary>After field states were evicted, a field without one is unknown: its value before is not read.</summary>
+    [Fact]
+    public void AfterAnEvictionAFieldWithoutStateIsUnknown()
+    {
+        var s = new ValueSettle(_ => true);
+        RawEvent In(int field, double t, string before, string after) =>
+            Typed(t, before, after, new RawSubject("Element") { Ref = "e" + field });
+        s.Push(F(In(0, 0, "", "x")));
+        Assert.Equal(new RawValue.Plain(""), Assert.Single(s.Advance(T0.AddSeconds(2))).Event.Before);  // never seen: kept
+        for (int i = 1; i <= 10_001; i++) s.Push(F(In(i, 3, "", "v")));
+        s.Advance(T0.AddSeconds(5));
+        s.Push(F(In(0, 6, "x", "xy")));                                       // e0's state was evicted (least recent)
+        Assert.Equal(RawValue.NotReadValue, Assert.Single(s.Advance(T0.AddSeconds(8))).Event.Before);
+        s.Push(F(In(20_000, 9, "z", "zz")));                                  // a field never seen, but states were evicted
+        Assert.Equal(RawValue.NotReadValue, Assert.Single(s.Advance(T0.AddSeconds(11))).Event.Before);
     }
 
     /// <summary>A focus moving away from the field does not settle its value (focus blips while typing are common):

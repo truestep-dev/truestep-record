@@ -13,6 +13,9 @@ public sealed class SourceHealth
     public string? Detail { get; set; }
     public long Errors => Interlocked.Read(ref _errors);
     public DateTimeOffset? LastEventAt { get; set; }
+    /// <summary>The time of the oldest event the source has stamped but not written to the pipeline yet (null: none),
+    /// for a source that queues before it writes: the pipeline's watermark waits for it.</summary>
+    public Func<DateTimeOffset?>? OldestPending { get; set; }
     public void RecordError(string detail) { Interlocked.Increment(ref _errors); Detail = detail; if (State == HealthState.Healthy) State = HealthState.Degraded; }
 
     private long _busy;

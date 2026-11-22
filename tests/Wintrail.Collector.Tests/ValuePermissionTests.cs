@@ -392,11 +392,11 @@ public sealed class ValuePermissionTests : IDisposable
     {
         var permission = new ValuePermission(_root);
         permission.Start(5, T0.AddSeconds(0.5));
-        var lockEvent = new RawEvent(SourceNames.Session, T0.AddSeconds(3.0), "session_lock", new RawSubject("Session"))
+        var lockEvent = new RawEvent(SourceNames.Session, T0.AddSeconds(3.5), "session_lock", new RawSubject("Session"))
         { Payload = new JsonObject { ["kind"] = "Session" } };
         // stopped once the lock has ended the window (while recording, not by the stop)
         var events = await Run(permission, sink => sink.WhenWritten(WatchedSink.Verb("values_off")),
-            Typed(0.2, "before"), Typed(0.9, "inside"), Typed(2.5, "late"), lockEvent, Typed(4.0, "after"));
+            Typed(0.2, "before"), Typed(0.6, "inside"), Typed(3.0, "late"), lockEvent, Typed(4.5, "after"));
         var verbs = events.Select(e => (string)e["verb"]!).ToList();
         int on = verbs.IndexOf("values_on"), off = verbs.IndexOf("values_off");
         Assert.True(on >= 0 && off > on, string.Join(",", verbs));
@@ -408,11 +408,11 @@ public sealed class ValuePermissionTests : IDisposable
         Assert.Equal("session", (string)events[off]["payload"]!["reason"]!);
         Assert.Equal(T0.AddSeconds(0.5), DateTimeOffset.Parse((string)events[off]["payload"]!["since"]!, System.Globalization.CultureInfo.InvariantCulture));
         Assert.Null(permission.Read(T0.AddSeconds(3)));               // the lock deleted the file
-        Assert.False(permission.IsActive(T0.AddSeconds(3.1)));        // ended at the lock
-        Assert.True(permission.IsActive(T0.AddSeconds(2.9)));
+        Assert.False(permission.IsActive(T0.AddSeconds(3.6)));        // ended at the lock
+        Assert.True(permission.IsActive(T0.AddSeconds(3.4)));
         // the markers carry the window's own times
         Assert.Equal(T0.AddSeconds(0.5), DateTimeOffset.Parse((string)events[on]["t"]!, System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal(T0.AddSeconds(3.0), DateTimeOffset.Parse((string)events[off]["t"]!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(T0.AddSeconds(3.5), DateTimeOffset.Parse((string)events[off]["t"]!, System.Globalization.CultureInfo.InvariantCulture));
         // every event is valid against the schema (new verbs, Recording payload)
         foreach (var e in events) Assert.Empty(Repo.SchemaErrors(e));
     }

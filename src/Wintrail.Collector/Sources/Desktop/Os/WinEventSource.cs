@@ -22,7 +22,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         string RootClass, string Title, int Pid, DateTimeOffset T);
 
     private readonly Channel<Fact> _facts = Channel.CreateBounded<Fact>(new BoundedChannelOptions(20_000)
-        { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
+        { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = false }); // peeked by the pipeline (OldestPending)
     private readonly Dictionary<nint, (string cls, string title, int pid)> _known = []; // hook thread only
     private WINEVENTPROC? _proc;
     private long _raw, _dropped, _filtered, _leftToUia, _backlogShed, _commandBar;
@@ -35,6 +35,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         var cw = Win.ConsoleWindow();
         _consolePid = cw != 0 ? Win.Pid(cw) : 0;
         using var worker = new UiaWorker("enrich", _opt.UiaTimeout);
+        Health.OldestPending = OldestPending;
         var enrich = new Thread(() => Enrich(output, worker, ct)) { IsBackground = true, Name = "wintrail-winevent-enrich" };
         enrich.Start();
         var loop = new MessageLoop("winevent");
@@ -115,6 +116,18 @@ public sealed class WinEventSource(DesktopContext context) : ISource
 
     private readonly Dictionary<string, RawValue> _lastValue = [];
 
+    /// <summary>The stamped time of the fact being enriched (null: none).</summary>
+    private DateTimeOffset? _inFlight;
+    private readonly Lock _inFlightLock = new();
+
+    /// <summary>The oldest fact stamped but not written yet: the one being enriched (a UI Automation call can take
+    /// seconds), else the head of the queue (<see cref="SourceHealth.OldestPending"/>).</summary>
+    private DateTimeOffset? OldestPending()
+    {
+        lock (_inFlightLock) if (_inFlight is { } t) return t;
+        return _facts.Reader.TryPeek(out var head) ? head.T : null;
+    }
+
     private void Enrich(ChannelWriter<RawEvent> output, UiaWorker worker, CancellationToken ct)
     {
         var reader = _facts.Reader;
@@ -128,12 +141,14 @@ public sealed class WinEventSource(DesktopContext context) : ISource
             catch (ChannelClosedException) { break; }
             while (reader.TryRead(out var f))
             {
+                lock (_inFlightLock) _inFlight = f.T;
                 try
                 {
                     foreach (var e in Process(f, worker)) output.TryWrite(e);
                     Health.LastEventAt = f.T;
                 }
                 catch (Exception ex) { Health.RecordError($"{f.Verb}: {ex.GetType().Name}: {ex.Message}"); }
+                finally { lock (_inFlightLock) _inFlight = null; } // written (or failed): no longer in flight
                 if (Environment.TickCount64 - lastStats > 10_000) { lastStats = Environment.TickCount64; Health.Detail = Stats(worker); }
             }
             if (worker.InitError != null && Health.State == HealthState.Healthy) Health.RecordError(worker.InitError);

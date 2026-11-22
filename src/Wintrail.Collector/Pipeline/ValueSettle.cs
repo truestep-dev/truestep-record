@@ -9,12 +9,13 @@ namespace Wintrail.Collector.Pipeline;
 /// <list type="bullet">
 /// <item>An event whose value would be written as text (<see cref="Holds"/>: a <c>value_change</c>, <c>name_change</c>
 /// or <c>text_change</c> with a value read as text, inside the value window) is held until it is decided:
-/// <b>settled</b> when the event time has passed its time by more than <see cref="Gap"/> with no further change of the
-/// same field (process + element + verb) in between; <b>not settled</b> when the next change of the field came within
-/// the gap, or a cut (<see cref="Cut"/>: the window's end, a lock, a pause, the stop) came first.</item>
-/// <item>The event time is driven only by what the fusion stage releases (in time order) and by its watermark
-/// (<see cref="Advance"/>: nothing older can still come) — never by the recorder's own events (they carry the wall
-/// clock) or the wall clock itself, so a backlog or a health tick never settles a value early.</item>
+/// <b>settled</b> only when the pipeline's watermark (<see cref="Advance"/>: no event older than it can still come —
+/// the clock minus the reorder hold and every source's lag, what fusion still holds, what a source has stamped but not
+/// written yet) has passed its time by more than <see cref="Gap"/> with no further change of the same field (process +
+/// element + verb) in between; <b>not settled</b> when a change of the field at the same time or within the gap after
+/// it comes, or a cut (<see cref="Cut"/>: the window's end, a lock, a pause, the stop, a step of the clock) comes
+/// first. A change later than the gap decides nothing: only the watermark settles.</item>
+/// <item>The events (fusion's or the recorder's own) never move the stage's time; only the watermark does.</item>
 /// <item>A change of the field that comes out of order (not later than one already seen) is never settled.</item>
 /// <item>The value after is text only when settled; the value before only when it is the field's last settled value
 /// (or the field had no change at all before: its value from before the recording saw it).</item>
@@ -23,8 +24,15 @@ namespace Wintrail.Collector.Pipeline;
 /// </list>
 /// Single-threaded (the pipeline's consumer).
 /// </summary>
-public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap = null, Func<RawEvent, string>? fieldOf = null)
+public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap = null, Func<RawEvent, string>? fieldOf = null,
+    Func<TimeSpan>? elapsed = null)
 {
+    /// <summary>A monotonic time (e.g. a Stopwatch's elapsed time): a watermark that moves ahead of it by more than
+    /// <see cref="Gap"/> is a step of the wall clock, not time that passed, and settles nothing (a cut). Null = not
+    /// checked.</summary>
+    private readonly Func<TimeSpan>? _elapsed = elapsed;
+    private TimeSpan _lastElapsed;
+
     /// <summary>A value is settled when the event time passes it by more than this with no change of its field. Fusion
     /// dates a coalesced event at its first report (later ones within 300 ms join it), so the gap after the last
     /// keystroke the event stands for can be as short as about 1.2 s.</summary>
@@ -55,7 +63,7 @@ public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap 
 
     public int Held => _queue.Count;
 
-    /// <summary>The event time the stage has seen up to (from fusion's releases and watermark).</summary>
+    /// <summary>The watermark the stage has been given (<see cref="Advance"/>).</summary>
     public DateTimeOffset Clock => _clock;
 
     private string FieldOf(RawEvent e) => $"{e.App?.Pid}|{e.Verb}|{_fieldOf(e)}";
@@ -67,10 +75,8 @@ public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap 
         ValueVerbs.Contains(f.Event.Verb) && (f.Event.After is RawValue.Plain { IsPassword: false } || f.Event.Before is RawValue.Plain { IsPassword: false })
         && KeepsText(f);
 
-    /// <summary>Adds an event; returns the events that can be written now, in the order they came.
-    /// <paramref name="fromFusion"/>: released by the fusion stage (its time drives the event time); false for the
-    /// recorder's own events, which only keep their place in the order.</summary>
-    public IReadOnlyList<FusedEvent> Push(FusedEvent f, bool fromFusion = true)
+    /// <summary>Adds an event; returns the events that can be written now, in the order they came.</summary>
+    public IReadOnlyList<FusedEvent> Push(FusedEvent f)
     {
         var e = f.Event;
         string? field = null;
@@ -82,22 +88,38 @@ public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap 
             outOfOrder = state != null && e.Time <= state.Latest
                 || _queue.Any(x => x.Field == key && x.Event.Event.Time >= e.Time);
             foreach (var x in _queue)
-                if (x.Settled == null && x.Field == key && e.Time > x.Event.Event.Time)
-                    x.Settled = e.Time - x.Event.Event.Time > Gap;       // the next change of the field
+                if (x.Settled == null && x.Field == key && e.Time >= x.Event.Event.Time && e.Time - x.Event.Event.Time <= Gap)
+                    x.Settled = false;                                   // the field changed again within the gap
             if (Holds(f)) field = key;
             else Note(key, null, e.Time);                                // a value not kept as text: nothing settled
         }
         var item = new Item(f, field);
-        if (field != null && outOfOrder) item.Settled = false;            // a late report of an earlier state
+        // a late report of an earlier state; or older than the watermark (it said nothing older could still come: a
+        // step of the clock, or a source later than it knew)
+        if (field != null && (outOfOrder || _clock != DateTimeOffset.MinValue && e.Time <= _clock)) item.Settled = false;
         _queue.Enqueue(item);
-        if (fromFusion && e.Time > _clock) _clock = e.Time;
         return Release();
     }
 
-    /// <summary>Fusion's watermark: nothing older than <paramref name="eventTime"/> can still be released.</summary>
-    public IReadOnlyList<FusedEvent> Advance(DateTimeOffset eventTime)
+    /// <summary>The pipeline's watermark: no event older than <paramref name="watermark"/> can still come. A step of the
+    /// clock — back by more than <see cref="Gap"/>, or ahead of the monotonic time by more than it — is a cut.</summary>
+    public IReadOnlyList<FusedEvent> Advance(DateTimeOffset watermark)
     {
-        if (eventTime > _clock) _clock = eventTime;
+        var real = _elapsed?.Invoke() ?? TimeSpan.Zero;
+        if (_clock != DateTimeOffset.MinValue)
+        {
+            bool back = watermark < _clock - Gap;
+            bool ahead = _elapsed != null && watermark - _clock > real - _lastElapsed + Gap;
+            if (back || ahead)
+            {
+                var cut = Cut();
+                _clock = watermark;
+                _lastElapsed = real;
+                return cut;
+            }
+        }
+        _lastElapsed = real;
+        if (watermark > _clock) _clock = watermark;
         return Release();
     }
 
@@ -128,7 +150,9 @@ public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap 
         var field = x.Field!;
         var state = _fields.GetValueOrDefault(field);
         var before = e.Before;
-        if (before is RawValue.Plain { IsPassword: false } b && state != null && state.Settled != b.Text)
+        // the field's last settled value, when known: a field never seen has its value from before (unless states were
+        // evicted: then a missing one is unknown)
+        if (before is RawValue.Plain { IsPassword: false } b && (state != null ? state.Settled != b.Text : _fields.Evicted > 0))
             before = RawValue.NotReadValue;
         var after = e.After;
         if (x.Settled == true) Note(field, after switch { RawValue.Plain p => p.Text, RawValue.Empty => "", _ => null }, e.Time);
