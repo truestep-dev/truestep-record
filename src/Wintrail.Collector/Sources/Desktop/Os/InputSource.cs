@@ -327,7 +327,7 @@ public sealed partial class InputSource(DesktopContext context) : ISource
     private RawEvent? KeyEvent(string verb, DateTimeOffset t, KeyContext ctx, string? keys, int count, long clipSeq = 0)
     {
         if (Attribute(ctx, context.Refs.FocusAt(t)) is not var (app, subject)) return null;
-        if (!context.Allowed(app.Exe)) return null;
+        if (!context.Observes(app.Pid, app.Exe)) return null;
         var payload = verb is "copy" or "cut" or "paste"
             ? ClipboardInput(verb, app, ctx.Foreground, clipSeq, null, keys)
             : DesktopEvents.InputPayload(keys);
@@ -395,7 +395,7 @@ public sealed partial class InputSource(DesktopContext context) : ISource
         if (top == 0) return null;
         int pid = Win.Pid(top);
         var exe = Processes.Exe(pid);
-        if (!context.Allowed(exe)) return null;
+        if (!context.Observes(pid, exe)) return null;
         var app = Processes.App(pid, top);
         string? partial = null;
         if (context.Ping.IsSlow(pid, context.Clock())) partial = "target_slow";
@@ -571,7 +571,7 @@ public sealed partial class InputSource(DesktopContext context) : ISource
         if (top == 0) return;
         int pid = Win.Pid(top);
         var exe = Processes.Exe(pid);
-        if (!context.Allowed(exe) || context.Ping.IsSlow(pid, context.Clock()) || !Win.Ping(top, 200)) return;
+        if (!context.Observes(pid, exe) || context.Ping.IsSlow(pid, context.Clock()) || !Win.Ping(top, 200)) return;
         if (!worker.TryRun(w => Resolve.FromPoint(w, cx, cy, top, context), out var res, out _) || res == null || res.Info.Pid != pid) return;
         var topClass = Win.ClassName(top);
         var topRef = context.Refs.TopLevel(top, topClass);

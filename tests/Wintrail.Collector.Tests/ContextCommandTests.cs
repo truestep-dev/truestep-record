@@ -145,4 +145,14 @@ public class ContextCommandTests
         Assert.Equal(CaptureResult.Failed("not-windows"), OperatingSystem.IsWindows() ? CaptureResult.Failed("not-windows")
             : ForegroundCapture.Capture(new CaptureTarget(1, 1, "EXCEL.EXE", null), new CaptureOptions { Privacy = everything }) with { Target = null });
     }
+
+    /// <summary>A window of the asking process itself (the tray's own dialog) is never read, even with every application
+    /// allowed: UI Automation calls into the caller's own windows go through its UI thread.</summary>
+    [Fact]
+    public void CaptureNeverReadsTheCallersOwnWindows()
+    {
+        var everything = new PrivacyOptions { AllowedApps = new(["*"], StringComparer.OrdinalIgnoreCase) };
+        var own = new CaptureTarget(1, Environment.ProcessId, "wintrail-tray.exe", "wintrail - ask an AI");
+        Assert.Equal(CaptureResult.Failed("not-allowed", own), ForegroundCapture.Capture(own, new CaptureOptions { Privacy = everything }));
+    }
 }

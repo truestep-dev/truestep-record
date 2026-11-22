@@ -480,6 +480,24 @@ public class ClipboardPolicyTests
         Assert.Equal(1, calls);                                 // cached (the pause flag is a file)
         Assert.False(new DesktopContext(new DesktopOptions()).IsPaused);
     }
+
+    /// <summary>Found on a real machine: the tray app runs the recorder in its own process. wintrail never looks into
+    /// its own windows (no UI Automation call from the recorder into the tray's menus and dialogs), whatever the
+    /// allowlist says.</summary>
+    [Fact]
+    public void TheRecorderNeverObservesItsOwnProcess()
+    {
+        var everything = new DesktopContext(new DesktopOptions { IsAppAllowed = _ => true });
+        Assert.Equal(Environment.ProcessId, everything.OwnPid);
+        Assert.False(everything.Observes(Environment.ProcessId, @"C:\tools\wintrail-tray.exe"));
+        Assert.True(everything.Observes(Environment.ProcessId + 1, @"C:\tools\wintrail-tray.exe")); // another process
+        Assert.True(everything.Observes(4242, @"C:\Windows\notepad.exe"));
+        Assert.False(everything.Observes(4242, null));
+        var notepadOnly = new DesktopContext(new DesktopOptions { IsAppAllowed = exe => exe == "notepad.exe" }) { OwnPid = 7 };
+        Assert.True(notepadOnly.Observes(4242, @"C:\Windows\notepad.exe"));
+        Assert.False(notepadOnly.Observes(7, @"C:\Windows\notepad.exe"));
+        Assert.False(notepadOnly.Observes(4242, @"C:\Windows\regedit.exe"));
+    }
 }
 
 /// <summary>Review round 2 (Major): element paths still carried edit / document contents in their steps.</summary>

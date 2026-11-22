@@ -67,7 +67,7 @@ internal sealed class TrayApp : ApplicationContext
         _recorder = new RecorderController(Open, log.Write);
 
         _status = new ToolStripMenuItem { Font = new Font(SystemFonts.MenuFont ?? Control.DefaultFont, FontStyle.Bold) };
-        _status.Click += async (_, _) => { if (_status.Tag is true) await Run(async () => await _recorder.RestartAsync()); };
+        _status.Click += MenuCommands.Deferred(async (_, _) => { if (_status.Tag is true) await Run(async () => await _recorder.RestartAsync()); });
         _today = new ToolStripMenuItem { Enabled = false };
         _problem = new ToolStripMenuItem { Enabled = false, Visible = false };
         _pause = Item(_t.Pause, (_, _) => SetPaused(true, null));
@@ -92,7 +92,7 @@ internal sealed class TrayApp : ApplicationContext
         _askAi = Item(_t.AskAi, (_, _) => AskAi());
         _startStop = Item(_t.StopRecording, async (_, _) => await StartOrStop());
         _quality = new ToolStripMenuItem { Visible = false };
-        _quality.Click += async (_, _) => await OpenQuality();
+        _quality.Click += MenuCommands.Deferred(async (_, _) => await OpenQuality());
 
         _menu = new ContextMenuStrip();
         foreach (var group in new ToolStripItem[][]
@@ -134,10 +134,12 @@ internal sealed class TrayApp : ApplicationContext
         return Recorder.TryOpen(_store, settings.ToRecorderConfig(), _log.Write) is { } r ? new RecorderSession(r) : null;
     }
 
+    /// <summary>A menu item whose command runs after the click returned (<see cref="MenuCommands.Deferred"/>: a dialog
+    /// opened from a UI Automation Invoke must not keep that Invoke waiting).</summary>
     private static ToolStripMenuItem Item(string text, EventHandler onClick)
     {
         var item = new ToolStripMenuItem(text);
-        item.Click += onClick;
+        item.Click += MenuCommands.Deferred(onClick);
         return item;
     }
 
@@ -366,7 +368,7 @@ internal sealed class TrayApp : ApplicationContext
         foreach (var id in ids)
         {
             var item = new ToolStripMenuItem(id == current ? $"{id}  ●" : id);
-            item.Click += async (_, _) => await Export(id);
+            item.Click += MenuCommands.Deferred(async (_, _) => await Export(id));
             _export.DropDownItems.Add(item);
         }
     }

@@ -18,6 +18,16 @@ internal abstract class TrayDialog : Form
         Shown += (_, _) => Activate(); // our own dialog, opened from the tray menu: bring it to the front
     }
 
+    /// <summary>After scaling: the window fits the working area (the screen minus the taskbar), so its buttons — docked
+    /// at the bottom — are always on screen, even at 640×480; the content areas scroll or shrink instead.</summary>
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e); // scales and centres the window
+        var fit = TrayLayout.Fit(Bounds, MinimumSize, Screen.FromRectangle(Bounds).WorkingArea);
+        MinimumSize = fit.MinimumSize;
+        Bounds = fit.Bounds;
+    }
+
     protected static FlowLayoutPanel Buttons(params Button[] buttons)
     {
         var p = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 8, 0, 0) };

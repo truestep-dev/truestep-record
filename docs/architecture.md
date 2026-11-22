@@ -369,6 +369,20 @@ Program (mutex, consent, lock check)
   editor. The file is a plain-text copy; it is deleted on exit and on purge.
 * **Own windows only.** The app shows and activates only its own dialogs; the banned-API list applies to it as well,
   and it never focuses, activates or acts on another process.
+* **The recorder and the tray's own windows.** The recorder runs in the tray's process, so wintrail never looks into
+  that process's windows: the WinEvent hooks skip it (`WINEVENT_SKIPOWNPROCESS`), the UIA source never subscribes to
+  it and drops its focus events, and clicks, keys, menus and the foreground capture leave it out
+  (`DesktopContext.Observes`), even with every application allowed. A UI Automation call from the recorder into the
+  tray's menus or dialogs would be a client calling providers of its own process, which UI Automation can only serve
+  through the tray's UI thread. All UI Automation client work runs on dedicated MTA threads (`UiaWorker`, the UIA
+  source's registration thread), never on the UI thread.
+* **Menu commands after the click.** Every menu command is posted to the UI thread and runs after the click handler
+  returned (`MenuCommands.Deferred`). A command that opens a modal dialog would otherwise run it inside the click; when
+  the click is a UI Automation Invoke (screen readers, automation tools), the Invoke then did not return until the
+  dialog closed, and while the UI thread was nested in it every further UI Automation call into the tray took seconds.
+* **Dialog size.** After scaling, each dialog is fitted into the working area of its screen (`TrayLayout.Fit`): at
+  most that size, its minimum size lowered to fit, re-centred when it does not fit where it is. Buttons are docked at
+  the bottom and stay visible; the content areas scroll or shrink.
 * **Sign-out.** `SystemEvents.SessionEnded` stops the recorder (final events, element table) within 5 s.
 * **Ask an AI / value recording.** *Ask an AI…* (`ContextForm`, logic in `ContextAssistant`) builds a context pack
   ([context.md](context.md)); the window it may read is found when the menu opens (`ForegroundCapture.FindTarget`:
