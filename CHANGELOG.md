@@ -59,15 +59,17 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 
 ### Fixed (pre-release check on a real machine)
 
-- Message boxes: the icon is recognised also when the box shows its own copy of a system icon (compared by picture);
-  an OK-only box reports its single button as `defaultButton`.
-- A click that closes a message box is attributed to the box's button (it was recorded on the control underneath,
-  because the box had closed before the element was looked up).
+- Message boxes: the icon is recognised also when the box shows its own copy of a system icon (compared by picture
+  at its own size; no icon when Information and Question are too close to call); an OK-only message box reports its
+  single button as `defaultButton`.
+- A click on a standard (`#32770`) dialog's button — a message box's OK / Yes — is attributed to that button also
+  when the dialog has closed (or a dialog it opened covers the point) by the time the click is looked up; it was
+  recorded on the control underneath. Other dialog kinds (WPF, Office, TaskDialog) are not covered.
 - Value window: only the value a typing burst ended with is written (the states in between are prefixes the value
-  rule cannot recognise, e.g. the first digits of a My Number); an e-mail address begun and digits in groups of four
-  are masked too.
+  rule cannot recognise, e.g. the first digits of a My Number); a burst ends at any other input (a paste keeps its own
+  event), and a burst cut at 5 s writes no state from the middle of the typing. An e-mail address begun is masked
+  too. A part of a number at a pause of more than 1.5 s is still kept (see docs/privacy.md).
 - XES: events within a trace are in time order (late Excel COM events broke the order).
 - `source_health` and the other recorder bookkeeping never get a `causedBy`; the quality report ignores such causes.
-- Context pack: the keyboard focus under *Current situation* is shown only when it belongs to the foreground
-  application.
-- `wintrail --version` / `-V`.
+- Context pack: the keyboard focus under *Current situation* is shown only when it is in the foreground window.
+- `wintrail --version` / `-V` (also after a command).

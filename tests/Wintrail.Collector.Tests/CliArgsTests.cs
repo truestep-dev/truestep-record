@@ -31,6 +31,11 @@ public class CliArgsTests
     {
         Assert.Equal(flag, Args.Parse([flag]).Command);
         Assert.Equal(flag, Args.Parse(["--home", "/tmp/x", flag]).Command);
+        var after = Args.Parse(["record", flag, "--allow", "a.exe"]);           // after a command: still the version
+        Assert.True(after.Flag("--version"));
+        Assert.Equal(["a.exe"], after.List("--allow"));
+        Assert.Empty(after.Positional);
+        Assert.Equal(["--version"], Args.Parse(["mcp", flag == "-V" ? "--version" : flag]).Rest); // the MCP server's own arguments
         Assert.False(string.IsNullOrWhiteSpace(Program.Version));
     }
 

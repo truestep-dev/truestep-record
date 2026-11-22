@@ -51,7 +51,7 @@ public static class Program
 
         Options:
           --home <dir>                data directory (default: $WINTRAIL_HOME or %LOCALAPPDATA%\wintrail)
-          --version, -V               print the version and exit
+          --version, -V               print the version and exit (also after a command)
         """;
 
     public static int Main(string[] args)
@@ -60,6 +60,7 @@ public static class Program
         try
         {
             var a = Args.Parse(args);
+            if (a.Flag("--version")) return PrintVersion();
             var store = new RecordingStore(a.Option("--home") ?? RecordingStore.DefaultRoot());
             return a.Command switch
             {
@@ -396,7 +397,14 @@ internal sealed class Args
         for (int i = 0; i < argv.Length; i++)
         {
             var s = argv[i];
-            if (s.StartsWith("--", StringComparison.Ordinal) && s is not ("--help" or "--version"))
+            if (s is "--version" or "-V")
+            {
+                // a command of its own, also after another command ("wintrail record --version" prints the version)
+                if (a.Command == null) a.Command = s;
+                else a._opts.Add(("--version", null));
+                continue;
+            }
+            if (s.StartsWith("--", StringComparison.Ordinal) && s != "--help")
             {
                 if (Flags.Contains(s)) { a._opts.Add((s, null)); continue; }
                 if (i + 1 >= argv.Length) throw new ArgumentException($"missing value for {s}");
