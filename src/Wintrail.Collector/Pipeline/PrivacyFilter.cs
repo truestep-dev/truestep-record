@@ -72,6 +72,20 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// flags such rows (<c>has_values</c>) for the shorter value retention.</summary>
     public bool LastHadWindowData { get; private set; }
 
+    /// <summary>Whether a value of this event would be written as text because of the value window (the rule
+    /// <see cref="Apply"/> uses: an allowed application not on the value deny list and not an <c>--allow-values</c> one,
+    /// a browser's values only from the browser probe, the window on at the event's time). <see cref="ValueSettle"/>
+    /// holds such values until they are settled.</summary>
+    public bool KeepsValueText(FusedEvent f)
+    {
+        var e = f.Event;
+        if (e.App == null || Options.ValuePermission?.IsActive(e.Time) != true) return false;
+        bool browser = e.Source == SourceNames.Browser || f.Sources.Contains(SourceNames.Browser);
+        var exe = Path.GetFileName(e.App.Exe.Replace('\\', '/'));
+        if (Options.ValueDenyApps.Contains(exe)) return false;
+        return browser || !Options.ValueApps.Contains(exe) && !Sources.Desktop.ValuePolicy.IsBrowser(exe);
+    }
+
     /// <summary>Returns the filtered event, or null when it must not be recorded.</summary>
     public FusedEvent? Apply(FusedEvent f)
     {
@@ -99,13 +113,10 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         bool valueApp = app != null && Options.ValueApps.Contains(app.Exe);
         // a browser's values come from the browser probe only: a desktop source's value in a browser window (the
         // address bar, web content seen through UI Automation) is never kept as text, not even in the window
-        // a typing burst (FusionStage) is dated at its start: its final value is text only when the window also covers
-        // the time that value was observed
-        bool inWindow = Options.ValuePermission?.IsActive(e.Time) == true && (e.ValueTime is not { } vt || Options.ValuePermission.IsActive(vt));
         bool window = app != null && !valueApp && !Options.ValueDenyApps.Contains(app.Exe) && !(!browser && Sources.Desktop.ValuePolicy.IsBrowser(app.Exe))
-            && inWindow;
+            && Options.ValuePermission?.IsActive(e.Time) == true;
         var values = valueApp ? ValueMode.Label : window ? ValueMode.Window : ValueMode.Masked;
-        bool pageText = browser && app != null && !Options.ValueDenyApps.Contains(app.Exe) && inWindow;
+        bool pageText = browser && app != null && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
         var s = e.Subject;
         // names the browser probe took from page content while the window was on, but the window is not on at the
         // event's time (it ended in between): the subject without them
@@ -322,8 +333,8 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
 
     /// <summary>The pattern part of <see cref="ValueText"/> (no profile rewrite, no cap): e-mail → [email], card-like
     /// → [card], My Number-like → [my-number]; and an e-mail address begun ("sato@", "sato@e", "sato@example.") →
-    /// [email]. A number on its way to a card or My Number cannot be told from an order number and is kept (the fusion
-    /// stage writes only the value a typing burst ended with). Public for other value sources (browser page text in the
+    /// [email]. A number on its way to a card or My Number cannot be told from an order number and is kept (only settled
+    /// values are text: <see cref="ValueSettle"/>). Public for other value sources (browser page text in the
     /// value window).</summary>
     public static string RedactValue(string s)
     {

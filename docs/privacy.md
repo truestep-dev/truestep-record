@@ -123,25 +123,28 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   ("20261201004212345") are one group and checked as a whole: a long order number is masked only if, as a whole, it
   has a valid check digit (about one in ten 13–19-digit numbers does). Numbers of up to 11 digits are never masked. Everything else — titles, labels, dialog texts, paths, and values of `--allow-values` applications —
   keeps the label rule (`[number]` for 7+ digit runs), in and out of the window.
-* **Only the value a field ended with.** While a field is typed in, its value passes through prefixes of the final
-  value ("MyNumber 1234567890" is 10 of a My Number's 12 digits, "sato@e" is the start of an address), which the
-  value rule cannot recognise as what they will become. The changes of one field that come within 1.5 s of each other
-  are therefore one `value_change` (a *typing burst*) with the value before and the value after the burst; the states
-  in between are never written. Precisely:
-  * A burst ends at a pause of more than 1.5 s, at any input of the same application that is not typing (a paste, a
-    click, a shortcut, Enter …: the change it causes is its own event with its own cause), at a lock, sign-out or
-    sleep, at a pause of the recording (nothing typed after the pause started is kept), and at the value window's
-    start or end. Its final value is text only when the window was on both when the burst started and when that value
-    was seen.
-  * A burst still going on after **5 s** is written then, with its value after as *not read*; the next event of the
-    field has its value before as *not read* too. So a state in the middle of the typing is never written as a value.
-  * If the last report of the field could not read the value, the value after is *not read* (not an earlier state).
-  * A value that is a password field's in any report stays a password value (masked, never hashed) and is no burst.
-  * What is **not** covered: when you pause for longer than 1.5 s in the middle of a value, the value at the pause is
-    written as it is. The value rule then still masks an e-mail address begun (`sato@`, `sato@e`, `sato@example.` →
-    `[email]`; at least two characters before the `@` and only letters after it, so `react@18.3.1` and `3@100円`
-    stay), but **not** a part of a card or My Number: up to 11 digits, and digit groups without a valid check digit
-    (`4111 1111`, `2026 1122 0000`), cannot be told from order numbers, dates or amounts and are kept as typed.
+* **Only settled values.** While a field is typed in, its value passes through prefixes of the final value
+  ("MyNumber 1234567890" is 10 of a My Number's 12 digits, "sato@e" is the start of an address), which the value rule
+  cannot recognise as what they will become. So inside the window a typed value is written as text only once it is
+  **settled**: no further change of the same field (same application process and element) came within **1.5 s**, or
+  the focus left the field first (another element of the application, or another window, came to the front). The
+  events themselves are not changed — every `value_change` is written, with its time, its cause and its lineage —
+  only a value that is not settled is written as *not read*:
+  * the value after is text only when settled; the value before is text only when it is the field's last settled
+    value (or the field had no change at all before, inside or outside the window: its value from before);
+  * a change of the field within 1.5 s (typing, Enter or an IME commit followed by more typing, Delete, Ctrl+Z, a paste
+    followed by typing) makes the value before it *not read*;
+  * a **cut** settles nothing: when the window ends (expiry, `wintrail values --stop`, a renewal), at a lock, sign-out
+    or sleep, at a pause and at the recording's stop, a value whose 1.5 s had not passed is written as *not read*. So
+    **the last value typed within 1.5 s before a cut may be unrecorded**.
+  * A value change that would be written as text is held for this decision (at most 1.5 s), and the events after it
+    with it, so the file stays in order; nothing outside the window is held.
+  * What is **not** covered: a pause of more than 1.5 s in the middle of a value writes the value at the pause. The
+    value rule then still masks an e-mail address begun (`sato@`, `sato@e`, `sato@example.` → `[email]`; at least two
+    characters before the `@` and only letters after it, so `react@18.3.1` and `3@100円` stay), but **not** a part of
+    a card or My Number: up to 11 digits, and digit groups without a valid check digit (`4111 1111`,
+    `2026 1122 0000`), cannot be told from order numbers, dates or amounts and are kept as typed. `--allow-values`
+    applications keep their values as before (the label rule, not held).
 * **Stored like everything else** — encrypted in `wintrail.db` — but kept for **7 days** only
   (`--value-retain-days`). Every event that holds something kept only because of the window — a value as text, page
   text from the browser (alerts, validation and dialog messages), names the browser probe takes from page content —

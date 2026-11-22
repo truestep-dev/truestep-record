@@ -15,15 +15,6 @@ public sealed record FusedEvent(RawEvent Event, IReadOnlyList<string> Sources, i
 /// <item>Repeats (e.g. a burst of value changes while typing) keep the first <c>before</c> and the last <c>after</c>
 /// and count how many raw events were merged.</item>
 /// <item>Input events (<see cref="RawEvent.IsCause"/>) are never merged with each other: every click counts.</item>
-/// <item>A typing burst in one field (<see cref="IsValueBurst"/>: value changes whose value was read) is merged for as
-/// long as its changes keep coming within <see cref="BurstGap"/> of each other (up to <see cref="MaxBurst"/>), so only
-/// the value before the burst and the value it ended with are kept: the states in between are prefixes of what was
-/// being typed ("MyNumber 1234567890" on the way to a 12-digit number, "sato@e" on the way to an e-mail address),
-/// which no masking rule can recognise as what they will become.</item>
-/// <item>Value changes are never merged across a <em>cut</em>: an input of the same process that is not typing
-/// (a paste, a click, a shortcut, Enter …: its change gets its own event, and its own cause), or an event that ends
-/// the value window (<see cref="CutsBursts"/>). A cut reported after the changes that followed it splits the event
-/// that already took them (each value change keeps its raw reports until it is written).</item>
 /// </list>
 /// Output order is by first time of each fused event.
 /// </summary>
@@ -40,22 +31,6 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     {
         public RawEvent Merged = first;
         public readonly DateTimeOffset FirstTime = first.Time;
-        /// <summary>Time of the latest report merged (value bursts: a burst ends <see cref="BurstGap"/> after it).</summary>
-        public DateTimeOffset LastTime = first.Time;
-        /// <summary>A value change whose value was read is part of it: a typing burst.</summary>
-        public bool Burst = IsValueBurst(first);
-        /// <summary>A report of a password field is part of it: never a burst, values stay password values.</summary>
-        public bool Password = IsPassword(first);
-        /// <summary>Time of the report the <c>after</c> value comes from.</summary>
-        public DateTimeOffset AfterTime = first.Time;
-        /// <summary>The raw reports of a value change, in arrival order (to split it at a cut reported late).</summary>
-        public readonly List<RawEvent>? Reports = first.Verb == ValueChange ? [first] : null;
-        /// <summary>The value change continues one written at <see cref="MaxBurst"/> while typing went on: its
-        /// <c>before</c> was a state in the middle of the burst (written as not read).</summary>
-        public bool HideBefore;
-        /// <summary>Written at <see cref="MaxBurst"/> while typing went on: its <c>after</c> is a state in the middle of
-        /// the burst (written as not read).</summary>
-        public bool LimitCut;
         public readonly List<string> Sources = [first.Source, .. first.AlsoFrom];
         /// <summary>Sources that reported (not just contributed to) a merged event: a repeat is a second report from one of them.</summary>
         public readonly HashSet<string> Reporters = [first.Source];
@@ -64,65 +39,7 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
         public int PayloadRank = first.Payload == null ? int.MaxValue : BestRank(first);
     }
 
-    private const string ValueChange = "value_change";
-
     private readonly List<Pending> _pending = [];
-
-    /// <summary>A typing burst ends when no value change of the field came for this long.</summary>
-    public TimeSpan BurstGap { get; init; } = TimeSpan.FromMilliseconds(1500);
-
-    /// <summary>A typing burst is written after this long even while typing goes on (everything after it waits for
-    /// it). Its <c>after</c> and the next event's <c>before</c> are then written as not read: they are states in the
-    /// middle of the typing.</summary>
-    public TimeSpan MaxBurst { get; init; } = TimeSpan.FromSeconds(5);
-
-    /// <summary>Whether the value window is on at a time (the privacy filter decides by the event's time): value changes
-    /// are never merged across the window's start or end, so a value typed outside it is never written under the time
-    /// of a change inside it. Null = no value window.</summary>
-    public Func<DateTimeOffset, bool>? ValueWindowAt { get; init; }
-
-    /// <summary>Events that end the value window (a lock, sign-out, sleep): a cut for every process. Null = none.</summary>
-    public Func<RawEvent, bool>? CutsBursts { get; init; }
-
-    /// <summary>A value change whose value was read (text, or emptied): the reports a typing burst is made of.</summary>
-    public static bool IsValueBurst(RawEvent e) =>
-        e.Verb == ValueChange && e.After is RawValue.Plain { IsPassword: false } or RawValue.Empty;
-
-    private static bool IsPassword(RawEvent e) =>
-        e.After is RawValue.Plain { IsPassword: true } || e.Before is RawValue.Plain { IsPassword: true };
-
-    /// <summary>Typing: a <c>key</c> without <c>keys</c> (characters, Backspace, arrows …). Every other input is a cut.</summary>
-    public static bool IsTyping(RawEvent e) => e.Verb == "key" && e.Payload?["keys"] == null;
-
-    /// <summary>Cuts seen recently: the process (null = every process), the time, and whether the input writes a value
-    /// itself (a paste or a cut: the change right after it is its effect).</summary>
-    private readonly List<(int? pid, DateTimeOffset t, bool writes)> _cuts = [];
-
-    /// <summary>Per field: when a burst was written at <see cref="MaxBurst"/> with typing still going on.</summary>
-    private readonly Dictionary<string, DateTimeOffset> _limitCuts = [];
-
-    private bool CutBetween(int? pid, DateTimeOffset after, DateTimeOffset upTo) =>
-        _cuts.Exists(c => (c.pid == null || c.pid == pid) && c.t > after && c.t <= upTo);
-
-    /// <summary>The value change starts right after a paste or a cut (it is that input's effect): it is that input's
-    /// event, not the start of a typing burst (typing after it is a new event).</summary>
-    private bool CausedStart(Pending p) =>
-        _cuts.Exists(c => c.writes && c.pid == p.Merged.App?.Pid && c.t <= p.FirstTime && p.FirstTime - c.t <= Window);
-
-    /// <summary>Value changes merge only within one span between cuts and on one side of the value window's edges.</summary>
-    private bool SameSpan(Pending p, RawEvent e)
-    {
-        var lo = e.Time < p.FirstTime ? e.Time : p.FirstTime;
-        var hi = e.Time > p.LastTime ? e.Time : p.LastTime;
-        return !CutBetween(e.App?.Pid, lo, hi) && (ValueWindowAt == null || ValueWindowAt(p.FirstTime) == ValueWindowAt(e.Time));
-    }
-
-    private bool BurstEligible(Pending p) => p.Burst && !p.Password && !CausedStart(p);
-
-    /// <summary>A later value change of the field continues a burst unless it holds a value that must stay masked.</summary>
-    private bool ContinuesBurst(Pending p, RawEvent e) =>
-        BurstEligible(p) && e.Verb == ValueChange && e.After is not RawValue.Masked && !IsPassword(e)
-        && e.Time - p.LastTime <= BurstGap && e.Time - p.FirstTime <= MaxBurst;
 
     private static string KeyOf(RawEvent e) => $"{e.Verb}|{e.App?.Pid}|{e.Subject.Key}";
 
@@ -134,8 +51,6 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     public IReadOnlyList<FusedEvent> Push(RawEvent e)
     {
         var ready = FlushExpired(e.Time);
-        if (CutsBursts?.Invoke(e) == true) Cut(null, e.Time, false);
-        else if (e.IsCause && !IsTyping(e) && e.App is { } ca) Cut(ca.Pid, e.Time, e.Verb is "paste" or "cut");
         bool focusReturned = false;
         if (e.Verb == "focus" && e.App is { } fa)
         {
@@ -152,68 +67,19 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
                 MergeBrowserInput(p, e);
                 return ready;
             }
-            _pending.Add(new Pending(e));
         }
-        else if (!focusReturned) Place(e);
-        else _pending.Add(new Pending(e));
-        return ready;
-    }
-
-    /// <summary>Merges a report into the pending event it repeats, or starts a new one.</summary>
-    private void Place(RawEvent e)
-    {
-        var key = KeyOf(e);
-        bool value = e.Verb == ValueChange;
-        var p = _pending.LastOrDefault(x => !x.Merged.IsCause && KeyOf(x.Merged) == key
-            && (!value || SameSpan(x, e)) && (e.Time - x.FirstTime <= Window || value && ContinuesBurst(x, e)));
-        if (p != null)
+        else if (!focusReturned)
         {
-            Merge(p, e);
-            return;
-        }
-        var n = new Pending(e);
-        if (value)
-        {
-            // typing went on past MaxBurst: the burst before this one was written then
-            var cont = _pending.LastOrDefault(x => KeyOf(x.Merged) == key && x.Reports != null && BurstEligible(x) && SameSpan(x, e)
-                && e.Time > x.LastTime && e.Time - x.LastTime <= BurstGap && e.Time - x.FirstTime > MaxBurst);
-            if (cont != null)
+            var key = KeyOf(e);
+            var p = _pending.LastOrDefault(x => !x.Merged.IsCause && KeyOf(x.Merged) == key && e.Time - x.FirstTime <= Window);
+            if (p != null)
             {
-                cont.LimitCut = true;
-                n.HideBefore = true;
+                Merge(p, e);
+                return ready;
             }
-            else if (_limitCuts.TryGetValue(key, out var at) && e.Time > at && e.Time - at <= BurstGap && !CutBetween(e.App?.Pid, at, e.Time))
-                n.HideBefore = true;
         }
-        _pending.Add(n);
-    }
-
-    /// <summary>A cut at <paramref name="at"/> for a process (null: every process): value changes that already took
-    /// reports from both sides of it, or that took typing after the change the cut caused, are split again.</summary>
-    private void Cut(int? pid, DateTimeOffset at, bool writes)
-    {
-        _cuts.Add((pid, at, writes));
-        if (_cuts.Count > 256) _cuts.RemoveRange(0, _cuts.Count - 256);
-        var affected = _pending.Where(x => x.Reports is { Count: > 1 } && (pid == null || x.Merged.App?.Pid == pid)
-            && x.LastTime >= at && x.FirstTime - at <= Window).ToList();
-        foreach (var x in affected) Rebuild(x, x.Reports!);
-    }
-
-    /// <summary>Replaces a pending value change by what its reports give now (cuts known since are applied).</summary>
-    private void Rebuild(Pending x, IEnumerable<RawEvent> reports)
-    {
-        _pending.Remove(x);
-        var made = new List<Pending>();
-        foreach (var r in reports)
-        {
-            int before = _pending.Count;
-            Place(r);
-            if (_pending.Count > before) made.Add(_pending[^1]);
-        }
-        // the parts keep what was known about the start and the end of the event they were split from
-        if (made.Count == 0) return;
-        if (x.HideBefore) made[0].HideBefore = true;
-        if (x.LimitCut) made.MaxBy(p => p.LastTime)!.LimitCut = true;
+        _pending.Add(new Pending(e));
+        return ready;
     }
 
     /// <summary>True for a hook click in a browser process whose page reports arrive through a connected browser host:
@@ -243,29 +109,12 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
         var done = new List<Pending>();
         foreach (var p in _pending.OrderBy(p => p.FirstTime))
         {
-            if (now - p.FirstTime <= HoldOf(p) || BurstOpen(p, now)) break;
+            if (now - p.FirstTime <= HoldOf(p)) break;
             done.Add(p);
         }
-        foreach (var p in done)
-        {
-            _pending.Remove(p);
-            // written at MaxBurst while typing may go on: the value it has now is a state in the middle of the typing
-            if (p.Reports != null && BurstEligible(p) && now - p.LastTime <= BurstGap)
-            {
-                p.LimitCut = true;
-                _limitCuts[KeyOf(p.Merged)] = p.LastTime;
-                if (_limitCuts.Count > 1000) _limitCuts.Clear();
-            }
-        }
-        if (_cuts.Count > 0 && _pending.Count == 0) _cuts.RemoveAll(c => now - c.t > MaxBurst + Hold + BurstGap);
+        foreach (var p in done) _pending.Remove(p);
         return done.Select(ToFused).ToList();
     }
-
-    private static bool IsReadValue(RawValue? v) => v is RawValue.Plain or RawValue.Empty;
-
-    /// <summary>A typing burst that a value change coming now could still continue.</summary>
-    private bool BurstOpen(Pending p, DateTimeOffset now) =>
-        BurstEligible(p) && now - p.LastTime <= BurstGap && now - p.FirstTime <= MaxBurst;
 
     /// <summary>Emits everything (end of recording).</summary>
     public IReadOnlyList<FusedEvent> FlushAll()
@@ -276,12 +125,9 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     }
 
     /// <summary>Pausing: emits what happened before <paramref name="cutoff"/> and discards what is still held from that
-    /// moment on (the recorder notices a pause up to a second late) — also the reports from the cutoff on that a value
-    /// change starting before it took. Returns the number discarded in <paramref name="dropped"/>.</summary>
+    /// moment on (the recorder notices a pause up to a second late). Returns the number discarded in <paramref name="dropped"/>.</summary>
     public IReadOnlyList<FusedEvent> FlushBefore(DateTimeOffset cutoff, out int dropped)
     {
-        foreach (var x in _pending.Where(x => x.Reports != null && x.FirstTime < cutoff && x.LastTime >= cutoff).ToList())
-            Rebuild(x, x.Reports!.Where(r => r.Time < cutoff).ToList());
         var before = _pending.Where(p => p.FirstTime < cutoff).OrderBy(p => p.FirstTime).Select(ToFused).ToList();
         dropped = _pending.Count - before.Count;
         _pending.Clear();
@@ -294,40 +140,17 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     {
         var e = p.Merged;
         if (p.AnyComplete && e.PartialReason != null) e = e with { PartialReason = null };
-        if (p.AfterTime > e.Time) e = e with { ValueTime = p.AfterTime };
-        if (p.HideBefore) e = e with { Before = RawValue.NotReadValue };
-        if (p.LimitCut) e = e with { After = RawValue.NotReadValue };
-        if (p.Password) e = e with { Before = AsPassword(e.Before), After = AsPassword(e.After) };
         // primary (richest) source first, then the others in arrival order
         var sources = p.Sources.Distinct().OrderBy(SourceNames.RankOf).ToList();
         return new FusedEvent(e, sources, p.Count);
     }
 
-    private static RawValue? AsPassword(RawValue? v) => v is RawValue.Plain pl ? pl with { IsPassword = true } : v;
-
-    private void Merge(Pending p, RawEvent e)
+    private static void Merge(Pending p, RawEvent e)
     {
         var m = p.Merged;
         bool sameSource = !p.Reporters.Add(e.Source);
         p.Sources.Add(e.Source);
         p.Sources.AddRange(e.AlsoFrom);
-        p.Reports?.Add(e);
-        bool latest = e.Time >= p.LastTime;
-        var previousLast = p.LastTime;
-        if (latest) p.LastTime = e.Time;
-        p.Burst |= IsValueBurst(e);
-        p.Password |= IsPassword(e);
-        // the value after: the latest report's. A late report of an earlier state does not replace it; a latest report
-        // without the value (a source that did not read it) gives "not read" — unless it is another source's report of
-        // the change whose value was read (same fact, within the window)
-        RawValue? after;
-        if (!latest) after = m.After ?? e.After;
-        else if (e.After == null) after = m.After;
-        else if (!IsReadValue(e.After) && IsReadValue(m.After) && p.Reports != null
-                 && p.Reports.Exists(r => r.Source != e.Source && IsReadValue(r.After) && (e.Time - r.Time).Duration() <= Window && r.Time >= previousLast - Window))
-            after = m.After;
-        else after = e.After;
-        if (!ReferenceEquals(after, m.After)) p.AfterTime = e.Time;
         if (sameSource) p.Count += Math.Max(1, e.Count); // a repeat from the same source = coalesced; another source = fused (same fact)
         p.AnyComplete |= e.PartialReason == null;
 
@@ -356,7 +179,7 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
                 Url = s.Url ?? o.Url,
             },
             Before = m.Before ?? e.Before,
-            After = after,
+            After = e.After ?? m.After,
             PartialReason = m.PartialReason ?? e.PartialReason,
             Payload = payload,
         };

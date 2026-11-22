@@ -61,20 +61,17 @@ ISource ─┘        many writers                              one consumer tas
   (`RawEvent.Count`, e.g. a burst of typing). Fused events are held for 1.5 s (`ReorderHold`) and written in event-time
   order, so a report that arrives late — a click whose element UI Automation needed 200 ms to identify — is still
   written before the effects it caused.
-  **Typing bursts:** value changes of one field whose value was read are merged for as long as they keep coming
-  within 1.5 s of each other (`BurstGap`), so the event has the value before the burst and the value it ended with —
-  the states in between are prefixes of what was typed ("MyNumber 1234567890" on the way to a 12-digit number,
-  "sato@e" on the way to an address) that no masking rule can recognise. Value changes are never merged across a
-  *cut*: an input of the same process that is not typing (its change gets its own event and cause; a paste's or cut's
-  change is never the start of a burst), a lock / sign-out / sleep, or the value window's start or end. Each value
-  change keeps its raw reports while it is held, so a cut reported late (the hook attributes keys 150 ms late) splits
-  it again. The burst is dated at its start and holds later events until it ends; after 5 s (`MaxBurst`) it is
-  written with its value after — and the next event's value before — as not read. Its final value is text only when
-  the window covers the time it was observed too (`RawEvent.ValueTime`).
-  The recorder's own events (`source_health`, `mark`, `values_on` / `values_off`, `recording_state`) do not go through
-  fusion: they are written when they happen, so events held at that moment (by the reorder hold, a browser click
-  waiting for its page, a typing burst: up to about 6.5 s) can follow them in the file with an earlier time. Readers
-  that need time order sort by `t` (the XES export does).
+* **ValueSettle** (after fusion, before the privacy filter; `Pipeline/ValueSettle.cs`) decides whether a value typed
+  in the value window may be written as text ([privacy.md](privacy.md#value-recording-for-a-limited-time)): a `value_change` whose value
+  the privacy filter would keep as text (`PrivacyFilter.KeepsValueText`) is held until it is *settled* (no change of
+  the same field within 1.5 s of event time, or the focus left the field) or not (the next change came within 1.5 s,
+  or a cut: the window's end, a lock, a pause, the stop). A value that is not settled becomes `NotRead`; a value
+  before is kept only when it is the field's last settled value. It never merges, splits, drops or reorders events:
+  a held value holds the events after it too (at most 1.5 s of wall time), so the file stays in fusion's order. The
+  recorder's own events (`source_health`, `mark`, `values_on` / `values_off`, `recording_state`) go through it as
+  well, but not through fusion: events held by fusion at that moment (the reorder hold, a browser click waiting for
+  its page) can follow them in the file with an earlier time. Readers that need time order sort by `t` (the XES
+  export does).
 * **ElementAliases** (between fusion and the privacy filter) gives a web element seen by UI Automation and by the
   browser probe one ref ([browser.md](browser.md#one-element-identity)): it learns the probe's tabs and DOM elements as
   raw events enter the pipeline, maps each browser window to the tab it shows, matches UI Automation elements of web

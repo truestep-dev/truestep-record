@@ -385,32 +385,34 @@ public sealed class ValuePermissionTests : IDisposable
         return sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).ToList();
     }
 
-    private static string? AfterText(JsonNode e) => (string?)e["after"]?["kind"] == "Text" ? (string?)e["after"]!["text"] : null;
+    private static string? AfterText(JsonNode e) => e["after"] is JsonObject a && (string?)a["kind"] == "Text" ? (string?)a["text"] : null;
 
     [Fact]
     public async Task ValuesAreTextOnlyInsideTheWindowAndALockEndsIt()
     {
         var permission = new ValuePermission(_root);
         permission.Start(5, T0.AddSeconds(0.5));
-        var lockEvent = new RawEvent(SourceNames.Session, T0.AddSeconds(1.5), "session_lock", new RawSubject("Session"))
+        var lockEvent = new RawEvent(SourceNames.Session, T0.AddSeconds(3.0), "session_lock", new RawSubject("Session"))
         { Payload = new JsonObject { ["kind"] = "Session" } };
         // stopped once the lock has ended the window (while recording, not by the stop)
         var events = await Run(permission, sink => sink.WhenWritten(WatchedSink.Verb("values_off")),
-            Typed(0.2, "before"), Typed(1.0, "inside"), lockEvent, Typed(2.5, "after"));
+            Typed(0.2, "before"), Typed(1.0, "inside"), Typed(2.5, "late"), lockEvent, Typed(4.0, "after"));
         var verbs = events.Select(e => (string)e["verb"]!).ToList();
         int on = verbs.IndexOf("values_on"), off = verbs.IndexOf("values_off");
         Assert.True(on >= 0 && off > on, string.Join(",", verbs));
         var typed = events.Where(e => (string)e["verb"]! == "value_change").ToList();
-        Assert.Equal([null, "inside", null], typed.Select(AfterText));
-        Assert.Equal("Masked", (string)typed[2]["after"]!["kind"]!);
+        // "inside" settled (nothing followed within 1.5 s); "late" was not settled when the lock came: not read
+        Assert.Equal([null, "inside", null, null], typed.Select(AfterText));
+        Assert.Equal("NotRead", (string?)typed[2]["after"]);
+        Assert.Equal("Masked", (string)typed[3]["after"]!["kind"]!);
         Assert.Equal("session", (string)events[off]["payload"]!["reason"]!);
         Assert.Equal(T0.AddSeconds(0.5), DateTimeOffset.Parse((string)events[off]["payload"]!["since"]!, System.Globalization.CultureInfo.InvariantCulture));
         Assert.Null(permission.Read(T0.AddSeconds(3)));               // the lock deleted the file
-        Assert.False(permission.IsActive(T0.AddSeconds(1.6)));        // ended at the lock
-        Assert.True(permission.IsActive(T0.AddSeconds(1.4)));
+        Assert.False(permission.IsActive(T0.AddSeconds(3.1)));        // ended at the lock
+        Assert.True(permission.IsActive(T0.AddSeconds(2.9)));
         // the markers carry the window's own times
         Assert.Equal(T0.AddSeconds(0.5), DateTimeOffset.Parse((string)events[on]["t"]!, System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal(T0.AddSeconds(1.5), DateTimeOffset.Parse((string)events[off]["t"]!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(T0.AddSeconds(3.0), DateTimeOffset.Parse((string)events[off]["t"]!, System.Globalization.CultureInfo.InvariantCulture));
         // every event is valid against the schema (new verbs, Recording payload)
         foreach (var e in events) Assert.Empty(Repo.SchemaErrors(e));
     }

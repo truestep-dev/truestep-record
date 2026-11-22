@@ -12,6 +12,9 @@ public sealed class PipelineOptions
     /// <summary>How long fused events are held before they are written, so late reports (a click whose element UI
     /// Automation took a moment to identify, a coalesced burst of typing) are still written before their effects.</summary>
     public TimeSpan ReorderHold { get; init; } = TimeSpan.FromMilliseconds(1500);
+    /// <summary>A value typed in the value window is text only when no change of its field follows within this time
+    /// (<see cref="ValueSettle"/>).</summary>
+    public TimeSpan ValueSettleGap { get; init; } = TimeSpan.FromMilliseconds(1500);
     /// <summary>Hook clicks for which a browser host may still report the page side (see <see cref="FusionStage.WaitForPage"/>).</summary>
     public Func<RawEvent, bool>? WaitForPage { get; init; }
     /// <summary>Hook copies for which the page may still report its copy (an AI chat page; <see cref="FusionStage.WaitForPageCopy"/>).</summary>
@@ -71,13 +74,9 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         var channel = Channel.CreateBounded<RawEvent>(
             new BoundedChannelOptions(options.ChannelCapacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true },
             _ => Interlocked.Increment(ref _channelDropped));
-        var fusion = new FusionStage(options.FusionWindow, options.ReorderHold)
-        {
-            WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy,
-            ValueWindowAt = options.Privacy.ValuePermission is { } vp ? vp.IsActive : null,
-            CutsBursts = e => EndsValuePermission(e.Verb),
-        };
+        var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy };
         var privacy = new PrivacyFilter(options.Privacy);
+        var settle = new ValueSettle(privacy.KeepsValueText, options.ValueSettleGap);
         var linker = new LineageLinker();
         var identity = new ElementAliases(options.Elements);
         var enabled = new EnabledTracker(identity.AliasesOf);
@@ -115,7 +114,20 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             try { options.SaveElements!(changes); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { options.Log($"element table: {ex.Message}"); }
         }
-        void EmitAll(IEnumerable<FusedEvent> fs) { foreach (var f in fs) Emit(f); }
+        // fused events go through the value settle stage (it holds a value typed in the value window until it is known
+        // to be settled, and the events after it with it); the recorder's own events too, so the order stays
+        void EmitAll(IEnumerable<FusedEvent> fs)
+        {
+            DateTimeOffset? now = null;
+            foreach (var f in fs)
+            {
+                if (EndsValuePermission(f.Event.Verb)) foreach (var s in settle.Cut()) Emit(s); // a lock settles nothing
+                if (settle.Held == 0 && f.Event.Verb != "value_change") { Emit(f); continue; } // nothing held: at once
+                now ??= options.Clock();
+                foreach (var s in settle.Push(f, now.Value)) Emit(s);
+            }
+        }
+        void Cut() { foreach (var s in settle.Cut()) Emit(s); }
         IReadOnlyList<FusedEvent> Push(RawEvent raw)
         {
             identity.Learn(raw); // the page's elements are known before the UI Automation events of the same moment are written
@@ -124,7 +136,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             return fusion.Push(raw);
         }
         void Recorder(string verb, JsonObject payload, string kind = "Recording", string? name = null, DateTimeOffset? at = null, string? subjectRef = null) =>
-            Emit(new FusedEvent(new RawEvent(SourceNames.Recorder, at ?? options.Clock(), verb, new RawSubject(kind) { Name = name, Ref = subjectRef }) { Payload = payload }, [SourceNames.Recorder], 1));
+            EmitAll(new FusedEvent[] { new(new RawEvent(SourceNames.Recorder, at ?? options.Clock(), verb, new RawSubject(kind) { Name = name, Ref = subjectRef }) { Payload = payload }, [SourceNames.Recorder], 1) });
         void Health()
         {
             foreach (var s in sources)
@@ -145,6 +157,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         {
             if (values is not { } w) return;
             EmitAll(fusion.FlushAll()); // what was observed inside the window is written before its end
+            Cut();                      // a value typed within the last 1.5 s is not known to be settled: not read
             var end = new[] { at, w.Until, options.Values?.ExpiresAt ?? at }.Min();
             // `since` = the window's start, so the window is known even if its values_on is pruned first
             Recorder("values_off", new JsonObject
@@ -211,6 +224,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                             EmitAll(fusion.FlushBefore(since, out _));
                             while (channel.Reader.TryRead(out var late)) if (late.Time < since) EmitAll(Push(late));
                             EmitAll(fusion.FlushBefore(since, out _));
+                            Cut();
                         }
                         else EmitAll(fusion.FlushAll());
                         if (p)
@@ -241,6 +255,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                 while (_marks.TryDequeue(out var label))
                     if (!paused) Recorder("mark", new JsonObject { ["kind"] = "Mark", ["label"] = label });
                 EmitAll(fusion.FlushExpired(now));
+                if (settle.Held > 0) foreach (var s in settle.Tick(options.Clock())) Emit(s);
                 if (now - lastHealth >= options.HealthInterval) { lastHealth = now; Health(); WriteElements(options.ElementSaveBatch); }
                 else if (elements?.Pending >= options.ElementSaveBatch) WriteElements(options.ElementSaveBatch);
                 writer.Commit();
@@ -252,6 +267,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             try { await allDone.ConfigureAwait(false); } catch (Exception ex) { options.Log($"source shutdown: {ex.Message}"); }
             while (channel.Reader.TryRead(out var raw)) if (!paused) EmitAll(Push(raw));
             EmitAll(fusion.FlushAll());
+            Cut();
             var stoppedAt = options.Clock();
             owned?.End(stoppedAt); // a value permission never outlives its recording
             ValuesOff(endValues ?? "recording stopped", stoppedAt);

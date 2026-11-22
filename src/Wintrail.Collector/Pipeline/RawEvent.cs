@@ -111,10 +111,6 @@ public sealed record RawEvent(string Source, DateTimeOffset Time, string Verb, R
     /// <summary>How many occurrences this report already stands for (a source that coalesces itself, e.g. a burst of
     /// typing reported as one <c>key</c>). Becomes the event's <c>count</c>.</summary>
     public int Count { get; init; } = 1;
-    /// <summary>When the <see cref="After"/> value was observed, when that is later than <see cref="Time"/> (a typing
-    /// burst merged by the fusion stage is dated at its start and ends with a later value). Not written; the privacy
-    /// filter keeps a value as text only when the value window covers both times.</summary>
-    public DateTimeOffset? ValueTime { get; init; }
     /// <summary>True for input facts (click, double_click, right_click, key, shortcut, paste, copy, cut; see
     /// <c>Wintrail.Schema.Verbs.input</c>): the only events later effects are attributed to (causedBy), never merged.</summary>
     public bool IsCause => Wintrail.Schema.Verbs.isInput(Verb);
