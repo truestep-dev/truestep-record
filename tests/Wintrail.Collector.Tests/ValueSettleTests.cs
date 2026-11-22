@@ -12,6 +12,9 @@ namespace Wintrail.Collector.Tests;
 public class ValueSettleTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(9));
+
+    /// <summary>The pipeline's idle tick in these tests (the fake clock moves per call, not with real time).</summary>
+    internal static readonly TimeSpan FastTick = TimeSpan.FromMilliseconds(5);
     private static readonly RawApp App = new(3172, "SampleOrderApp.exe", "Order entry");
     private static readonly RawApp Other = new(4000, "other.exe", "Other");
     private static readonly RawSubject Field = new("Element") { Ref = "e18", ControlType = "Edit", AutomationId = "txtCustomer" };
@@ -74,7 +77,8 @@ public class ValueSettleTests
                 Values = window,
                 IsPaused = () => pausedSince != null && src.Written.IsCompleted,
                 PausedSince = () => pausedSince,
-                Clock = () => now = now.AddMilliseconds(600),
+                Clock = () => src.Written.IsCompleted ? now = now.AddMilliseconds(600) : now, // time runs once all is in
+                Tick = FastTick,
                 HealthInterval = health ?? TimeSpan.FromMinutes(1),
             }, watched).RunUntilAsync(until(watched, src));
         }
@@ -169,6 +173,7 @@ public class ValueSettleTests
                 Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, ValuePermission = window, HashKey = new byte[32] },
                 Values = window,
                 Clock = () => { lock (gate) return now = now.AddMilliseconds(250); },
+                Tick = FastTick,
             }, watched).RunUntilAsync(watched.WhenWritten(WatchedSink.Verb("value_change"), 3));
         }
         var all = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList();
@@ -193,12 +198,14 @@ public class ValueSettleTests
             var watched = new WatchedSink(jsonl);
             var last = watched.WhenWritten(o => (string?)o["verb"] == "value_change" && Text(o["after"]) == "12345");
             _ = last.ContinueWith(_ => writtenAt = now, TaskScheduler.Default);
-            await new RecordingPipeline([new ScriptedSource(events)], new PipelineOptions
+            var source = new ScriptedSource(events);
+            await new RecordingPipeline([source], new PipelineOptions
             {
                 RecordingId = "rec-test",
                 Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, ValuePermission = window, HashKey = new byte[32] },
                 Values = window,
-                Clock = () => now = now.AddMilliseconds(200),
+                Clock = () => source.Written.IsCompleted ? now = now.AddMilliseconds(200) : now,
+                Tick = FastTick,
             }, watched).RunUntilAsync(last);
         }
         var changes = Changes(sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList());
@@ -367,7 +374,8 @@ public class ValueSettleTests
         Assert.Empty(outp);
         outp.AddRange(s.Push(F(Typed(1.0, "sato@e", "sato@exa"))));          // reported late
         outp.AddRange(s.Advance(T0.AddSeconds(10)));
-        Assert.Equal([RawValue.NotReadValue, new RawValue.Plain("sato@example.com"), RawValue.NotReadValue], outp.Select(f => f.Event.After));
+        // the late report also unsettles the later value held when it came (a change from before it)
+        Assert.Equal([RawValue.NotReadValue, RawValue.NotReadValue, RawValue.NotReadValue], outp.Select(f => f.Event.After));
     }
 
     [Fact]
@@ -454,7 +462,7 @@ public class ValueSettleTests
         outp.AddRange(s.Push(F(Typed(1.0, "abc", "abcd"))));
         outp.AddRange(s.Push(F(Typed(0.5, "ab", "abc"))));                  // reported late
         outp.AddRange(s.Advance(T0.AddSeconds(3)));
-        Assert.Equal([new RawValue.Plain("abcd"), RawValue.NotReadValue], outp.Select(f => f.Event.After));
+        Assert.Equal([RawValue.NotReadValue, RawValue.NotReadValue], outp.Select(f => f.Event.After));   // both
         // also after the later one was written
         outp.Clear();
         outp.AddRange(s.Push(F(Typed(0.8, "abc", "abcX"))));
@@ -477,5 +485,169 @@ public class ValueSettleTests
         outp.AddRange(s.Advance(T0.AddSeconds(3)));
         Assert.Equal([RawValue.NotReadValue, new RawValue.Plain("x"), new RawValue.Plain("sato@example.com")], outp.Select(f => f.Event.After));
         Assert.False(new ValueSettle(_ => true).Holds(F(Named(0, "x") with { After = new RawValue.Label("x") })));  // a label: not held
+    }
+
+    // ---- clock steps smaller than the gap, lag onset, a stalled source ----
+
+    /// <summary>The wall clock steps back by 1.2 s (less than the gap) between two keystrokes: noticed against the
+    /// monotonic time, a cut — the intermediate value is not written.</summary>
+    [Fact]
+    public void ASmallBackStepOfTheClockIsACut()
+    {
+        var real = TimeSpan.FromSeconds(10);
+        var s = new ValueSettle(_ => true);
+        var outp = new List<FusedEvent>();
+        var wall = T0.AddSeconds(10);
+        outp.AddRange(s.Advance(wall.AddSeconds(-1.5), wall, real));
+        outp.AddRange(s.Push(F(Typed(10.0, "sato", "sato@e"))));
+        real = TimeSpan.FromSeconds(10.2); wall = T0.AddSeconds(9.0);
+        outp.AddRange(s.Advance(wall.AddSeconds(-1.5), wall, real));
+        outp.AddRange(s.Push(F(Typed(9.2, "sato@e", "sato@ex"))));
+        outp.AddRange(s.Push(F(Typed(9.6, "sato@ex", "sato@ex.com"))));
+        for (int i = 0; i < 30; i++)
+        {
+            real += TimeSpan.FromMilliseconds(250); wall += TimeSpan.FromMilliseconds(250);
+            outp.AddRange(s.Advance(wall.AddSeconds(-1.5), wall, real));
+        }
+        Assert.Equal(RawValue.NotReadValue, outp[0].Event.After);
+        Assert.DoesNotContain(outp.Take(2), f => f.Event.After is RawValue.Plain);
+        Assert.Equal(new RawValue.Plain("sato@ex.com"), outp[^1].Event.After);   // after the step: settled again
+    }
+
+    /// <summary>The wall clock steps ahead by 1.4 s in 0.4 s of real time: a cut too.</summary>
+    [Fact]
+    public void ASmallForwardStepOfTheClockIsACut()
+    {
+        var real = TimeSpan.FromSeconds(10);
+        var s = new ValueSettle(_ => true);
+        var outp = new List<FusedEvent>();
+        var wall = T0.AddSeconds(10);
+        outp.AddRange(s.Advance(wall.AddSeconds(-1.5), wall, real));
+        outp.AddRange(s.Push(F(Typed(10.0, "sato", "sato@e"))));
+        real = TimeSpan.FromSeconds(10.4); wall = T0.AddSeconds(11.8);
+        outp.AddRange(s.Advance(wall.AddSeconds(-1.5), wall, real));
+        outp.AddRange(s.Push(F(Typed(11.8, "sato@e", "sato@ex.com"))));
+        for (int i = 0; i < 30; i++)
+        {
+            real += TimeSpan.FromMilliseconds(250); wall += TimeSpan.FromMilliseconds(250);
+            outp.AddRange(s.Advance(wall.AddSeconds(-1.5), wall, real));
+        }
+        Assert.Equal(RawValue.NotReadValue, outp[0].Event.After);
+        Assert.Equal(new RawValue.Plain("sato@ex.com"), outp[^1].Event.After);
+        // time that passed is no step: 250 ms of wall clock in 250 ms of real time, with 200 ms of tolerance
+        var t = new ValueSettle(_ => true);
+        t.Advance(T0, T0, TimeSpan.Zero);
+        t.Push(F(Typed(0.1, "", "a")));
+        Assert.Empty(t.Advance(T0.AddSeconds(1.4), T0.AddSeconds(1.5), TimeSpan.FromSeconds(1.4)));
+        Assert.Equal(new RawValue.Plain("a"), Assert.Single(t.Advance(T0.AddSeconds(1.7), T0.AddSeconds(1.8), TimeSpan.FromSeconds(1.7))).Event.After);
+    }
+
+    /// <summary>A change of the field from before a held value, arriving while it is held, unsettles it.</summary>
+    [Fact]
+    public void AnEarlierChangeArrivingLateUnsettlesTheHeldValue()
+    {
+        var s = new ValueSettle(_ => true);
+        var outp = new List<FusedEvent>();
+        outp.AddRange(s.Push(F(Typed(5, "abc", "abcd"))));
+        outp.AddRange(s.Push(F(Typed(1, "ab", "abc"))));                  // 4 s earlier, arriving late
+        outp.AddRange(s.Advance(T0.AddSeconds(20)));
+        Assert.All(outp, f => Assert.Equal(RawValue.NotReadValue, f.Event.After));
+    }
+
+    /// <summary>A source on time and then lagging by 2.5 s, publishing nothing (a source that stamps right before it
+    /// writes cannot lag behind its stamps; this one does): the lag is measured when its first late event arrives, and
+    /// the intermediate values are not written as text, the final one is.</summary>
+    private sealed class OnsetSource(List<(RawEvent e, TimeSpan lag)> events, Func<DateTimeOffset> clock) : ISource
+    {
+        public string Name => SourceNames.Uia;
+        public SourceHealth Health { get; } = new();
+        public async Task RunAsync(System.Threading.Channels.ChannelWriter<RawEvent> output, CancellationToken ct)
+        {
+            int i = 0;
+            while (i < events.Count)
+            {
+                if (clock() >= events[i].e.Time + events[i].lag) { await output.WriteAsync(events[i].e, ct); i++; }
+                else await Task.Delay(2, ct);
+            }
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+    }
+
+    [Fact]
+    public async Task ALagOnsetWithoutAPublishedPendingTimeWritesNoIntermediateValue()
+    {
+        var lag = TimeSpan.FromSeconds(2.5);
+        var events = new List<(RawEvent, TimeSpan)>
+        {
+            (Typed(0, "", "1234"), TimeSpan.Zero), (Typed(0.4, "1234", "12345678"), TimeSpan.Zero),
+            (Typed(0.8, "12345678", "1234567890"), lag), (Typed(1.2, "1234567890", "1234567890123"), lag),
+        };
+        var window = Window(T0.AddMinutes(-1), TimeSpan.FromMinutes(10));
+        var now = T0; var gate = new Lock();
+        DateTimeOffset Read() { lock (gate) return now; }
+        var sw = new StringWriter();
+        using (var jsonl = new JsonlWriter(sw))
+        {
+            var watched = new WatchedSink(jsonl);
+            await new RecordingPipeline([new OnsetSource(events, Read)], new PipelineOptions
+            {
+                RecordingId = "rec-test",
+                Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, ValuePermission = window, HashKey = new byte[32] },
+                Values = window,
+                Clock = () => { lock (gate) return now = now.AddMilliseconds(100); },
+                Tick = FastTick,
+            }, watched).RunUntilAsync(watched.WhenWritten(WatchedSink.Verb("value_change"), 4));
+        }
+        var changes = Changes(sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList());
+        Assert.Equal(4, changes.Count);
+        Assert.All(changes.Take(3), c => Assert.Null(Text(c["after"])));
+        Assert.Equal("1234567890123", Text(changes[3]["after"]));
+    }
+
+    /// <summary>A source whose oldest unwritten event never moves (stuck): after the stall limit it is reported degraded
+    /// and no longer holds anything back — the events after a held value flow again, the value is not read.</summary>
+    private sealed class StuckSource(DateTimeOffset at) : ISource
+    {
+        public string Name => SourceNames.WinEvent;
+        public SourceHealth Health { get; } = new();
+        public async Task RunAsync(System.Threading.Channels.ChannelWriter<RawEvent> output, CancellationToken ct)
+        {
+            Health.OldestPending = () => at;
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+    }
+
+    [Fact]
+    public async Task AStalledSourceHoldsEventsBackOnlyUntilTheLimit()
+    {
+        var window = Window(T0.AddMinutes(-1), TimeSpan.FromMinutes(10));
+        var now = T0;
+        var evs = new List<RawEvent> { Typed(1, "", "x") };
+        for (int i = 0; i < 20; i++)
+            evs.Add(new RawEvent(SourceNames.WinEvent, T0.AddSeconds(2 + i), "title_change", new RawSubject("Window") { Ref = "w9" }) { App = App, After = new RawValue.Label("t" + i) });
+        var stuck = new StuckSource(T0.AddSeconds(0.5));
+        var sw = new StringWriter();
+        DateTimeOffset? flowing = null;
+        using (var jsonl = new JsonlWriter(sw))
+        {
+            var watched = new WatchedSink(jsonl);
+            var first = watched.WhenWritten(WatchedSink.Verb("title_change"));
+            _ = first.ContinueWith(_ => flowing = now, TaskScheduler.Default);
+            var scripted = new ScriptedSource(evs);
+            await new RecordingPipeline([scripted, stuck], new PipelineOptions
+            {
+                RecordingId = "rec-test",
+                Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, ValuePermission = window, HashKey = new byte[32] },
+                Values = window,
+                Clock = () => scripted.Written.IsCompleted ? now = now.AddMilliseconds(200) : now,
+                Tick = FastTick,
+            }, watched).RunUntilAsync(watched.WhenWritten(WatchedSink.Verb("title_change"), 20));
+        }
+        var all = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList();
+        Assert.Equal("NotRead", Kind(Assert.Single(Changes(all))["after"]));
+        Assert.Equal(20, all.Count(o => (string?)o["verb"] == "title_change"));
+        // flowing again once the source was stalled for 15 s (its oldest event at 0.5 s), not later than a tick after
+        Assert.InRange(flowing!.Value - T0, TimeSpan.FromSeconds(15.5), TimeSpan.FromSeconds(18));
+        Assert.Contains(all, o => (string?)o["verb"] == "source_health" && (string?)o["payload"]!["source"] == "WinEvent" && (string?)o["payload"]!["state"] == "Degraded");
     }
 }

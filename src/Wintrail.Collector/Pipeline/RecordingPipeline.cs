@@ -18,6 +18,12 @@ public sealed class PipelineOptions
     /// <summary>A monotonic time (the recorder: a Stopwatch): a wall clock that jumps ahead of it settles no value
     /// (<see cref="ValueSettle"/>). Null = not checked (tests drive <see cref="Clock"/> themselves).</summary>
     public Func<TimeSpan>? Monotonic { get; init; }
+    /// <summary>How long the pipeline waits for new events before an idle tick (flushes, polls, the watermark).</summary>
+    public TimeSpan Tick { get; init; } = TimeSpan.FromMilliseconds(250);
+    /// <summary>A source whose oldest stamped-but-unwritten event is older than this is stalled: it no longer holds the
+    /// watermark back (it is reported degraded), and held values are cut. Also when the watermark itself falls this far
+    /// behind the clock.</summary>
+    public TimeSpan StallLimit { get; init; } = TimeSpan.FromSeconds(15);
     /// <summary>Hook clicks for which a browser host may still report the page side (see <see cref="FusionStage.WaitForPage"/>).</summary>
     public Func<RawEvent, bool>? WaitForPage { get; init; }
     /// <summary>Hook copies for which the page may still report its copy (an AI chat page; <see cref="FusionStage.WaitForPageCopy"/>).</summary>
@@ -150,16 +156,25 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         }
         void Recorder(string verb, JsonObject payload, string kind = "Recording", string? name = null, DateTimeOffset? at = null, string? subjectRef = null) =>
             EmitAll([new(new RawEvent(SourceNames.Recorder, at ?? options.Clock(), verb, new RawSubject(kind) { Name = name, Ref = subjectRef }) { Payload = payload }, [SourceNames.Recorder], 1)]);
-        void Health()
+        void HealthOf(ISource s) =>
+            Recorder("source_health", new JsonObject
+            {
+                ["kind"] = "SourceHealth", ["source"] = s.Name, ["state"] = s.Health.State.ToString(),
+                ["dropped"] = ChannelDropped, ["errors"] = s.Health.Errors,
+                ["detail"] = s.Health.Detail,
+            }.WithoutNulls(), "Source", s.Name);
+        void Health() { foreach (var s in sources) HealthOf(s); }
+        // every raw event taken off the channel: its lag is noted (the watermark waits for a late source)
+        void Drain(Func<RawEvent, bool> keep)
         {
-            foreach (var s in sources)
-                Recorder("source_health", new JsonObject
-                {
-                    ["kind"] = "SourceHealth", ["source"] = s.Name, ["state"] = s.Health.State.ToString(),
-                    ["dropped"] = ChannelDropped, ["errors"] = s.Health.Errors,
-                    ["detail"] = s.Health.Detail,
-                }.WithoutNulls(), "Source", s.Name);
+            DateTimeOffset? at = null;
+            while (channel.Reader.TryRead(out var raw))
+            {
+                lag.Observe(raw.Time, at ??= options.Clock());
+                if (keep(raw)) EmitAll(Push(raw));
+            }
         }
+        var stalled = new HashSet<ISource>();
 
         // Which values are text is decided by event time (IValuePermission.IsActive(t) in the privacy filter); the
         // values_on / values_off events carry the window's own start and end, so readers can do the same.
@@ -170,7 +185,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         {
             if (values is not { } w) return;
             // what was observed inside the window (also what is still in the channel) is written before its end
-            if (drain) while (channel.Reader.TryRead(out var raw)) EmitAll(Push(raw));
+            if (drain) Drain(_ => true);
             EmitAll(fusion.FlushAll());
             Cut();                      // a value typed within the last 1.5 s is not known to be settled: not read
             var end = new[] { at, w.Until, options.Values?.ExpiresAt ?? at }.Min();
@@ -217,14 +232,20 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                 bool more;
                 using (var tick = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
-                    tick.CancelAfter(TimeSpan.FromMilliseconds(250));
+                    tick.CancelAfter(options.Tick);
                     try { more = await channel.Reader.WaitToReadAsync(tick.Token).ConfigureAwait(false); }
                     catch (OperationCanceledException) { more = true; } // idle tick, or stop (checked below)
                 }
                 if (ct.IsCancellationRequested) break;
                 _ = more;
 
+                // read together at the tick's start: the clock, the monotonic time, and what each source has stamped but
+                // not written yet — before the channel is drained, so an event written meanwhile is either drained now
+                // or still counted as pending
                 var now = options.Clock();
+                var real = options.Monotonic?.Invoke();
+                var pending = sources.Select(x => (source: x, oldest: x.Health.OldestPending?.Invoke())).ToList();
+                var lagBefore = lag.Max(now);
                 if (now - lastPausePoll >= TimeSpan.FromSeconds(1))
                 {
                     lastPausePoll = now;
@@ -237,7 +258,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                             // the fusion stage (1.5 s) and is discarded, not written
                             var since = PauseCutoff(options.PausedSince(), now);
                             EmitAll(fusion.FlushBefore(since, out _));
-                            while (channel.Reader.TryRead(out var late)) if (late.Time < since) EmitAll(Push(late));
+                            Drain(late => late.Time < since);
                             EmitAll(fusion.FlushBefore(since, out _));
                             Cut(upTo: since); // what was typed after the pause began is discarded: it settles nothing
                         }
@@ -270,6 +291,19 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                     lag.Observe(raw.Time, now);
                     EmitAll(Push(raw));
                 }
+                // a source stalled for longer than the limit no longer holds the watermark back: reported once, and the
+                // values held while it did are not settled
+                foreach (var (source, oldest) in pending)
+                {
+                    bool stuck = oldest is { } o && now - o > options.StallLimit;
+                    if (stuck && stalled.Add(source))
+                    {
+                        source.Health.RecordError($"stalled: its oldest event not yet written is {(now - oldest!.Value).TotalSeconds:F0} s old (no longer awaited for typed values)");
+                        HealthOf(source);
+                        Cut();
+                    }
+                    else if (!stuck) stalled.Remove(source);
+                }
                 if (endValues != null) { ValuesOff(endValues, now); endValues = null; }
                 while (_marks.TryDequeue(out var label))
                     if (!paused) Recorder("mark", new JsonObject { ["kind"] = "Mark", ["label"] = label });
@@ -277,7 +311,10 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                 // the channel is drained: the watermark — no event older than it can still come — is how far the event
                 // time has come: the clock minus the reorder hold and the largest recent lag of a source, what fusion
                 // still holds, what a source has stamped but not written yet
-                foreach (var s in settle.Advance(Watermark(now, fusion.OldestPending, lag.Max(now), sources.Select(s => s.Health.OldestPending?.Invoke())), now)) Emit(s);
+                // (not settled on the tick a source turned out to be later than estimated: what it still has is unknown)
+                var mark = Watermark(now, fusion.OldestPending, lag.Max(now), pending.Where(x => !stalled.Contains(x.source)).Select(x => x.oldest));
+                if (now - mark > options.StallLimit) Cut();          // far behind: nothing is settled, nothing waits
+                else if (lag.Max(now) <= lagBefore) foreach (var s in settle.Advance(mark, now, real)) Emit(s);
                 if (now - lastHealth >= options.HealthInterval) { lastHealth = now; Health(); WriteElements(options.ElementSaveBatch); }
                 else if (elements?.Pending >= options.ElementSaveBatch) WriteElements(options.ElementSaveBatch);
                 writer.Commit();
@@ -287,7 +324,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         {
             await stopSources.CancelAsync().ConfigureAwait(false);
             try { await allDone.ConfigureAwait(false); } catch (Exception ex) { options.Log($"source shutdown: {ex.Message}"); }
-            while (channel.Reader.TryRead(out var raw)) if (!paused) EmitAll(Push(raw));
+            Drain(_ => !paused);
             EmitAll(fusion.FlushAll());
             Cut();
             var stoppedAt = options.Clock();
@@ -369,6 +406,7 @@ internal sealed class LagTracker
 
     public void Observe(DateTimeOffset eventTime, DateTimeOffset now)
     {
+        if (now < _since) { _since = now; _max = _current = TimeSpan.Zero; } // the clock stepped back: start over
         var l = now - eventTime;
         if (l < TimeSpan.Zero) l = TimeSpan.Zero;
         if (now - _since > Memory) { _max = _current; _since = now; _current = TimeSpan.Zero; }

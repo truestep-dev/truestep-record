@@ -141,15 +141,20 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
     order (not later than one already seen for the field), or older than the time the recorder had already passed,
     is never settled. A later change decides nothing by itself: only the time does;
   * a **cut** settles nothing: when the window ends (expiry, `wintrail values --stop`, a renewal), at a lock, sign-out
-    or sleep, at a pause, at the recording's stop, and when the clock steps (back by more than 1.5 s, or ahead of the
-    time that passed), a value whose 1.5 s had not passed is written as *not read*. So **the last value typed within
-    1.5 s (plus how late the sources were) before a cut may be unrecorded**.
+    or sleep, at a pause, at the recording's stop, when the clock steps (it moved more than 0.2 s differently from the
+    time that passed, either way), and when a source has been stuck for **15 s** (it is then reported *Degraded* in
+    `source_health` and no longer waited for), a value whose 1.5 s had not passed is written as *not read*. So **the
+    last value typed within 1.5 s (plus how late the sources were) before a cut may be unrecorded**.
   * The time that decides is a **watermark**: the time before which no event can still come — the clock minus the
     reorder hold (1.5 s) and the largest delay of a source in the last minute, and no later than the oldest event the
-    fusion stage still holds or a source has stamped but not written yet (UI Automation calls can take seconds). Never
-    an event's own time, the recorder's own events (health reports, marks) or a clock that steps. A value change that
-    would be written as text is held for this decision (about 3 s, longer while a source is late), and the events
-    after it with it, so the file stays in order; nothing outside the window is held.
+    fusion stage still holds or a source has stamped but not written yet (UI Automation calls can take seconds; only
+    a source that stamps an event before it queues or processes it reports this — the WinEvent source; UI Automation
+    events are stamped right before they are written, and the browser extension sends committed values). On the tick a
+    source turns out to be later than estimated nothing is settled. Never an event's own time, the recorder's own events
+    (health reports, marks) or a clock that steps. A value change that would be written as text is held for this
+    decision (about 3 s, longer while a source is late, at most about 15 s), and the events after it with it, so the
+    file stays in order; nothing outside the window is held. A source that reports nothing and falls more than about 3
+    s behind all at once can still have a value settled before its late change arrives.
   * What is **not** covered: a pause of more than 1.5 s in the middle of a value writes the value at the pause. The
     value rule then still masks an e-mail address begun (`sato@`, `sato@e`, `sato@example.` → `[email]`; at least two
     characters before the `@` and only letters after it, so `react@18.3.1` and `3@100円` stay), but **not** a part of

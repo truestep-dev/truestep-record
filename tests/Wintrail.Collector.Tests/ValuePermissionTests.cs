@@ -379,6 +379,7 @@ public sealed class ValuePermissionTests : IDisposable
                 RecordingId = "rec-x",
                 Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, ValuePermission = permission },
                 Clock = () => now = now.AddMilliseconds(200),
+                Tick = ValueSettleTests.FastTick,
                 Values = permission,
             }, writer).RunUntilAsync(Task.WhenAll(src.Written, until(writer)));
         }

@@ -27,11 +27,19 @@ namespace Wintrail.Collector.Pipeline;
 public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap = null, Func<RawEvent, string>? fieldOf = null,
     Func<TimeSpan>? elapsed = null)
 {
-    /// <summary>A monotonic time (e.g. a Stopwatch's elapsed time): a watermark that moves ahead of it by more than
-    /// <see cref="Gap"/> is a step of the wall clock, not time that passed, and settles nothing (a cut). Null = not
-    /// checked.</summary>
+    /// <summary>A monotonic time (e.g. a Stopwatch's elapsed time), when <see cref="Advance"/> is not given one: a wall
+    /// clock that moves differently from it by more than <see cref="StepTolerance"/> has stepped, and settles nothing (a
+    /// cut). Null and not given = only a backward step by more than <see cref="Gap"/> is noticed.</summary>
     private readonly Func<TimeSpan>? _elapsed = elapsed;
-    private TimeSpan _lastElapsed;
+    private TimeSpan? _lastElapsed;
+
+    /// <summary>How far the wall clock may move differently from the monotonic time between two ticks before it counts as
+    /// a step.</summary>
+    public static readonly TimeSpan StepTolerance = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>Raised by a step of the clock backwards: what is known about the fields' latest times is from the old
+    /// clock.</summary>
+    private int _epoch;
 
     /// <summary>A value is settled when the event time passes it by more than this with no change of its field. Fusion
     /// dates a coalesced event at its first report (later ones within 300 ms join it), so the gap after the last
@@ -55,7 +63,7 @@ public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap 
     }
 
     /// <summary>Per field: its last settled value (null: none known) and the latest time of a change seen.</summary>
-    private sealed record FieldState(string? Settled, DateTimeOffset Latest);
+    private sealed record FieldState(string? Settled, DateTimeOffset Latest, int Epoch);
 
     private readonly Queue<Item> _queue = new();
     private readonly LruCache<string, FieldState> _fields = new(10_000);
@@ -85,11 +93,11 @@ public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap 
         {
             var key = FieldOf(e);
             var state = _fields.GetValueOrDefault(key);
-            outOfOrder = state != null && e.Time <= state.Latest
+            outOfOrder = state != null && state.Epoch == _epoch && e.Time <= state.Latest
                 || _queue.Any(x => x.Field == key && x.Event.Event.Time >= e.Time);
             foreach (var x in _queue)
-                if (x.Settled == null && x.Field == key && e.Time >= x.Event.Event.Time && e.Time - x.Event.Event.Time <= Gap)
-                    x.Settled = false;                                   // the field changed again within the gap
+                if (x.Settled == null && x.Field == key && e.Time - x.Event.Event.Time <= Gap)
+                    x.Settled = false;   // the field changed again within the gap (or a change from before it came late)
             if (Holds(f)) field = key;
             else Note(key, null, e.Time);                                // a value not kept as text: nothing settled
         }
@@ -101,21 +109,26 @@ public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap 
         return Release();
     }
 
-    /// <summary>The pipeline's watermark: no event older than <paramref name="watermark"/> can still come. A step of the
-    /// wall clock <paramref name="wall"/> (default: the watermark) — back by more than <see cref="Gap"/>, or ahead of
-    /// the monotonic time by more than it — is a cut: time that did not pass settles nothing. A watermark that moves
+    /// <summary>The pipeline's watermark: no event older than <paramref name="watermark"/> can still come.
+    /// <paramref name="wall"/> (default: the watermark) and <paramref name="real"/> (default: the monotonic time given
+    /// to the constructor) are read together at the tick: a wall clock that moved differently from the monotonic time by
+    /// more than <see cref="StepTolerance"/> — either way — has stepped, and that is a cut: time that did not pass
+    /// settles nothing (without a monotonic time: a step back by more than <see cref="Gap"/>). A watermark that moves
     /// back (a source turned out to be late) is not a step: the stage follows it (less is known to be over).</summary>
-    public IReadOnlyList<FusedEvent> Advance(DateTimeOffset watermark, DateTimeOffset? wall = null)
+    public IReadOnlyList<FusedEvent> Advance(DateTimeOffset watermark, DateTimeOffset? wall = null, TimeSpan? real = null)
     {
-        var real = _elapsed?.Invoke() ?? TimeSpan.Zero;
+        real ??= _elapsed?.Invoke();
         var w = wall ?? watermark;
         if (_lastWall != DateTimeOffset.MinValue)
         {
-            bool back = w < _lastWall - Gap;
-            bool ahead = _elapsed != null && w - _lastWall > real - _lastElapsed + Gap;
-            if (back || ahead)
+            var moved = w - _lastWall;
+            bool stepped = real is { } now && _lastElapsed is { } then
+                ? (moved - (now - then)).Duration() > StepTolerance
+                : moved < -Gap;
+            if (stepped)
             {
                 var cut = Cut();
+                if (moved < TimeSpan.Zero) _epoch++;   // the fields' latest times are from the old clock
                 _clock = watermark;
                 _lastWall = w;
                 _lastElapsed = real;
@@ -175,6 +188,6 @@ public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap 
     private void Note(string field, string? settled, DateTimeOffset t)
     {
         var old = _fields.GetValueOrDefault(field);
-        _fields.Set(field, new FieldState(settled, old != null && old.Latest > t ? old.Latest : t), out _);
+        _fields.Set(field, new FieldState(settled, old != null && old.Epoch == _epoch && old.Latest > t ? old.Latest : t, _epoch), out _);
     }
 }

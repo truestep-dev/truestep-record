@@ -124,8 +124,8 @@ public sealed class WinEventSource(DesktopContext context) : ISource
     /// seconds), else the head of the queue (<see cref="SourceHealth.OldestPending"/>).</summary>
     private DateTimeOffset? OldestPending()
     {
-        lock (_inFlightLock) if (_inFlight is { } t) return t;
-        return _facts.Reader.TryPeek(out var head) ? head.T : null;
+        lock (_inFlightLock) // with the enrichment thread's peek-and-take: never between the two
+            return _inFlight ?? (_facts.Reader.TryPeek(out var head) ? head.T : null);
     }
 
     private void Enrich(ChannelWriter<RawEvent> output, UiaWorker worker, CancellationToken ct)
@@ -139,9 +139,16 @@ public sealed class WinEventSource(DesktopContext context) : ISource
                 if (!reader.WaitToReadAsync(CancellationToken.None).AsTask().GetAwaiter().GetResult()) break;
             }
             catch (ChannelClosedException) { break; }
-            while (reader.TryRead(out var f))
+            while (true)
             {
-                lock (_inFlightLock) _inFlight = f.T;
+                // the head becomes "in flight" before it leaves the queue: OldestPending never misses it in between
+                Fact f;
+                lock (_inFlightLock)
+                {
+                    if (!reader.TryPeek(out var head)) break;
+                    _inFlight = head.T;
+                    if (!reader.TryRead(out f)) { _inFlight = null; break; }
+                }
                 try
                 {
                     foreach (var e in Process(f, worker)) output.TryWrite(e);
