@@ -317,6 +317,7 @@ public class ReplayFactsTests
         Assert.False(DialogFacts.IsMessageBox(false, false, ["Button", "Static"]));    // neither
         foreach (var input in new[] { "Edit", "ComboBoxEx32", "SysDateTimePick32", "RichEdit20A", "RICHEDIT50W", "msctls_updown32", "SysIPAddress32", "SysListView32" })
             Assert.False(DialogFacts.IsMessageBox(false, true, ["Button", input]), input);  // a form
+        Assert.False(DialogFacts.IsMessageBox(iconStatic: true, okCancel: true, ["Button", "#32770"]));  // a property sheet
     }
 
     [Fact]

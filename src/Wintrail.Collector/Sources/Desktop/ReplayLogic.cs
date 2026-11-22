@@ -378,9 +378,14 @@ public static class DialogFacts
         string.Equals(className, "Static", StringComparison.OrdinalIgnoreCase) && (style & SS_TYPEMASK) == SS_ICON;
 
     /// <summary>A standard dialog is a message box when it has the icon static (<see cref="IsIconStatic"/>), or an OK /
-    /// Cancel control and none of the <see cref="InputControlClasses"/> among its children.</summary>
-    public static bool IsMessageBox(bool iconStatic, bool okCancel, IEnumerable<string> childClasses) =>
-        iconStatic || okCancel && !childClasses.Any(InputControlClasses.Contains);
+    /// Cancel control and none of the <see cref="InputControlClasses"/> among its children — never when a child is a
+    /// dialog itself (a property sheet's page).</summary>
+    public static bool IsMessageBox(bool iconStatic, bool okCancel, IEnumerable<string> childClasses)
+    {
+        var classes = childClasses.ToList();
+        if (classes.Contains("#32770")) return false; // a property sheet: its pages are dialogs of their own
+        return iconStatic || okCancel && !classes.Any(InputControlClasses.Contains);
+    }
 
     /// <summary>
     /// The default button of a standard dialog: the one <c>DM_GETDEFID</c> named; else, for a message box (it has the
