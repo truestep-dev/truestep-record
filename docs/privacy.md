@@ -129,6 +129,44 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   ("20261201004212345") are one group and checked as a whole: a long order number is masked only if, as a whole, it
   has a valid check digit (about one in ten 13–19-digit numbers does). Numbers of up to 11 digits are never masked. Everything else — titles, labels, dialog texts, paths, and values of `--allow-values` applications —
   keeps the label rule (`[number]` for 7+ digit runs), in and out of the window.
+* **Only settled values.** While a field is typed in, its value passes through prefixes of the final value
+  ("MyNumber 1234567890" is 10 of a My Number's 12 digits, "sato@e" is the start of an address), which the value rule
+  cannot recognise as what they will become. So inside the window a typed value is written as text only once it is
+  **settled**: no further change of the same field (same application process, element and kind of change — a value
+  change, or a name change of an edit / document element whose name is its content) came within **1.5 s** of event
+  time. Moving the focus away does not settle a value (focus moves briefly while typing); the time does. The 1.5 s
+  are counted from the time an event is dated at, its first report: changes within 300 ms are one event, so the gap
+  after the last keystroke it stands for can be about 1.2 s. The events themselves are not changed — every
+  `value_change` is written, with its time, its cause and its lineage — only a value that is not settled is written
+  as *not read*:
+  * the value after is text only when settled; the value before is text only when it is the field's last settled
+    value (or the field had no change at all before, inside or outside the window: its value from before — unless the
+    recorder has had to forget fields, after 10,000 of them: then a field it does not know is unknown, *not read*);
+  * a change of the field at the same time or within 1.5 s after (typing, Enter or an IME commit followed by more
+    typing, Delete, Ctrl+Z, a paste followed by typing) makes the value before it *not read*; a change reported out of
+    order (not later than one already seen for the field), or older than the time the recorder had already passed,
+    is never settled. A later change decides nothing by itself: only the time does;
+  * a **cut** settles nothing: when the window ends (expiry, `wintrail values --stop`, a renewal), at a lock, sign-out
+    or sleep, at a pause, at the recording's stop, when the clock steps (it moved more than 0.2 s differently from the
+    time that passed, either way), and when a source has been stuck for **15 s** (it is then reported *Degraded* in
+    `source_health` and no longer waited for), a value whose 1.5 s had not passed is written as *not read*. So **the
+    last value typed within 1.5 s (plus how late the sources were) before a cut may be unrecorded**.
+  * The time that decides is a **watermark**: the time before which no event can still come — the clock minus the
+    reorder hold (1.5 s) and the largest delay of a source in the last minute, and no later than the oldest event the
+    fusion stage still holds or a source has stamped but not written yet (UI Automation calls can take seconds; only
+    a source that stamps an event before it queues or processes it reports this — the WinEvent source; UI Automation
+    events are stamped right before they are written, and the browser extension sends committed values). On the tick a
+    source turns out to be later than estimated nothing is settled. Never an event's own time, the recorder's own events
+    (health reports, marks) or a clock that steps. A value change that would be written as text is held for this
+    decision (about 3 s, longer while a source is late, at most about 15 s), and the events after it with it, so the
+    file stays in order; nothing outside the window is held. A source that reports nothing and falls more than about 3
+    s behind all at once can still have a value settled before its late change arrives.
+  * What is **not** covered: a pause of more than 1.5 s in the middle of a value writes the value at the pause. The
+    value rule then still masks an e-mail address begun (`sato@`, `sato@e`, `sato@example.` → `[email]`; at least two
+    characters before the `@` and only letters after it, so `react@18.3.1` and `3@100円` stay), but **not** a part of
+    a card or My Number: up to 11 digits, and digit groups without a valid check digit (`4111 1111`,
+    `2026 1122 0000`), cannot be told from order numbers, dates or amounts and are kept as typed. `--allow-values`
+    applications keep their values as before (the label rule, not held).
 * **Stored like everything else** — encrypted in `wintrail.db` — but kept for **7 days** only
   (`--value-retain-days`). Every event that holds something kept only because of the window — a value as text, page
   text from the browser (alerts, validation and dialog messages), names the browser probe takes from page content —

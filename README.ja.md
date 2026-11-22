@@ -92,6 +92,7 @@ wintrail report quality [--lang ja|en] [--json] [--then <program>]   # 観測が
 wintrail lineage --excel "ブック!シート!B3" | --seq <n> | --ref <eNN> [--lang ja|en] [--json]   # 値の出どころ
 wintrail feedback                     # コンテキストパックで外した・編集した内容
 wintrail values --for 15 | --stop     # 入力値を期間限定で文字のまま記録（実行中の記録に対して）
+wintrail --version                    # バージョン（-V も可）
 wintrail browser install|uninstall|status   # ブラウザー拡張のネイティブホスト（Chrome / Edge）
 ```
 

@@ -677,11 +677,42 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
         let at = c.bySeq.TryFind f.seq |> Option.map (fun e -> hms e.t) |> Option.defaultValue ""
         items.Add(item "now.fg" Basis.Observed (tr c.lang $"前面のアプリ: {exe}{t}（{at} から）" $"Foreground application: {exe}{t} (since {at})") [ f.seq ] (prio c "now" 900))
     | None -> ()
-    let fgExe = snap.foreground |> Option.bind (fun f -> f.app) |> Option.map (fun a -> a.exe)
-    let fgSeq = snap.foreground |> Option.map (fun f -> f.seq) |> Option.defaultValue 0L
+    // the keyboard focus belongs to the window in front: a focus in another window (the shell's tray overflow — also
+    // while an Explorer window is in front, the same process —, a menu that took no foreground event, a stale focus
+    // from before the foreground change) is not shown. An element whose window is known must be in the foreground
+    // window (also an element of a child process hosted in it, e.g. WebView2); one without, in its process.
+    let inForeground (f: FocusInfo) =
+        match snap.foreground with
+        | None -> true
+        | Some g ->
+            match f.subject.topLevelRef, g.subject.ref with
+            // a web page's element lives in a tab (`t…`), not in a window (the events do not say which window shows which
+            // tab): it is in front when its browser process is, and the focus happened after that window came to the
+            // front — by time, not by record number (the extension's events are written seconds late); one stamped before
+            // that does not count — or the browser has no other window (a page focus happens only in the window in front)
+            | Some top, Some _ when top.StartsWith "t" ->
+                match g.app, f.app with
+                | Some fg, Some a when a.pid = fg.pid ->
+                    let windows =
+                        c.all
+                        |> List.filter (fun e -> e.verb = "foreground" && e.app |> Option.exists (fun x -> x.pid = fg.pid))
+                        |> List.choose (fun e -> e.subject.ref)
+                        |> List.distinct
+                    let timeOf seq = c.bySeq.TryFind seq |> Option.map (fun e -> e.t)
+                    let after =
+                        match timeOf f.seq, timeOf g.seq with
+                        | Some ft, Some gt -> ft >= gt
+                        | _ -> f.seq > g.seq
+                    after || windows.Length <= 1
+                | _ -> false
+            | Some top, Some fg -> top = fg
+            | _ ->
+                match g.app, f.app with
+                | Some fg, Some a -> a.pid = fg.pid
+                | None, _ -> true
+                | Some _, None -> false
     match snap.focus with
-    // a focus older than the foreground change, in another application, is stale
-    | Some f when f.subject.kind = SubjectKind.Element && (f.seq >= fgSeq || (f.app |> Option.map (fun a -> a.exe)) = fgExe) ->
+    | Some f when f.subject.kind = SubjectKind.Element && inForeground f ->
         let exe = f.app |> Option.map (fun a -> " (" + a.exe + ")") |> Option.defaultValue ""
         let el = elementPhrase c.els f.subject
         if el <> "" then

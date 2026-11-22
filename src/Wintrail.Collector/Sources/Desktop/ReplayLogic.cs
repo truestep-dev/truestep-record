@@ -246,14 +246,23 @@ public sealed class BusyTracker(TimeSpan? minimum = null)
     }
 }
 
+/// <summary>What the W5 queries found about a standard dialog: its icon and the button <c>DM_GETDEFID</c> named (null
+/// when none or not known), whether <c>DM_GETDEFID</c> answered, and whether it looks like a message box (the icon
+/// static, or an OK / Cancel control).</summary>
+public readonly record struct DialogQuery(string? Icon, string? DefaultButton, bool DefIdAnswered = false, bool MessageBox = false);
+
 /// <summary>
 /// W5 facts about a standard dialog (<c>#32770</c>), from queries that change nothing: the message box icon (the icon
-/// static control's icon, <c>STM_GETICON</c>, compared with the system's shared icons) and the default button
-/// (<c>DM_GETDEFID</c> → the control id → its text). Pure parts.
+/// static control's icon, <c>STM_GETICON</c>, compared with the system's shared icons — by handle, else by its
+/// picture) and the default button (<c>DM_GETDEFID</c> → the control id → its text; a dialog with a single button:
+/// that button). Pure parts.
 /// </summary>
 public static class DialogFacts
 {
-    public const uint DM_GETDEFID = 0x0400, STM_GETICON = 0x0171;
+    public const uint DM_GETDEFID = 0x0400, STM_GETICON = 0x0171, STM_GETIMAGE = 0x0173;
+    public const int IMAGE_ICON = 1;
+    /// <summary>Icons are compared as pictures of this size (pixels per side).</summary>
+    public const int IconSize = 32;
     public const int DC_HASDEFID = 0x534B;
     /// <summary>The control id of a message box's icon static.</summary>
     public const int MessageBoxIconId = 0x14;
@@ -289,4 +298,108 @@ public static class DialogFacts
     /// handle → name), else null.</summary>
     public static string? IconName(nint icon, IReadOnlyDictionary<nint, string> systemIcons) =>
         icon != 0 && systemIcons.TryGetValue(icon, out var name) ? name : null;
+
+    /// <summary>A picture further than this from every system icon (mean difference per colour channel, 0–255) is a
+    /// custom icon.</summary>
+    public const double MaxIconDistance = 12;
+
+    /// <summary>The nearest system icon must be nearer than the next one by at least this much.</summary>
+    public const double IconMargin = 4;
+
+    /// <summary>Information and Question are both a blue disc and differ only in the glyph: between the two the nearest
+    /// must be nearer by at least this much and at most half as far as the other (no icon rather than the wrong one).</summary>
+    public const double InfoQuestionMargin = 8;
+
+    /// <summary>The distance of a picture to each system icon of the same size (<see cref="Distance"/>), in the order
+    /// given. For <see cref="NearestIcon"/> and the diagnostics log.</summary>
+    public static List<(string name, double distance)> IconDistances(ReadOnlySpan<uint> picture, IReadOnlyList<(string name, uint[] pixels)> systemIcons)
+    {
+        var list = new List<(string, double)>();
+        if (picture.IsEmpty) return list;
+        foreach (var (name, pixels) in systemIcons)
+            if (pixels.Length == picture.Length) list.Add((name, Distance(picture, pixels)));
+        return list;
+    }
+
+    /// <summary>
+    /// The system icon a picture shows, when it shows one: a message box does not have to show the very icon handle
+    /// <c>LoadIcon</c> returns (it may load its own copy, at its own size), so the icon is drawn at its own size on white
+    /// and compared, pixel by pixel, with the system icons loaded at that size and drawn the same way
+    /// (<paramref name="systemIcons"/>: name → 0xRRGGBB pixels). The nearest wins when it is within
+    /// <see cref="MaxIconDistance"/> and clearly nearer than the next (<see cref="IconMargin"/>; between Information and
+    /// Question <see cref="InfoQuestionMargin"/> and half the distance); else null.
+    /// </summary>
+    public static string? NearestIcon(ReadOnlySpan<uint> picture, IReadOnlyList<(string name, uint[] pixels)> systemIcons) =>
+        NearestIcon(IconDistances(picture, systemIcons));
+
+    public static string? NearestIcon(IReadOnlyList<(string name, double distance)> distances)
+    {
+        if (distances.Count == 0) return null;
+        var sorted = distances.OrderBy(d => d.distance).ToList();
+        var (best, bestD) = sorted[0];
+        double secondD = sorted.Count > 1 ? sorted[1].distance : double.MaxValue;
+        if (bestD > MaxIconDistance || secondD - bestD < IconMargin) return null;
+        bool discs = sorted.Count > 1 && best is "Information" or "Question" && sorted[1].name is "Information" or "Question";
+        if (discs && (secondD - bestD < InfoQuestionMargin || secondD < 2 * bestD)) return null;
+        return best;
+    }
+
+    /// <summary>A diagnostics line (no content: the icon size and the distances) for calibrating the thresholds.</summary>
+    public static string IconDiagnostic(int size, bool byHandle, IReadOnlyList<(string name, double distance)> distances, string? result) =>
+        $"dialog icon: size={size} byHandle={byHandle} " +
+        string.Join(" ", distances.Select(d => $"{d.name}={d.distance.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)}")) +
+        $" -> {result ?? "none"}";
+
+    /// <summary>Mean absolute difference per colour channel (R, G, B) of two pictures of the same size.</summary>
+    public static double Distance(ReadOnlySpan<uint> a, ReadOnlySpan<uint> b)
+    {
+        long sum = 0;
+        for (int i = 0; i < a.Length; i++)
+        {
+            uint x = a[i], y = b[i];
+            sum += Math.Abs((int)((x >> 16) & 0xFF) - (int)((y >> 16) & 0xFF))
+                 + Math.Abs((int)((x >> 8) & 0xFF) - (int)((y >> 8) & 0xFF))
+                 + Math.Abs((int)(x & 0xFF) - (int)(y & 0xFF));
+        }
+        return a.Length == 0 ? 0 : sum / (3.0 * a.Length);
+    }
+
+    /// <summary>Child window classes that make a standard dialog a form rather than a message box.</summary>
+    public static readonly IReadOnlySet<string> InputControlClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Edit", "ListBox", "ComboBox", "ComboBoxEx32", "SysListView32", "SysTreeView32", "SysDateTimePick32",
+        "RichEdit20A", "RichEdit20W", "RICHEDIT50W", "msctls_updown32", "SysIPAddress32",
+    };
+
+    private const int SS_TYPEMASK = 0x1F, SS_ICON = 0x03;
+
+    /// <summary>A message box's icon control: a <c>Static</c> with the <c>SS_ICON</c> style.</summary>
+    public static bool IsIconStatic(string? className, int style) =>
+        string.Equals(className, "Static", StringComparison.OrdinalIgnoreCase) && (style & SS_TYPEMASK) == SS_ICON;
+
+    /// <summary>A standard dialog is a message box when it has the icon static (<see cref="IsIconStatic"/>), or an OK /
+    /// Cancel control and none of the <see cref="InputControlClasses"/> among its children — never when a child is a
+    /// dialog itself (a property sheet's page).</summary>
+    public static bool IsMessageBox(bool iconStatic, bool okCancel, IEnumerable<string> childClasses)
+    {
+        var classes = childClasses.ToList();
+        if (classes.Contains("#32770")) return false; // a property sheet: its pages are dialogs of their own
+        return iconStatic || okCancel && !classes.Any(InputControlClasses.Contains);
+    }
+
+    /// <summary>
+    /// The default button of a standard dialog: the one <c>DM_GETDEFID</c> named; else, for a message box (it has the
+    /// icon static, or an OK / Cancel control and no input controls, <see cref="InputControlClasses"/>) whose
+    /// <c>DM_GETDEFID</c> answered without naming a control (an OK-only box: its OK button is IDCANCEL), its single
+    /// button — which Enter presses. Not when the children were cut at <see cref="DesktopEvents.MaxDialogItems"/> or a
+    /// button has no name (the one named button might not be the only one).
+    /// </summary>
+    public static string? DefaultButton(DialogQuery q, IReadOnlyCollection<DialogChild> children)
+    {
+        if (!string.IsNullOrWhiteSpace(q.DefaultButton)) return q.DefaultButton;
+        if (!q.DefIdAnswered || !q.MessageBox || children.Count > DesktopEvents.MaxDialogItems) return null;
+        var buttons = children.Where(c => c.ControlTypeId == UiaIds.ButtonType).ToList();
+        if (buttons.Exists(b => string.IsNullOrWhiteSpace(b.Name))) return null;
+        return buttons.Count == 1 ? buttons[0].Name : null;
+    }
 }

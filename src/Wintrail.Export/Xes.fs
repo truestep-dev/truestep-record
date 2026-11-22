@@ -34,8 +34,13 @@ let activity (e: Event) =
 /// events before the first foreground form the trace `<recording>:start`. Everything in between belongs to the stint,
 /// whatever its process (a session lock while Excel is in front is part of the Excel stint).
 /// Day: one trace per local date of the event time (`<recording>:yyyy-MM-dd`).
+/// Which trace an event belongs to follows recording order (`seq`); within a trace the events are then put in time
+/// order (ties keep recording order), as XES requires: a source can report an event after events with a later time
+/// (Excel's COM events arrive late, the recorder stamps its own events on arrival).
 let traces (options: Options) (events: Event list) : Trace list =
     let events = Common.select options events
+    let inTimeOrder (t: Trace) =
+        { t with events = t.events |> List.sortBy (fun e -> e.t.UtcTicks, e.seq) }
     match options.caseNotion with
     | CaseNotion.Day ->
         events
@@ -44,7 +49,8 @@ let traces (options: Options) (events: Event list) : Trace list =
             let session = (List.head evs).session
             { id = $"{session}:{day}"
               attributes = [ "day", XValue.String day ]
-              events = evs })
+              events = evs }
+            |> inTimeOrder)
     | CaseNotion.Window ->
         let foregroundRef (e: Event) =
             match e.verb, e.subject.kind, e.subject.ref with
@@ -76,7 +82,7 @@ let traces (options: Options) (events: Event list) : Trace list =
         events
         |> List.fold folder []
         |> List.rev
-        |> List.map (fun (_, t) -> { t with events = List.rev t.events })
+        |> List.map (fun (_, t) -> inTimeOrder { t with events = List.rev t.events })
 
 let private eventAttributes (e: Event) : (string * XValue) list =
     [ yield "concept:name", XValue.String(activity e)

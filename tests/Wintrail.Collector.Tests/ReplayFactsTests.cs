@@ -244,6 +244,82 @@ public class ReplayFactsTests
         Assert.Null(DialogFacts.IconName(0, icons));
     }
 
+    /// <summary>A message box may show its own copy of a system icon (another handle, another size): the icon is told
+    /// by its picture, the nearest system icon when it is clearly the nearest.</summary>
+    [Fact]
+    public void MessageBoxIconFromItsPicture()
+    {
+        const int n = DialogFacts.IconSize * DialogFacts.IconSize;
+        static uint[] Disc(uint colour, uint glyph, int glyphFrom, int glyphTo)
+        {
+            var p = new uint[n];
+            for (int i = 0; i < n; i++) p[i] = i % 32 is > 4 and < 28 && i / 32 is > 4 and < 28 ? colour : 0xFFFFFF;
+            for (int i = glyphFrom; i < glyphTo; i++) p[i] = glyph;
+            return p;
+        }
+        var warning = Disc(0xFFCC00, 0x000000, 400, 440);
+        var error = Disc(0xE81123, 0xFFFFFF, 400, 440);
+        var information = Disc(0x0063B1, 0xFFFFFF, 300, 340);
+        var question = Disc(0x0063B1, 0xFFFFFF, 600, 640);
+        List<(string, uint[])> system = [("Error", error), ("Question", question), ("Warning", warning), ("Information", information)];
+
+        // the same artwork drawn from another copy: a little off everywhere
+        var copy = warning.Select(px => px == 0xFFFFFF ? px : px ^ 0x000101).ToArray();
+        Assert.Equal("Warning", DialogFacts.NearestIcon(copy, system));
+        Assert.Equal("Question", DialogFacts.NearestIcon(question, system));
+        Assert.Equal("Information", DialogFacts.NearestIcon(information, system));
+        // a custom icon (far from all) and a picture between two (no clear nearest): unknown
+        Assert.Null(DialogFacts.NearestIcon(Disc(0x00A000, 0xFFFFFF, 0, 0), system));
+        var between = information.Select((px, i) => i is >= 300 and < 340 ? 0x7FB1D8u : i is >= 600 and < 640 ? 0x7FB1D8u : px).ToArray();
+        Assert.Null(DialogFacts.NearestIcon(between, system));
+        Assert.Null(DialogFacts.NearestIcon([], system));
+        Assert.Equal(0, DialogFacts.Distance(warning, warning));
+        // between Information and Question (a blue disc each) the nearest must be clearly nearer: else no icon
+        Assert.Equal("Question", DialogFacts.NearestIcon([("Information", 10.0), ("Question", 1.0), ("Warning", 40.0), ("Error", 40.0)]));
+        Assert.Null(DialogFacts.NearestIcon([("Information", 7.0), ("Question", 2.0), ("Warning", 40.0), ("Error", 40.0)]));   // margin 5 < 8
+        Assert.Null(DialogFacts.NearestIcon([("Information", 11.0), ("Question", 6.0), ("Warning", 40.0), ("Error", 40.0)]));  // not half as far
+        Assert.Equal("Warning", DialogFacts.NearestIcon([("Information", 30.0), ("Question", 31.0), ("Warning", 2.0), ("Error", 6.5)]));
+        Assert.StartsWith("dialog icon: size=48 byHandle=False Information=10.0 Question=1.0 -> Question",
+            DialogFacts.IconDiagnostic(48, false, [("Information", 10.0), ("Question", 1.0)], "Question"));
+        Assert.Equal(255, DialogFacts.Distance([0x000000u], [0xFFFFFFu]));
+    }
+
+    /// <summary>A message box with only OK reports no default id that names a control (its OK button is IDCANCEL):
+    /// its single button is its default — only for a message box whose DM_GETDEFID answered, and only when every
+    /// button is known.</summary>
+    [Fact]
+    public void SingleButtonOfAMessageBoxIsItsDefault()
+    {
+        var box = new DialogQuery(null, null, DefIdAnswered: true, MessageBox: true);
+        DialogChild[] ok = [new(UiaIds.ButtonType, "OK"), new(UiaIds.TextType, "Enter a customer name")];
+        DialogChild[] yesNo = [new(UiaIds.ButtonType, "Yes"), new(UiaIds.ButtonType, "No")];
+        Assert.Equal("OK", DialogFacts.DefaultButton(box, ok));
+        Assert.Equal("No", DialogFacts.DefaultButton(box with { DefaultButton = "No" }, yesNo));
+        Assert.Null(DialogFacts.DefaultButton(box, yesNo));
+        Assert.Null(DialogFacts.DefaultButton(box with { DefIdAnswered = false }, ok));   // DM_GETDEFID timed out
+        Assert.Null(DialogFacts.DefaultButton(box with { MessageBox = false }, ok));      // another kind of dialog
+        Assert.Null(DialogFacts.DefaultButton(box, [.. ok, new(UiaIds.ButtonType, " ")])); // a button without a name
+        var many = Enumerable.Range(0, DesktopEvents.MaxDialogItems).Select(i => new DialogChild(UiaIds.TextType, "t" + i)).Append(ok[0]).ToList();
+        Assert.Null(DialogFacts.DefaultButton(box, many));                                // cut at the item limit
+        Assert.Equal("OK", (string?)DesktopEvents.DialogPayload("Input error", "#32770", ok, App, true, box)["defaultButton"]);
+        Assert.Null(DesktopEvents.DialogPayload("Input error", "#32770", ok, App, true)["defaultButton"]);   // not queried
+        Assert.Null(DesktopEvents.DialogPayload("Save", "NUIDialog", ok, App, true, box)["defaultButton"]);  // only #32770
+    }
+
+    [Fact]
+    public void AMessageBoxIsTheIconStaticOrOkCancelWithoutInputControls()
+    {
+        Assert.True(DialogFacts.IsIconStatic("Static", 0x50020003));         // WS_CHILD|WS_VISIBLE|SS_ICON
+        Assert.False(DialogFacts.IsIconStatic("Static", 0x50020000));        // SS_LEFT: a text
+        Assert.False(DialogFacts.IsIconStatic("Button", 0x50010003));
+        Assert.True(DialogFacts.IsMessageBox(iconStatic: true, okCancel: false, ["Static", "Edit"]));
+        Assert.True(DialogFacts.IsMessageBox(false, true, ["Button", "Static"]));
+        Assert.False(DialogFacts.IsMessageBox(false, false, ["Button", "Static"]));    // neither
+        foreach (var input in new[] { "Edit", "ComboBoxEx32", "SysDateTimePick32", "RichEdit20A", "RICHEDIT50W", "msctls_updown32", "SysIPAddress32", "SysListView32" })
+            Assert.False(DialogFacts.IsMessageBox(false, true, ["Button", input]), input);  // a form
+        Assert.False(DialogFacts.IsMessageBox(iconStatic: true, okCancel: true, ["Button", "#32770"]));  // a property sheet
+    }
+
     [Fact]
     public void DialogPayloadCarriesIconAndDefaultButtonThroughThePrivacyRules()
     {
@@ -251,7 +327,7 @@ public class ReplayFactsTests
         var w = new WindowFact(0x500, "#32770", "Confirm", App, 0x400, true);
         var e = DesktopEvents.Window(SourceNames.WinEvent, T0, "dialog_open", w, refs,
             [new DialogChild(UiaIds.ButtonType, "Yes"), new DialogChild(UiaIds.ButtonType, "No"), new DialogChild(UiaIds.TextType, "Delete order 12345678?")],
-            App, ("Question", "Send to a@b.example"));
+            App, new DialogQuery("Question", "Send to a@b.example"));
         var p = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" } });
         var o = new EventEncoder("rec-x").Encode(p.Apply(new FusedEvent(e, [e.Source], 1))!);
         Assert.Equal("Question", (string?)o["payload"]!["icon"]);

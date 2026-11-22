@@ -73,6 +73,21 @@ public class EncoderAndPipelineTests
         Assert.Equal("system", (string?)system["actor"]);
     }
 
+    [Theory]
+    [InlineData("source_health", "Source")]
+    [InlineData("recording_state", "Recording")]
+    [InlineData("values_on", "Recording")]
+    [InlineData("values_off", "Recording")]
+    [InlineData("mark", "Recording")]
+    public void TheRecordersBookkeepingNeverGetsACause(string verb, string kind)
+    {
+        var enc = new EventEncoder("rec-x");
+        enc.Encode(F(new RawEvent(SourceNames.Input, T0, "click", new RawSubject("Element")) { App = App }));
+        var e = enc.Encode(F(new RawEvent(SourceNames.Recorder, T0.AddMilliseconds(200), verb, new RawSubject(kind) { Name = "Clipboard" })));
+        Assert.Null(e["causedBy"]);
+        Assert.Null(e["causeConfidence"]);
+    }
+
     [Fact]
     public void UnknownProcessGivesTimeWindowOnlyConfidence()
     {

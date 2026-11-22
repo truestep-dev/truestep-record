@@ -401,6 +401,69 @@ public class DesktopLogicTests
         await missing.RunAsync(Channel.CreateUnbounded<RawEvent>().Writer, CancellationToken.None);
         Assert.Equal(HealthState.Unavailable, missing.Health.State);
     }
+
+    // ---- a click in a message box that closed on the release ----
+
+    private static DialogHit OkHit(int style = 0x50010001) =>
+        new(0x1B103C2, 3172, "Input error", 0x2A0400, 2, "Button", style, "&OK");
+
+    [Fact]
+    public void AClickInAMessageBoxThatClosedIsTheBoxsButton()
+    {
+        var hit = OkHit();
+        Assert.True(DialogClicks.Applies(hit, topNow: 0x1F70168, dialogStillShown: false));    // the box is gone: the owner is under the point
+        Assert.False(DialogClicks.Applies(hit, topNow: 0x1F70168, dialogStillShown: true));    // still there: UI Automation finds the button
+        Assert.False(DialogClicks.Applies(hit, topNow: 0x1B103C2, dialogStillShown: false));
+        Assert.False(DialogClicks.Applies(null, topNow: 0x1F70168, dialogStillShown: false));
+        // the press opened another dialog (owned by this one) that now covers the point
+        Assert.True(DialogClicks.Applies(hit, topNow: 0x3C0200, dialogStillShown: true, topOwnedByDialog: true));
+
+        var refs = new RefRegistry();
+        var d = refs.TopLevel(0x1B103C2, dialog: true);
+        // the button was seen by UI Automation while the box was open (focus): its RuntimeId is remembered by window
+        var focused = new ElementInfo { Name = "OK", ControlTypeId = UiaIds.ButtonType, AutomationId = "2", ClassName = "Button", Pid = 3172, NativeHwnd = 0x2A0400, RuntimeId = "42.2753536" };
+        var seen = DesktopEvents.ElementSubject(focused, refs, d, App.Exe, "#32770", "Input error");
+        refs.Forget(0x1B103C2);                                                                 // destroyed before the click is attributed
+        Assert.Null(refs.PeekTopLevel(0x1B103C2));
+        Assert.Equal(d, refs.RecentTopLevel(0x1B103C2));
+
+        var info = DialogClicks.Element(hit)!;
+        info.RuntimeId = refs.RuntimeIdOf(hit.Pid, hit.Control);
+        var subject = DesktopEvents.ElementSubject(info, refs, refs.RecentTopLevel(hit.Dialog), App.Exe, "#32770", hit.Title);
+        Assert.Equal((seen.Ref, d, "OK", "Button", "2"), (subject.Ref, subject.TopLevelRef, subject.Name, subject.ControlType, subject.AutomationId));
+
+        var click = new RawEvent(SourceNames.Input, T0, "click", subject) { App = App with { Title = hit.Title, Tech = "Win32" }, Payload = DesktopEvents.InputPayload(null) };
+        var o = Assert.Single(Encode(click));
+        Assert.Equal("OK", (string?)o["subject"]!["name"]);
+        Assert.Equal("d1", (string?)o["subject"]!["topLevelRef"]);
+    }
+
+    [Fact]
+    public void TheHooksDialogPressIsPlainDataWithTheButtonsText()
+    {
+        var press = new Wintrail.Collector.Sources.Desktop.Os.InputSource.DialogPress
+        {
+            Dialog = 0x1B103C2, Pid = 3172, Control = 0x2A0400, ControlId = 2, ControlStyle = 0x50010001, Button = true, TextLength = 3,
+        };
+        Span<char> text = press.Text;
+        "&OK".AsSpan().CopyTo(text);
+        Assert.Equal(OkHit(), press.ToHit("Input error"));
+        Assert.Null(default(Wintrail.Collector.Sources.Desktop.Os.InputSource.DialogPress).ToHit("x"));
+        var notButton = press with { Button = false };
+        Assert.Null(DialogClicks.Element(notButton.ToHit(null)!));                      // an edit's text is never copied
+        Assert.Null(notButton.ToHit(null)!.ControlText);
+    }
+
+    [Fact]
+    public void OnlyButtonsOfTheClosedDialogBecomeElements()
+    {
+        Assert.Equal("CheckBox", DialogClicks.Element(OkHit(0x50010003))!.ControlType);       // BS_AUTOCHECKBOX
+        Assert.Equal("RadioButton", DialogClicks.Element(OkHit(0x50010009))!.ControlType);    // BS_AUTORADIOBUTTON
+        Assert.Null(DialogClicks.Element(OkHit(0x50000007)));                                 // group box
+        Assert.Null(DialogClicks.Element(OkHit() with { ControlClass = "Edit", ControlText = null }));
+        Assert.Null(DialogClicks.Element(OkHit() with { Control = 0 }));                      // the dialog's own area
+        Assert.Null(new RefRegistry().RecentTopLevel(0x99));
+    }
 }
 
 internal static class Reflection

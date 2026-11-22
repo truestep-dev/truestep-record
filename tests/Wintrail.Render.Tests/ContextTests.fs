@@ -450,3 +450,55 @@ let ``replay facts: dialog kind and default button, busy periods, a click on a d
     Assert.Contains("既定 \"Yes\"", pack.markdown)
     Assert.Contains("（無効な状態）", pack.markdown)
     golden "context-replay-en.md" (build { input disabled howto Lang.En "" 15 with elements = None }).markdown
+
+/// The keyboard focus shown under *Current situation* belongs to the application in front: a focus reported in
+/// another process after the last foreground change (the shell's tray overflow) is left out.
+[<Fact>]
+let ``the focus of another application is not the current focus`` () =
+    let evs = sample ()
+    let last = List.last evs
+    let at (s: float) = last.t.AddSeconds s
+    let notepad = Some { pid = 41; exe = "notepad.exe"; title = Some "Untitled - Notepad"; tech = None }
+    let fg =
+        { Event.create last.session (last.seq + 1L) (at 1.) [ Source.WinEvent ] { Subject.empty SubjectKind.Window with ref = Some "w50"; name = Some "Untitled - Notepad" } "foreground" with
+            app = notepad }
+    let focusIn seq app name top =
+        { Event.create last.session seq (at 2.) [ Source.Uia ]
+              { Subject.empty SubjectKind.Element with ref = Some $"e{seq}"; controlType = Some "Button"; name = Some name; topLevelRef = Some top } "focus" with
+            app = app }
+    let shell = Some { pid = 4; exe = "explorer.exe"; title = None; tech = None }
+    let now events =
+        (build (input events howto Lang.En "" 30)).sections |> List.find (fun s -> s.id = "now")
+    let focusItems (s: Section) = s.items |> List.filter (fun it -> it.id = "now.focus")
+    Assert.Empty(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) shell "Notification Overflow" "w51" ])))
+    Assert.Single(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) notepad "Text editor" "w50" ]))) |> ignore
+    // Explorer in front and the tray overflow (the same explorer.exe process, another window): not the focus
+    let explorerFg =
+        { fg with
+            app = shell
+            subject = { fg.subject with ref = Some "w52"; name = Some "Documents" } }
+    Assert.Empty(focusItems (now (evs @ [ explorerFg; focusIn (last.seq + 2L) shell "Notification Overflow" "w51" ])))
+    Assert.Single(focusItems (now (evs @ [ explorerFg; focusIn (last.seq + 2L) shell "Items View" "w52" ]))) |> ignore
+    // another instance of the same executable is another application
+    let otherNotepad = Some { notepad.Value with pid = 42 }
+    Assert.Empty(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) otherNotepad "Text editor" "w53" ])))
+    // a child process hosted in the window in front (WebView2): its element's window is the foreground window
+    let webview = Some { pid = 77; exe = "msedgewebview2.exe"; title = None; tech = None }
+    Assert.Single(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) webview "Search" "w50" ]))) |> ignore
+    // a web page's element (the browser extension): its top level is the tab, the browser's window is in front
+    let edge = Some { pid = 6120; exe = "msedge.exe"; title = Some "Orders - Edge"; tech = None }
+    let edgeFg = { fg with app = edge; subject = { fg.subject with ref = Some "w54"; name = Some "Orders - Edge" } }
+    Assert.Single(focusItems (now (evs @ [ edgeFg; focusIn (last.seq + 2L) edge "Amount" "t1" ]))) |> ignore
+    Assert.Empty(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) edge "Amount" "t1" ])))      // Notepad in front
+    // two windows of the browser: a page focus from before the other window came to the front is not the current one
+    let edgeFg2 seq = { edgeFg with seq = seq; t = at 3.; subject = { edgeFg.subject with ref = Some "w55" } }
+    let pageFocus = focusIn (last.seq + 2L) edge "Amount" "t1"
+    Assert.Empty(focusItems (now (evs @ [ edgeFg; pageFocus; edgeFg2 (last.seq + 3L) ])))
+    let refocused = { pageFocus with seq = last.seq + 4L; t = at 3.5 }
+    Assert.Single(focusItems (now (evs @ [ edgeFg; pageFocus; edgeFg2 (last.seq + 3L); refocused ]))) |> ignore
+    // the extension's events are written late: a page focus recorded after the window came to the front, but that
+    // happened before it, is not the current focus; one recorded before it, that happened after, is
+    let lateRecord = { pageFocus with seq = last.seq + 4L; t = at 0.5 }
+    Assert.Empty(focusItems (now (evs @ [ edgeFg; { edgeFg2 (last.seq + 3L) with t = at 2. }; lateRecord ])))
+    let earlyRecord = { pageFocus with seq = last.seq + 2L; t = at 4. }
+    Assert.Single(focusItems (now (evs @ [ edgeFg; earlyRecord; { edgeFg2 (last.seq + 3L) with t = at 3. } ]))) |> ignore

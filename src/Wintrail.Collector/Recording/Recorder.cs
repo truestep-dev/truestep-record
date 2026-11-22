@@ -168,6 +168,7 @@ public sealed class Recorder : IDisposable
                 Environment = OperatingSystem.IsWindows() ? Wintrail.Collector.Sources.Desktop.Os.ReplayOs.Environment : null,
                 AppVersion = OperatingSystem.IsWindows() ? Wintrail.Collector.Sources.Desktop.Os.ReplayOs.AppVersion : null,
                 Log = log,
+                Monotonic = System.Diagnostics.Stopwatch.StartNew() is var sw ? () => sw.Elapsed : null,
             };
             var recorder = new Recorder(@lock, () => store.OpenWriter(id, new StoreWriterOptions { Retention = config.Retention with { AllowValuesApps = string.Join(",", config.ValueApps) }, Log = log }), Options, id, store, sources);
             @lock = null; // owned by the recorder

@@ -202,3 +202,14 @@ let ``the tray's report starts at the last recording start and caps rows per kin
     let capped = Quality.QualityReport.Build("rec-x", lines, null, "en", 0, false, 1)
     Assert.Contains("  … 1 more", capped.Text)
     Assert.Equal(capped.Count, (Quality.QualityReport.Build("rec-x", lines, null, "en", 0)).Count)
+
+[<Fact>]
+let ``the recorder's bookkeeping never counts as an effect, even with a cause an older recorder gave it`` () =
+    let health seq (s: float) =
+        { Event.create "rec-x" seq (t0.AddSeconds s) [ Source.Recorder ] { Subject.empty SubjectKind.Source with name = Some "Clipboard" } "source_health" with
+            causedBy = Some 1L
+            causeConfidence = Some CauseConfidence.TimeWindowOnly }
+    let events = [ input 1L 0. "click" None (element "e1" "Button"); health 2L 0.5; health 3L 0.6 ]
+    Assert.Empty(rowsOf Quality.Kind.TimeWindowOnly events)
+    // the click had no effect of its own: still listed
+    Assert.Equal<int64 list>([ 1L ], rowsOf Quality.Kind.NoEffect events)

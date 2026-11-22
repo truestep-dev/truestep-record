@@ -73,15 +73,41 @@ public sealed class RefRegistry : IElementCatalog
 
     public bool IsDialog(long hwnd) { lock (_lock) return _windows.TryGetValue(hwnd, out var r) && r[0] == 'd'; }
 
-    /// <summary>Forgets a destroyed window (window handles are reused), and which elements lived in it.</summary>
+    /// <summary>Forgets a destroyed window (window handles are reused), and which elements lived in it. Its ref stays
+    /// known to <see cref="RecentTopLevel"/> for a while (an input in it may be attributed after it closed).</summary>
     public void Forget(long hwnd)
     {
         lock (_lock)
         {
-            _windows.Remove(hwnd);
+            if (_windows.Remove(hwnd, out var r))
+            {
+                _forgotten.Enqueue((hwnd, r));
+                while (_forgotten.Count > RecentlyForgotten) _forgotten.Dequeue();
+            }
             foreach (var k in _elementTop.Where(kv => kv.Value == hwnd).Select(kv => kv.Key).ToList()) _elementTop.Remove(k);
         }
     }
+
+    private readonly Queue<(long hwnd, string r)> _forgotten = new();
+    private const int RecentlyForgotten = 32;
+
+    /// <summary>The ref of a top-level window or dialog that is known or was forgotten (destroyed) recently, else null:
+    /// a click in a message box can be attributed after the box closed (its window is destroyed by then).</summary>
+    public string? RecentTopLevel(long hwnd)
+    {
+        lock (_lock)
+        {
+            if (_windows.TryGetValue(hwnd, out var r)) return r;
+            foreach (var (h, fr) in _forgotten.Reverse()) if (h == hwnd) return fr;
+            return null;
+        }
+    }
+
+    private readonly Dictionary<(int pid, long hwnd), string> _hwndRuntimeIds = [];
+
+    /// <summary>The UIA RuntimeId last seen for the element that is a window of its own (a Win32 control), or null: an
+    /// input attributed from window facts alone (the control is gone) then gets the element's ref.</summary>
+    public string? RuntimeIdOf(int pid, long hwnd) { lock (_lock) return _hwndRuntimeIds.GetValueOrDefault((pid, hwnd)); }
 
     /// <summary>Remembers the top-level window an element was reliably seen in (from its own window handle, a per-window
     /// UIA subscription, the WinEvent's window, or the window under the pointer).</summary>
@@ -151,6 +177,11 @@ public sealed class RefRegistry : IElementCatalog
         var id = info.Identity;
         lock (_lock)
         {
+            if (info.NativeHwnd != 0 && info.RuntimeId != null)
+            {
+                if (_hwndRuntimeIds.Count >= 10_000) _hwndRuntimeIds.Clear();
+                _hwndRuntimeIds[(info.Pid, info.NativeHwnd)] = info.RuntimeId;
+            }
             if (!_elements.TryGetValue(id, out var r))
             {
                 if (_elements.Count >= MaxElements) _elements.Clear();

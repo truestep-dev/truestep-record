@@ -185,6 +185,20 @@ public sealed class ValuePermissionTests : IDisposable
     [InlineData("1234 5678 9018", "[my-number]")]
     [InlineData("123456789012", "123456789012")]                  // wrong check digit
     [InlineData("tel 03-1234-5678 mail a.b@example.co.jp", "tel 03-1234-5678 mail [email]")]
+    // on the way to an address
+    [InlineData("MyNumber [my-number] sato@e", "MyNumber [my-number] [email]")]
+    [InlineData("mail sato@", "mail [email]")]
+    [InlineData("to sato@example.", "to [email]")]
+    [InlineData("react@18.3.1", "react@18.3.1")]                    // a package version
+    [InlineData("3@100円", "3@100円")]                              // a count and a price
+    [InlineData("a@", "a@")]                                        // one character before "@"
+    // digit groups that are no card or My Number (no valid check digit) stay: dates, years, amounts, order numbers
+    [InlineData("2026 1122 0000", "2026 1122 0000")]
+    [InlineData("FY 2023 2024 2025", "FY 2023 2024 2025")]
+    [InlineData("1000 2000 4000", "1000 2000 4000")]
+    [InlineData("1000 2000 3000", "[my-number]")]                   // valid check digit by chance (about 1 in 11): masked
+    [InlineData("INV-2026-0042-0001", "INV-2026-0042-0001")]
+    [InlineData("4111 1111", "4111 1111")]                          // a card's first 8 digits: kept (see privacy.md)
     public void ValueTextMasksOnlyCardsMyNumbersAndEmails(string input, string expected) =>
         Assert.Equal(expected, PrivacyFilter.RedactValue(input));
 
@@ -365,38 +379,41 @@ public sealed class ValuePermissionTests : IDisposable
                 RecordingId = "rec-x",
                 Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, ValuePermission = permission },
                 Clock = () => now = now.AddMilliseconds(200),
+                Tick = ValueSettleTests.FastTick,
                 Values = permission,
             }, writer).RunUntilAsync(Task.WhenAll(src.Written, until(writer)));
         }
         return sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).ToList();
     }
 
-    private static string? AfterText(JsonNode e) => (string?)e["after"]?["kind"] == "Text" ? (string?)e["after"]!["text"] : null;
+    private static string? AfterText(JsonNode e) => e["after"] is JsonObject a && (string?)a["kind"] == "Text" ? (string?)a["text"] : null;
 
     [Fact]
     public async Task ValuesAreTextOnlyInsideTheWindowAndALockEndsIt()
     {
         var permission = new ValuePermission(_root);
         permission.Start(5, T0.AddSeconds(0.5));
-        var lockEvent = new RawEvent(SourceNames.Session, T0.AddSeconds(1.5), "session_lock", new RawSubject("Session"))
+        var lockEvent = new RawEvent(SourceNames.Session, T0.AddSeconds(3.5), "session_lock", new RawSubject("Session"))
         { Payload = new JsonObject { ["kind"] = "Session" } };
         // stopped once the lock has ended the window (while recording, not by the stop)
         var events = await Run(permission, sink => sink.WhenWritten(WatchedSink.Verb("values_off")),
-            Typed(0.2, "before"), Typed(1.0, "inside"), lockEvent, Typed(2.5, "after"));
+            Typed(0.2, "before"), Typed(0.6, "inside"), Typed(3.0, "late"), lockEvent, Typed(4.5, "after"));
         var verbs = events.Select(e => (string)e["verb"]!).ToList();
         int on = verbs.IndexOf("values_on"), off = verbs.IndexOf("values_off");
         Assert.True(on >= 0 && off > on, string.Join(",", verbs));
         var typed = events.Where(e => (string)e["verb"]! == "value_change").ToList();
-        Assert.Equal([null, "inside", null], typed.Select(AfterText));
-        Assert.Equal("Masked", (string)typed[2]["after"]!["kind"]!);
+        // "inside" settled (nothing followed within 1.5 s); "late" was not settled when the lock came: not read
+        Assert.Equal([null, "inside", null, null], typed.Select(AfterText));
+        Assert.Equal("NotRead", (string?)typed[2]["after"]);
+        Assert.Equal("Masked", (string)typed[3]["after"]!["kind"]!);
         Assert.Equal("session", (string)events[off]["payload"]!["reason"]!);
         Assert.Equal(T0.AddSeconds(0.5), DateTimeOffset.Parse((string)events[off]["payload"]!["since"]!, System.Globalization.CultureInfo.InvariantCulture));
         Assert.Null(permission.Read(T0.AddSeconds(3)));               // the lock deleted the file
-        Assert.False(permission.IsActive(T0.AddSeconds(1.6)));        // ended at the lock
-        Assert.True(permission.IsActive(T0.AddSeconds(1.4)));
+        Assert.False(permission.IsActive(T0.AddSeconds(3.6)));        // ended at the lock
+        Assert.True(permission.IsActive(T0.AddSeconds(3.4)));
         // the markers carry the window's own times
         Assert.Equal(T0.AddSeconds(0.5), DateTimeOffset.Parse((string)events[on]["t"]!, System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal(T0.AddSeconds(1.5), DateTimeOffset.Parse((string)events[off]["t"]!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(T0.AddSeconds(3.5), DateTimeOffset.Parse((string)events[off]["t"]!, System.Globalization.CultureInfo.InvariantCulture));
         // every event is valid against the schema (new verbs, Recording payload)
         foreach (var e in events) Assert.Empty(Repo.SchemaErrors(e));
     }

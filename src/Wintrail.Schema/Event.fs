@@ -434,9 +434,14 @@ module Verbs =
     /// Facts the recorder states about the recording or an application (not effects of an input: never a `causedBy`).
     let recorderFacts = set [ "app_seen" ]
 
-    /// Verbs that never get a `causedBy`: the recorder's facts, and the end of a busy period (the application finished
-    /// on its own; its start carries the cause).
-    let uncaused = recorderFacts.Add "busy_end"
+    /// The recorder's bookkeeping about the recording itself (its state, its sources' health, the value window's edges,
+    /// a mark placed through the recorder): written on the recorder's own clock, never an effect of an input.
+    let recorderBookkeeping =
+        set [ "recording_state"; "source_health"; "values_on"; "values_off"; "mark" ]
+
+    /// Verbs that never get a `causedBy`: the recorder's facts and bookkeeping, and the end of a busy period (the
+    /// application finished on its own; its start carries the cause).
+    let uncaused = recorderFacts + recorderBookkeeping |> Set.add "busy_end"
 
     /// Session family (payload Session).
     let session =

@@ -275,3 +275,52 @@ public sealed class ClickClassifier(TimeSpan doubleClickTime, int doubleClickWid
         return isDouble ? "double_click" : "click";
     }
 }
+
+/// <summary>
+/// What the mouse hook saw under a button press in a standard dialog (<c>#32770</c>) that was in front: the dialog,
+/// its process and title, and the child control under the point (its id, class, button style and text; 0 / null for
+/// none). Read in the hook with window queries that send no message, because a message box closes on the button's
+/// release, before the element under the point can be looked up.
+/// </summary>
+public sealed record DialogHit(long Dialog, int Pid, string? Title, long Control, int ControlId, string? ControlClass, int ControlStyle, string? ControlText);
+
+/// <summary>Clicks in a dialog that closed before they were attributed (pure parts).</summary>
+public static class DialogClicks
+{
+    /// <summary>The press went to the dialog: it was in front under the point at the press, and another window is under
+    /// the point now — because the dialog is gone (or hidden), or because a dialog it owns (opened by the press) now
+    /// covers the point.</summary>
+    public static bool Applies(DialogHit? hit, long topNow, bool dialogStillShown, bool topOwnedByDialog = false) =>
+        hit != null && hit.Dialog != 0 && topNow != hit.Dialog && (!dialogStillShown || topOwnedByDialog);
+
+    private const int BS_TYPEMASK = 0x0F;
+
+    /// <summary>The control under the press as an element, when it is a button (push button, check box or radio
+    /// button; its text is its name, mnemonic removed); null for anything else (the dialog itself is the subject). Edit
+    /// controls are never named from their text (that is their content).</summary>
+    public static ElementInfo? Element(DialogHit hit)
+    {
+        if (hit.Control == 0 || !string.Equals(hit.ControlClass, "Button", StringComparison.OrdinalIgnoreCase)) return null;
+        int type = hit.ControlStyle & BS_TYPEMASK;
+        int controlType = type switch
+        {
+            0 or 1 or 0xB => UiaIds.ButtonType,          // BS_PUSHBUTTON, BS_DEFPUSHBUTTON, BS_OWNERDRAW
+            2 or 3 or 5 or 6 => 50002,                    // check boxes (incl. 3-state) → CheckBox
+            4 or 9 => 50013,                              // radio buttons → RadioButton
+            _ => 0,                                       // group box, split / command links: not attributed
+        };
+        if (controlType == 0) return null;
+        return new ElementInfo
+        {
+            Name = DialogFacts.ButtonName(hit.ControlText),
+            ControlTypeId = controlType,
+            ControlType = UiaIds.ControlTypeName(controlType),
+            AutomationId = hit.ControlId != 0 ? hit.ControlId.ToString(CultureInfo.InvariantCulture) : null,
+            ClassName = hit.ControlClass,
+            FrameworkId = "Win32",
+            Pid = hit.Pid,
+            NativeHwnd = hit.Control,
+            IsActionable = true,
+        };
+    }
+}

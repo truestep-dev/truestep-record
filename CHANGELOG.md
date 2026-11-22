@@ -96,3 +96,21 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 
 - `dotnet publish` no longer leaves the libraries' XML documentation (`Wintrail.*.xml`) next to the executables; the
   release workflow fails if any is there.
+
+### Fixed (pre-release check on a real machine)
+
+- Message boxes: the icon is recognised also when the box shows its own copy of a system icon (compared by picture
+  at its own size; no icon when Information and Question are too close to call); an OK-only message box reports its
+  single button as `defaultButton`.
+- A click on a standard (`#32770`) dialog's button — a message box's OK / Yes — is attributed to that button also
+  when the dialog has closed (or a dialog it opened covers the point) by the time the click is looked up; it was
+  recorded on the control underneath. Other dialog kinds (WPF, Office, TaskDialog) are not covered.
+- Value window: a typed value is written as text only once it is settled (no further change of the field within
+  1.5 s; also a name that is an edit's content); the states in between — prefixes the value rule cannot recognise, e.g. the first
+  digits of a My Number — are written as not read. Events, causes and lineage are unchanged. The last value typed
+  within 1.5 s before the window's end, a lock, a pause or the stop may be unrecorded. An e-mail address begun is
+  masked too. A part of a number at a pause of more than 1.5 s is still kept (see docs/privacy.md).
+- XES: events within a trace are in time order (late Excel COM events broke the order).
+- `source_health` and the other recorder bookkeeping never get a `causedBy`; the quality report ignores such causes.
+- Context pack: the keyboard focus under *Current situation* is shown only when it is in the foreground window.
+- `wintrail --version` / `-V` (also after a command).

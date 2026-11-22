@@ -57,22 +57,154 @@ internal static class ReplayOs
         return (name, name == null ? 0 : Win.Root(Win.FromPoint(ci.ptScreenPos.X, ci.ptScreenPos.Y)));
     }
 
-    /// <summary>W5: a standard dialog's (<c>#32770</c>) icon and default button name. Two queries with a 100 ms timeout
-    /// each; null where they did not answer or there is none.</summary>
-    public static (string? icon, string? defaultButton) DialogFactsOf(nint dialog)
+    /// <summary>The system icons loaded at a size and drawn as pictures (<see cref="DialogFacts.NearestIcon"/>), per size.</summary>
+    private static readonly Dictionary<int, List<(string name, uint[] pixels)>> IconPictures = [];
+    private static readonly Lock IconLock = new();
+
+    private static List<(string name, uint[] pixels)> SystemPictures(int size)
+    {
+        lock (IconLock)
+        {
+            if (IconPictures.TryGetValue(size, out var list)) return list;
+            list = [];
+            unsafe
+            {
+                foreach (var (id, name) in DialogFacts.SystemIcons)
+                {
+                    // the OEM icon at this size (a copy of ours, destroyed after drawing); else the shared one, scaled
+                    var h = PInvoke.LoadImage(default, (PCWSTR)(char*)id, GDI_IMAGE_TYPE.IMAGE_ICON, size, size, IMAGE_FLAGS.LR_DEFAULTCOLOR);
+                    if (!h.IsNull)
+                    {
+                        try { list.Add((name, Picture((nint)h.Value, size))); }
+                        finally { PInvoke.DestroyIcon((HICON)(nint)h.Value); }
+                    }
+                    else if (Icons.Value.FirstOrDefault(kv => kv.Value == name).Key is var shared and not 0)
+                        list.Add((name, Picture(shared, size)));
+                }
+            }
+            list.RemoveAll(p => p.pixels.Length == 0);
+            if (IconPictures.Count > 16) IconPictures.Clear();
+            return IconPictures[size] = list;
+        }
+    }
+
+    /// <summary>The size (pixels per side) of an icon, from its bitmaps (GetIconInfo); 0 when it cannot be read.</summary>
+    private static int IconSizeOf(nint icon)
+    {
+        unsafe
+        {
+            ICONINFO info;
+            if (!PInvoke.GetIconInfo((HICON)icon, &info)) return 0;
+            try
+            {
+                var bmp = !info.hbmColor.IsNull ? info.hbmColor : info.hbmMask;
+                BITMAP bm;
+                if (PInvoke.GetObject((HGDIOBJ)(nint)bmp, sizeof(BITMAP), &bm) == 0) return 0;
+                return bm.bmWidth;
+            }
+            finally
+            {
+                if (!info.hbmColor.IsNull) PInvoke.DeleteObject((HGDIOBJ)(nint)info.hbmColor);
+                if (!info.hbmMask.IsNull) PInvoke.DeleteObject((HGDIOBJ)(nint)info.hbmMask);
+            }
+        }
+    }
+
+    /// <summary>An icon drawn at <paramref name="size"/> on white into a bitmap of this process (no window is drawn on,
+    /// the icon is not changed): its pixels as 0x00RRGGBB, or empty when it cannot be drawn.</summary>
+    private static uint[] Picture(nint icon, int size)
+    {
+        unsafe
+        {
+            var dc = PInvoke.CreateCompatibleDC(default);
+            if (dc.IsNull) return [];
+            try
+            {
+                var bmi = new BITMAPINFO();
+                bmi.bmiHeader.biSize = (uint)sizeof(BITMAPINFOHEADER);
+                bmi.bmiHeader.biWidth = size;
+                bmi.bmiHeader.biHeight = -size; // top-down
+                bmi.bmiHeader.biPlanes = 1;
+                bmi.bmiHeader.biBitCount = 32;
+                bmi.bmiHeader.biCompression = 0; // BI_RGB
+                void* bits;
+                var dib = PInvoke.CreateDIBSection(dc, &bmi, DIB_USAGE.DIB_RGB_COLORS, &bits, default, 0);
+                if (dib.IsNull || bits == null) return [];
+                try
+                {
+                    var old = PInvoke.SelectObject(dc, (HGDIOBJ)(nint)dib);
+                    try
+                    {
+                        PInvoke.PatBlt(dc, 0, 0, size, size, ROP_CODE.WHITENESS);
+                        if (!PInvoke.DrawIconEx(dc, 0, 0, (HICON)icon, size, size, 0, default, DI_FLAGS.DI_NORMAL)) return [];
+                        PInvoke.GdiFlush();
+                        var pixels = new uint[size * size];
+                        new ReadOnlySpan<uint>(bits, pixels.Length).CopyTo(pixels);
+                        for (int i = 0; i < pixels.Length; i++) pixels[i] &= 0x00FFFFFF;
+                        return pixels;
+                    }
+                    finally { PInvoke.SelectObject(dc, old); }
+                }
+                finally { PInvoke.DeleteObject((HGDIOBJ)(nint)dib); }
+            }
+            finally { PInvoke.DeleteDC(dc); }
+        }
+    }
+
+    /// <summary>Set (to 1) to write each dialog icon's size and distances to the diagnostics log (never into events), to
+    /// calibrate <see cref="DialogFacts.MaxIconDistance"/> and the margins on a real machine.</summary>
+    public const string IconDiagnosticsVariable = "WINTRAIL_DIAG_ICONS";
+
+    private static readonly bool IconDiagnostics = System.Environment.GetEnvironmentVariable(IconDiagnosticsVariable) == "1";
+
+    /// <summary>W5: a standard dialog's (<c>#32770</c>) icon and default button name, and what the single-button rule
+    /// needs (<see cref="DialogQuery"/>). Queries with a 100 ms timeout each; null where they did not answer or there is
+    /// none. The icon is the system icon with the static's icon handle, else the one its picture shows at its own size
+    /// (a message box can show its own copy of a system icon).</summary>
+    public static DialogQuery DialogFactsOf(nint dialog, Action<string>? log = null)
     {
         string? icon = null, dflt = null;
         nint iconStatic = PInvoke.GetDlgItem((HWND)dialog, DialogFacts.MessageBoxIconId);
-        if (iconStatic != 0
-            && PInvoke.SendMessageTimeout((HWND)iconStatic, DialogFacts.STM_GETICON, default, default, SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG, 100, out var hIcon) != 0)
-            icon = DialogFacts.IconName((nint)hIcon, Icons.Value);
-        if (PInvoke.SendMessageTimeout((HWND)dialog, DialogFacts.DM_GETDEFID, default, default, SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG, 100, out var r) != 0
-            && DialogFacts.DefaultId((long)r) is { } id)
+        // a message box's icon: a Static control with SS_ICON (another dialog may have any control with that id)
+        if (iconStatic != 0 && !DialogFacts.IsIconStatic(Win.ClassName(iconStatic), PInvoke.GetWindowLong((HWND)iconStatic, WINDOW_LONG_PTR_INDEX.GWL_STYLE)))
+            iconStatic = 0;
+        if (iconStatic != 0)
         {
-            nint button = PInvoke.GetDlgItem((HWND)dialog, id);
-            if (button != 0) dflt = DialogFacts.ButtonName(Win.Text(button));
+            nint h = 0;
+            if (PInvoke.SendMessageTimeout((HWND)iconStatic, DialogFacts.STM_GETICON, default, default, SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG, 100, out var hIcon) != 0)
+                h = (nint)hIcon;
+            if (h == 0 && PInvoke.SendMessageTimeout((HWND)iconStatic, DialogFacts.STM_GETIMAGE, (WPARAM)(nuint)DialogFacts.IMAGE_ICON, default, SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG, 100, out var hImage) != 0)
+                h = (nint)hImage;
+            if (h != 0)
+            {
+                icon = DialogFacts.IconName(h, Icons.Value);
+                if (icon == null || IconDiagnostics)
+                {
+                    int size = IconSizeOf(h) is var n and >= 16 and <= 256 ? n : DialogFacts.IconSize;
+                    var distances = DialogFacts.IconDistances(Picture(h, size), SystemPictures(size));
+                    var byPicture = DialogFacts.NearestIcon(distances);
+                    if (IconDiagnostics) log?.Invoke(DialogFacts.IconDiagnostic(size, icon != null, distances, icon ?? byPicture));
+                    icon ??= byPicture;
+                }
+            }
         }
-        return (icon, dflt);
+        bool answered = false;
+        if (PInvoke.SendMessageTimeout((HWND)dialog, DialogFacts.DM_GETDEFID, default, default, SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG, 100, out var r) != 0)
+        {
+            answered = true;
+            if (DialogFacts.DefaultId((long)r) is { } id)
+            {
+                nint button = PInvoke.GetDlgItem((HWND)dialog, id);
+                if (button != 0) dflt = DialogFacts.ButtonName(Win.Text(button));
+            }
+        }
+        // a message box: its icon static, or an OK / Cancel control and no input controls (a form dialog has those)
+        bool okCancel = PInvoke.GetDlgItem((HWND)dialog, 1) != 0 || PInvoke.GetDlgItem((HWND)dialog, 2) != 0;
+        var children = new List<string>();
+        for (nint c = PInvoke.FindWindowEx((HWND)dialog, default, null, null); c != 0 && children.Count < 64; c = PInvoke.FindWindowEx((HWND)dialog, (HWND)c, null, null))
+            children.Add(Win.ClassName(c));
+        bool messageBox = DialogFacts.IsMessageBox(iconStatic != 0, okCancel, children);
+        return new DialogQuery(icon, dflt, answered, messageBox);
     }
 
     /// <summary>W6 app_seen: file / product version from the executable's version resource and the process bitness.</summary>

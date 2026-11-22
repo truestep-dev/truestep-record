@@ -72,6 +72,20 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// flags such rows (<c>has_values</c>) for the shorter value retention.</summary>
     public bool LastHadWindowData { get; private set; }
 
+    /// <summary>Whether a value of this event would be written as text because of the value window (the rule
+    /// <see cref="Apply"/> uses: an allowed application not on the value deny list and not an <c>--allow-values</c> one,
+    /// a browser's values only from the browser probe, the window on at the event's time). <see cref="ValueSettle"/>
+    /// holds such values until they are settled.</summary>
+    public bool KeepsValueText(FusedEvent f)
+    {
+        var e = f.Event;
+        if (e.App == null || Options.ValuePermission?.IsActive(e.Time) != true) return false;
+        bool browser = e.Source == SourceNames.Browser || f.Sources.Contains(SourceNames.Browser);
+        var exe = Path.GetFileName(e.App.Exe.Replace('\\', '/'));
+        if (Options.ValueDenyApps.Contains(exe)) return false;
+        return browser || !Options.ValueApps.Contains(exe) && !Sources.Desktop.ValuePolicy.IsBrowser(exe);
+    }
+
     /// <summary>Returns the filtered event, or null when it must not be recorded.</summary>
     public FusedEvent? Apply(FusedEvent f)
     {
@@ -373,10 +387,14 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     public const int MaxScan = 4096;
 
     /// <summary>The pattern part of <see cref="ValueText"/> (no profile rewrite, no cap): e-mail → [email], card-like
-    /// → [card], My Number-like → [my-number]. Public for other value sources (browser page text in the value window).</summary>
+    /// → [card], My Number-like → [my-number]; and an e-mail address begun ("sato@", "sato@e", "sato@example.") →
+    /// [email]. A number on its way to a card or My Number cannot be told from an order number and is kept (only settled
+    /// values are text: <see cref="ValueSettle"/>). Public for other value sources (browser page text in the
+    /// value window).</summary>
     public static string RedactValue(string s)
     {
         s = Email().Replace(s, "[email]");
+        s = PartialEmail().Replace(s, "[email]");
         return DigitRun().Replace(s, m => MaskNumbersIn(m.Value));
     }
 
@@ -454,6 +472,12 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         int check = r <= 1 ? 0 : 11 - r;
         return check == digits[11] - '0';
     }
+
+    /// <summary>The start of an e-mail address (a complete one is matched by <see cref="Email"/> first): a local part of
+    /// two or more characters, "@", and the letters of a domain typed so far ("sato@", "sato@e", "sato@example.") — not
+    /// a package version ("react@18.3.1") or a count ("3@100円").</summary>
+    [GeneratedRegex(@"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{2,}@[A-Za-z]*(?:\.[A-Za-z]*)*(?![A-Za-z0-9@._%+-])")]
+    private static partial Regex PartialEmail();
 
     /// <summary>Digit runs, optionally separated by single spaces or hyphens (candidates for card / My Number).</summary>
     [GeneratedRegex(@"(?<![\d])\d(?:[- ]?\d){11,}(?![\d])")]

@@ -61,6 +61,29 @@ ISource ─┘        many writers                              one consumer tas
   (`RawEvent.Count`, e.g. a burst of typing). Fused events are held for 1.5 s (`ReorderHold`) and written in event-time
   order, so a report that arrives late — a click whose element UI Automation needed 200 ms to identify — is still
   written before the effects it caused.
+* **ValueSettle** (after fusion, before the privacy filter; `Pipeline/ValueSettle.cs`) decides whether a value typed
+  in the value window may be written as text ([privacy.md](privacy.md#value-recording-for-a-limited-time)): a `value_change` whose value
+  the privacy filter would keep as text (`PrivacyFilter.KeepsValueText`; `value_change`, and `name_change` /
+  `text_change` with a value read as text) is held until it is *settled* (no change of the same field — process,
+  canonical element ref, verb — within 1.5 s of event time) or not (a change at the same time or within 1.5 s after,
+  it came out of order or older than the watermark, or a cut: the window's end, a lock, a pause, the stop, a step of
+  the clock). Only the **watermark** settles: computed each tick once the channel is drained
+  (`RecordingPipeline.Watermark`): the clock minus the reorder hold and the largest recent lag of a source
+  (`LagTracker`), no later than fusion's oldest held event (`FusionStage.OldestPending`) and each source's oldest
+  stamped-but-unwritten event (`SourceHealth.OldestPending`: the WinEvent source's fact being enriched or queued).
+  The clock, the Stopwatch and the sources' pending times are read together at the tick's start, before the
+  channel is drained; nothing is settled on a tick where the lag estimate rose. A source stuck for `StallLimit`
+  (15 s) is reported degraded and no longer awaited (held values are cut); a watermark that far behind the clock cuts
+  too. A wall clock that moves more than 200 ms differently from the recorder's Stopwatch (either way) is a cut;
+  a watermark that moves back (a source turned out to be late) is followed, and a value older than the watermark
+  when it arrives is not settled.
+  At a cut the watermark is applied first (capped at the lock's or the pause's time). A value that is not settled becomes
+  `NotRead`; a value before is kept only when it is the field's last settled value. It never merges, splits, drops or
+  reorders events: a held value holds the events after it too, so the file stays in fusion's order. The recorder's
+  own events (`source_health`, `mark`, `values_on` / `values_off`, `recording_state`) go through it as well (keeping
+  their place), but not through fusion: events held by fusion at that moment (the reorder hold, a browser click
+  waiting for its page) can follow them in the file with an earlier time. Readers that need time order sort by `t`
+  (the XES export does).
 * **ElementAliases** (between fusion and the privacy filter) gives a web element seen by UI Automation and by the
   browser probe one ref ([browser.md](browser.md#one-element-identity)): it learns the probe's tabs and DOM elements as
   raw events enter the pipeline, maps each browser window to the tab it shows, matches UI Automation elements of web

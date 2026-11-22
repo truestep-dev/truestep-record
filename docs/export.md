@@ -133,6 +133,11 @@ one case notion, chosen with `--case`:
 | `window` (default) | a stint in one top-level window: from its `foreground` until the `foreground` of another window. Events before the first foreground form a `…:start` trace. Everything during the stint belongs to it, whatever its process (a dialog opened from the window, a file written by it, but also a session lock while it was in front). Trace attributes `windowRef`, `window` (title), `app`. | `<recording id>:<ref>@<seq of the foreground>` |
 | `day` | a local calendar day | `<recording id>:yyyy-MM-dd` |
 
+Which trace an event belongs to follows recording order (`seq`). Within a trace the events are written in **time
+order** (`t`; equal times keep recording order), as XES expects: recording order can differ from time order where a
+source reports late (Excel's COM events can arrive after events with a later time). The JSONL export and OCEL keep
+recording order; OCEL events carry their own `time`, and the format puts no order on them.
+
 Event attributes:
 
 | Key | Value |

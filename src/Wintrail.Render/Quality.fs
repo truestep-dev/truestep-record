@@ -276,6 +276,17 @@ let private seconds (span: TimeSpan) = Math.Round(span.TotalSeconds, 1).ToString
 
 /// Builds the report. `elements` may be None (then only the events' own subject fields count as handles).
 let build (opts: Options) (lang: Lang) (recording: string) (elements: ElementTable option) (unreadable: int) (events: Event list) =
+    // the recorder's bookkeeping (source_health, recording_state, ...) is never an effect: a cause that an older
+    // recorder gave it is ignored (it would count as a time-only cause and as an effect of the input)
+    let events =
+        events
+        |> List.map (fun e ->
+            if e.causedBy.IsSome && Verbs.uncaused.Contains e.verb then
+                { e with
+                    causedBy = None
+                    causeConfidence = None }
+            else
+                e)
     let table = Dictionary<string, ElementEntry>()
     match elements with
     | Some t ->

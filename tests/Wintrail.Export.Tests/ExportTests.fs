@@ -279,6 +279,25 @@ let ``XES traces follow the foreground window`` () =
     Assert.Equal(1, (Xes.traces { Options.defaults with caseNotion = CaseNotion.Day } (sample ())).Length)
 
 [<Fact>]
+let ``XES traces are in time order when a source reported late`` () =
+    // a late report (Excel's COM events, the recorder's own events): recorded after events with a later time
+    let events = sample ()
+    let stint = Xes.traces Options.defaults events |> List.item 1
+    let a = stint.events.[1]
+    let b = stint.events.[2]
+    let late = events |> List.map (fun e -> if e.seq = b.seq then { e with t = a.t.AddMilliseconds -5. } else e)
+    for options in [ Options.defaults; { Options.defaults with caseNotion = CaseNotion.Day } ] do
+        assertValid (XesValidator.validate (Export.xes options late))
+        for t in Xes.traces options late do
+            let times = t.events |> List.map (fun e -> e.t)
+            Assert.Equal<DateTimeOffset list>(List.sort times, times)
+    let moved = Xes.traces Options.defaults late |> List.item 1
+    // the late event stays in its stint, before the one it preceded in time; equal times keep recording order
+    Assert.Equal<int64 list>([ b.seq; a.seq ], moved.events.[1..2] |> List.map (fun e -> e.seq))
+    let tie = events |> List.map (fun e -> if e.seq = b.seq then { e with t = a.t } else e)
+    Assert.Equal<int64 list>([ a.seq; b.seq ], (Xes.traces Options.defaults tie |> List.item 1).events.[1..2] |> List.map (fun e -> e.seq))
+
+[<Fact>]
 let ``XES activity is verb and subject name, resource is the actor`` () =
     let doc = XDocument.Parse(xes Options.defaults)
     let ns = XNamespace.Get Xes.Namespace

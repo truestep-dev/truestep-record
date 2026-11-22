@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
@@ -50,6 +51,7 @@ public static class Program
 
         Options:
           --home <dir>                data directory (default: $WINTRAIL_HOME or %LOCALAPPDATA%\wintrail)
+          --version, -V               print the version and exit (also after a command)
         """;
 
     public static int Main(string[] args)
@@ -58,6 +60,7 @@ public static class Program
         try
         {
             var a = Args.Parse(args);
+            if (a.Flag("--version")) return PrintVersion();
             var store = new RecordingStore(a.Option("--home") ?? RecordingStore.DefaultRoot());
             return a.Command switch
             {
@@ -78,6 +81,7 @@ public static class Program
                 "feedback" => Feedback(store),
                 "browser" => BrowserCommand.Run(store, a),
                 null or "help" or "-h" or "--help" => Help(),
+                "--version" or "-V" => PrintVersion(),
                 _ => throw new ArgumentException($"unknown command: {a.Command}"),
             };
         }
@@ -110,6 +114,14 @@ public static class Program
     }
 
     private static int Help() { Console.WriteLine(Usage); return 0; }
+
+    private static int PrintVersion() { Console.WriteLine($"wintrail {Version}"); return 0; }
+
+    /// <summary>The assembly's informational version (the release version, with the source revision when the build
+    /// added one), else its assembly version.</summary>
+    internal static string Version =>
+        typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        ?? typeof(Program).Assembly.GetName().Version?.ToString() ?? "unknown";
 
     private static int Feedback(RecordingStore store)
     {
@@ -385,6 +397,13 @@ internal sealed class Args
         for (int i = 0; i < argv.Length; i++)
         {
             var s = argv[i];
+            if (s is "--version" or "-V")
+            {
+                // a command of its own, also after another command ("wintrail record --version" prints the version)
+                if (a.Command == null) a.Command = s;
+                else a._opts.Add(("--version", null));
+                continue;
+            }
             if (s.StartsWith("--", StringComparison.Ordinal) && s != "--help")
             {
                 if (Flags.Contains(s)) { a._opts.Add((s, null)); continue; }

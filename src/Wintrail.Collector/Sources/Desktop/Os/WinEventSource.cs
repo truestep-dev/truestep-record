@@ -22,7 +22,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         string RootClass, string Title, int Pid, DateTimeOffset T);
 
     private readonly Channel<Fact> _facts = Channel.CreateBounded<Fact>(new BoundedChannelOptions(20_000)
-        { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
+        { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = false }); // peeked by the pipeline (OldestPending)
     private readonly Dictionary<nint, (string cls, string title, int pid)> _known = []; // hook thread only
     private WINEVENTPROC? _proc;
     private long _raw, _dropped, _filtered, _leftToUia, _backlogShed, _commandBar;
@@ -35,6 +35,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         var cw = Win.ConsoleWindow();
         _consolePid = cw != 0 ? Win.Pid(cw) : 0;
         using var worker = new UiaWorker("enrich", _opt.UiaTimeout);
+        Health.OldestPending = OldestPending;
         var enrich = new Thread(() => Enrich(output, worker, ct)) { IsBackground = true, Name = "wintrail-winevent-enrich" };
         enrich.Start();
         var loop = new MessageLoop("winevent");
@@ -115,6 +116,18 @@ public sealed class WinEventSource(DesktopContext context) : ISource
 
     private readonly Dictionary<string, RawValue> _lastValue = [];
 
+    /// <summary>The stamped time of the fact being enriched (null: none).</summary>
+    private DateTimeOffset? _inFlight;
+    private readonly Lock _inFlightLock = new();
+
+    /// <summary>The oldest fact stamped but not written yet: the one being enriched (a UI Automation call can take
+    /// seconds), else the head of the queue (<see cref="SourceHealth.OldestPending"/>).</summary>
+    private DateTimeOffset? OldestPending()
+    {
+        lock (_inFlightLock) // with the enrichment thread's peek-and-take: never between the two
+            return _inFlight ?? (_facts.Reader.TryPeek(out var head) ? head.T : null);
+    }
+
     private void Enrich(ChannelWriter<RawEvent> output, UiaWorker worker, CancellationToken ct)
     {
         var reader = _facts.Reader;
@@ -126,14 +139,23 @@ public sealed class WinEventSource(DesktopContext context) : ISource
                 if (!reader.WaitToReadAsync(CancellationToken.None).AsTask().GetAwaiter().GetResult()) break;
             }
             catch (ChannelClosedException) { break; }
-            while (reader.TryRead(out var f))
+            while (true)
             {
+                // the head becomes "in flight" before it leaves the queue: OldestPending never misses it in between
+                Fact f;
+                lock (_inFlightLock)
+                {
+                    if (!reader.TryPeek(out var head)) break;
+                    _inFlight = head.T;
+                    if (!reader.TryRead(out f)) { _inFlight = null; break; }
+                }
                 try
                 {
                     foreach (var e in Process(f, worker)) output.TryWrite(e);
                     Health.LastEventAt = f.T;
                 }
                 catch (Exception ex) { Health.RecordError($"{f.Verb}: {ex.GetType().Name}: {ex.Message}"); }
+                finally { lock (_inFlightLock) _inFlight = null; } // written (or failed): no longer in flight
                 if (Environment.TickCount64 - lastStats > 10_000) { lastStats = Environment.TickCount64; Health.Detail = Stats(worker); }
             }
             if (worker.InitError != null && Health.State == HealthState.Healthy) Health.RecordError(worker.InitError);
@@ -270,7 +292,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         var ownerApp = ownerRoot != 0 ? Processes.App(Win.Pid(ownerRoot), ownerRoot) : null;
         var t = action == DialogReports.Action.FillIn ? first.t : f.T; // same time: fused into the held first report
         // replay facts of a standard dialog: icon and default button (two queries that change nothing)
-        var facts = partial == null && WinEventMap.IsDialogClass(f.RootClass) && f.RootClass == "#32770" ? ReplayOs.DialogFactsOf(w) : default;
+        var facts = partial == null && WinEventMap.IsDialogClass(f.RootClass) && f.RootClass == "#32770" ? ReplayOs.DialogFactsOf(w, _opt.Log) : default;
         var e = DesktopEvents.Window(SourceNames.WinEvent, t, "dialog_open", fact, context.Refs, children, ownerApp, facts);
         context.Refs.DialogOpened(e.Subject.Ref!);
         if (action == DialogReports.Action.Emit) context.Refs.NoteDialogOpen(e.Subject.Ref!, t, fact.Title);
