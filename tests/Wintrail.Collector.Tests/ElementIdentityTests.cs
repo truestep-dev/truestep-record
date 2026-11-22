@@ -347,17 +347,51 @@ public class ElementIdentityTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void APendingActivationCannotRestoreTheOldTabFromItsTitle(bool leftPendingTab)
+    [InlineData(1.3, "t2")]
+    [InlineData(3.1, null)]
+    public void PendingActivationSurvivesStaleFocusAndIntermediateCaptionUntilExpiry(double captionAt, string? expected)
     {
         var a = LinkedDashboard();
         a.Apply(DashboardInput("shortcut", "e4", 1000, chord: "Ctrl+Tab"));
         var activation = TitledTab("t2", "Orders", 1.1);
         a.Learn(activation);
         a.Apply(Fused(activation));
-        if (leftPendingTab) a.Apply(Fused(TabLeave(1.15, "t2")));
-        a.Apply(Caption(leftPendingTab ? "Orders - Profile 1 - Microsoft Edge" : DashboardCaption, 1.2));
+        a.Apply(DashboardInput("focus", "e4", 1150));
+        Assert.Null(a.TabOfWindow("w9"));
+        a.Apply(Caption("Loading - Profile 1 - Microsoft Edge", 1.2));
+        Assert.Null(a.TabOfWindow("w9"));
+        a.Apply(Caption("Orders - Profile 1 - Microsoft Edge", captionAt));
+        Assert.Equal(expected, a.TabOfWindow("w9"));
+    }
+
+    [Theory]
+    [InlineData("t1")]
+    [InlineData("t2")]
+    public void BrowserFocusWithAStaleWindowCaptionKeepsThePendingActivation(string focusedTab)
+    {
+        var a = LinkedDashboard();
+        a.Apply(DashboardInput("shortcut", "e4", 1000, chord: "Ctrl+Tab"));
+        var activation = TitledTab("t2", "Orders", 1.1);
+        a.Learn(activation);
+        a.Apply(Fused(activation));
+        var focus = TitledTab(focusedTab, focusedTab == "t2" ? "Orders" : "Dashboard", 1.2) with { Verb = "focus" };
+        a.Apply(Fused(focus));
+        Assert.Null(a.TabOfWindow("w9"));
+        a.Apply(Caption("Orders - Profile 1 - Microsoft Edge", 1.3));
+        Assert.Equal("t2", a.TabOfWindow("w9"));
+    }
+
+    [Theory]
+    [InlineData("t1")]
+    [InlineData("t2")]
+    public void TabLeaveInvalidatesThePendingActivation(string leavingTab)
+    {
+        var a = LinkedDashboard();
+        a.Apply(DashboardInput("shortcut", "e4", 1000, chord: "Ctrl+Tab"));
+        var activation = TitledTab("t2", "Orders", 1.1);
+        a.Learn(activation);
+        a.Apply(Fused(activation));
+        a.Apply(Fused(TabLeave(1.15, leavingTab)));
         a.Apply(Caption("Orders - Profile 1 - Microsoft Edge", 1.3));
         Assert.Null(a.TabOfWindow("w9"));
         var key = a.Apply(DashboardInput("key", "e4", 1400)).Event.Subject;

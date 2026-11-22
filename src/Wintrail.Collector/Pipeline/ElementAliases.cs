@@ -301,7 +301,7 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         if (TabOf(s) is not { } tab) return;
         if (e.Verb == Sources.Browser.BrowserEventMap.TabLeave)
         {
-            if (_foreground?.pid == app.Pid && _tabSwitch?.PendingTab == tab)
+            if (_foreground?.pid == app.Pid && _tabSwitch?.PendingTab != null)
                 _tabSwitch = null;
             foreach (var linked in _windowLinks.Where(kv => kv.Value.Tab == tab).Select(kv => kv.Key).ToList())
                 _windowLinks.Remove(linked);
@@ -311,8 +311,9 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         }
         if (s.FusedWith?.TopLevelRef is { } hookWindow && hookWindow.StartsWith('w'))
         {
-            Map(hookWindow, tab, app, fused: true);
-            if (_tabSwitch?.Window == hookWindow) _tabSwitch = null;
+            bool switching = _tabSwitch?.Window == hookWindow;
+            if (Map(hookWindow, tab, app, fused: true, dropOnFailure: !switching) && switching)
+                _tabSwitch = null;
             return;
         }
         if (_foreground is not { } fg || fg.pid != app.Pid) return;
@@ -330,9 +331,8 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
             if (change.Closing) TryLinkAfterClose(fg.window, app, e.Time);
             else
             {
-                Map(fg.window, tab, app, fused: false, reportedTitle: s.Name);
-                _tabSwitch = _windowLinks.ContainsKey(fg.window) ? null
-                    : change with { PendingTab = tab, PendingTitle = s.Name ?? app.Title };
+                _tabSwitch = change with { PendingTab = tab, PendingTitle = s.Name ?? app.Title };
+                RetryTabSwitch(fg.window, app, e.Time);
             }
         }
         else if (e.Verb is "focus" or "click" or "double_click" && _tabSwitch?.PendingTab != null)
@@ -344,10 +344,11 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
 
     private void RetryTabSwitch(string window, RawApp app, DateTimeOffset time, string? eventTab = null, string? windowTitle = null)
     {
-        if (_tabSwitch is not { PendingTab: { } tab } change || change.Window != window || time < change.At) return;
-        _tabSwitch = null;
-        if (eventTab == null || eventTab == tab)
-            Map(window, tab, app, fused: false, reportedTitle: change.PendingTitle, windowTitle: windowTitle);
+        if (_tabSwitch is not { PendingTab: { } tab, PendingTitle: { Length: > 0 } title } change
+            || change.Window != window || time < change.At || eventTab != null && eventTab != tab)
+            return;
+        if (Map(window, tab, app, fused: false, reportedTitle: title, windowTitle: windowTitle, dropOnFailure: false))
+            _tabSwitch = null;
     }
 
     private void TryLinkAfterClose(string window, RawApp app, DateTimeOffset time)
@@ -379,7 +380,8 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
             or "Ctrl+T" or "Ctrl+Shift+T"
         || chord.Length is 7 or 12 && chord[^1] is >= '1' and <= '9' && chord[..^1] is "Ctrl+D" or "Ctrl+NumPad";
 
-    private void Map(string window, string tab, RawApp app, bool fused, string? reportedTitle = null, string? windowTitle = null)
+    private bool Map(string window, string tab, RawApp app, bool fused, string? reportedTitle = null,
+        string? windowTitle = null, bool dropOnFailure = true)
     {
         int pid = app.Pid;
         // the title is required as well: the window's title must show the tab's
@@ -401,10 +403,11 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
                     if (!_pidProfiles.TryGetValue(pid, out var set)) _pidProfiles[pid] = set = [];
                     if (set.Count < 16 && set.Add(profile)) ProfileLearned?.Invoke(app, profile);
                 }
-                return;
+                return true;
             }
         }
-        _windowLinks.Remove(window);
+        if (dropOnFailure) _windowLinks.Remove(window);
+        return false;
     }
 
     /// <summary>A browser window title with the titles of AI chat tabs replaced by the site's name (executable, title ->

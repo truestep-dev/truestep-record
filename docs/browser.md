@@ -402,9 +402,11 @@ different elements under one ref) is worse for a replaying consumer than two ref
   2. by the probe's `tab_activate`, `focus` or click in a tab of that browser process within 2 s after that window
      came to the front (the same switch seen from both sides), or by a `tab_activate` within 2 s of a desktop tab
      switch in that window. If the activation arrives first and the caption still shows the previous tab, the
-     collector can retry the activated tab on a title change, focus or click within the same 2 s. After Ctrl+W,
-     the reorder hold also lets the collector link focus events after the title change when the activation is
-     already buffered and the pair is unambiguous;
+     collector can retry the activated tab on a title change, focus or click within the same 2 s. Stale or
+     intermediate captions leave the activation pending. When UI Automation reads a tab-strip item as already
+     selected after a click, the collector relies on the item's `selection_change` event to detect the switch.
+     After Ctrl+W, the reorder hold also lets the collector link focus events after the title change when the
+     activation is already buffered and the pair is unambiguous;
 
   and only while the window's title shows the tab's title: equal, or followed by one of Chromium's literal suffixes
   (`" - Google Chrome"`, `" - Microsoft Edge"` also with Edge's zero-width space, optionally after `" and 2 more pages"`
