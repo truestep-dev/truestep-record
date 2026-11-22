@@ -177,11 +177,11 @@ public class LineageRecorderTests
         Assert.Null(a.Up(true, 500, 500, T0.AddSeconds(5)));
         Assert.True(a.Down(true, 100, 100, T0.AddSeconds(6)));
         Assert.Null(a.Up(false, 400, 300, T0.AddSeconds(7)));
-        // the overlay goes away between press and release: disarmed
+        // the overlay goes away between press and release: disarmed, and the hook saw the release elsewhere
         Assert.True(a.Down(true, 100, 100, T0.AddSeconds(8)));
         a.Foreground(0x40, isOverlay: false, "notepad.exe", T0.AddSeconds(9));
         Assert.Equal(0, a.OverlayHwnd);
-        Assert.Null(a.Up(true, 400, 300, T0.AddSeconds(9)));
+        Assert.Null(a.Up(false, 400, 300, T0.AddSeconds(9)));
         Assert.False(a.OverlayClosedLongAgo(T0.AddSeconds(10)));
         Assert.True(a.OverlayClosedLongAgo(T0.AddSeconds(13)));
         Assert.False(a.OverlayClosedLongAgo(T0.AddSeconds(14))); // once
@@ -189,6 +189,145 @@ public class LineageRecorderTests
         a.Foreground(0x30, isOverlay: true, "ShareX.exe", T0.AddSeconds(20));
         a.Tick(T0.AddSeconds(20) + CaptureArming.MaxArmed + TimeSpan.FromSeconds(1));
         Assert.Equal(0, a.OverlayHwnd);
+    }
+
+    [Fact]
+    public void AReleaseTheHookSawInTheOverlayCountsAfterTheOverlayClosed()
+    {
+        // VM 2026-11-22, classic Snipping Tool: the tool closes its overlay on the release; the consumer can see that
+        // foreground change before it handles the queued release, which the hook saw in the overlay
+        var a = new CaptureArming();
+        a.Foreground(0x30, isOverlay: true, "SnippingTool.exe", T0);
+        Assert.True(a.Down(true, 100, 100, T0.AddSeconds(1)));
+        Assert.True(a.PressPending);
+        a.Foreground(0x31, isOverlay: false, "SnippingTool.exe", T0.AddSeconds(2)); // the editor
+        Assert.Equal(0, a.OverlayHwnd);
+        Assert.True(a.PressPending);
+        Assert.Equal("SnippingTool.exe", a.PressTool);
+        Assert.Equal(new CaptureRect(100, 100, 400, 300), a.Up(true, 400, 300, T0.AddSeconds(2)));
+        Assert.False(a.PressPending);
+        // a press elsewhere afterwards clears nothing it should not, and a new press outside an overlay is no press
+        Assert.False(a.Down(false, 10, 10, T0.AddSeconds(3)));
+        Assert.False(a.PressPending);
+        Assert.Null(a.Up(true, 400, 300, T0.AddSeconds(3)));
+    }
+
+    [Fact]
+    public void AnOverlayThatComesToTheFrontUnderAHeldButtonTakesOverThePress()
+    {
+        // VM 2026-11-22, classic Snipping Tool: the press lands on the dimmed screen while the toolbar is still in front;
+        // the capture form (the overlay) comes to the front during the drag
+        var a = new CaptureArming();
+        a.Foreground(0x20, isOverlay: false, "SnippingTool.exe", T0);
+        Assert.False(a.Down(false, 98, 108, T0.AddMilliseconds(100)));
+        Assert.True(a.Foreground(0x21, isOverlay: true, "SnippingTool.exe", T0.AddMilliseconds(150), buttonDown: true));
+        Assert.Equal("SnippingTool.exe", a.PressTool);
+        Assert.Equal(new CaptureRect(98, 108, 318, 248), a.Up(true, 318, 248, T0.AddSeconds(1)));
+        // without the button held, or a press too long ago: no region
+        var b = new CaptureArming();
+        b.Down(false, 98, 108, T0);
+        Assert.False(b.Foreground(0x21, isOverlay: true, "SnippingTool.exe", T0.AddMilliseconds(150), buttonDown: false));
+        Assert.Null(b.Up(true, 318, 248, T0.AddSeconds(1)));
+        var c = new CaptureArming();
+        c.Down(false, 98, 108, T0);
+        c.Tick(T0 + CaptureArming.AdoptWithin + TimeSpan.FromMilliseconds(10)); // forgotten
+        Assert.False(c.Foreground(0x21, isOverlay: true, "SnippingTool.exe", T0.AddSeconds(2), buttonDown: true));
+        // a press in an overlay is never also kept as "the last press elsewhere"
+        var d = new CaptureArming();
+        d.Foreground(0x30, isOverlay: true, "ShareX.exe", T0);
+        Assert.True(d.Down(true, 1, 1, T0.AddMilliseconds(10)));
+        d.Up(true, 100, 100, T0.AddMilliseconds(500));
+        Assert.False(d.Foreground(0x31, isOverlay: true, "ShareX.exe", T0.AddMilliseconds(600), buttonDown: true));
+    }
+
+    [Fact]
+    public void AWinShiftSPlaceholderIsNotARegion()
+    {
+        var key = new PendingCapture(T0, "ScreenClippingHost.exe", "unknown", null, []);
+        Assert.False(ClipboardLineage.HasRegion(key, "ScreenClippingHost.exe"));
+        Assert.True(ClipboardLineage.HasRegion(key with { Mode = "region", Rect = new CaptureRect(0, 0, 8, 8) }, "screenclippinghost.exe"));
+        Assert.False(ClipboardLineage.HasRegion(key with { Mode = "region" }, "SnippingTool.exe"));
+        Assert.False(ClipboardLineage.HasRegion(null, "SnippingTool.exe"));
+    }
+
+    [Fact]
+    public void TheClassicSnippingToolOverlayArms()
+    {
+        // Microsoft-Windows-SnipperCaptureForm: 0,0-640,480 on a 640x480 screen, WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+        var screen = new CaptureRect(0, 0, 640, 480);
+        Assert.True(CaptureArming.IsOverlay(@"C:\Windows\System32\SnippingTool.exe", topmost: true, screen, screen, screen));
+        // its toolbar and editor do not
+        Assert.False(CaptureArming.IsOverlay("SnippingTool.exe", topmost: false, new CaptureRect(170, 191, 585, 315), screen, screen));
+        Assert.False(CaptureArming.IsOverlay("SnippingTool.exe", topmost: false, new CaptureRect(0, 0, 519, 440), screen, screen));
+    }
+
+    [Fact]
+    public void TheClipboardServiceIsNotAnOwner()
+    {
+        // VM 2026-11-22: Win+Shift+S puts its image on the clipboard through the clipboard user service
+        Assert.True(ClipboardLineage.IsDelegatedOwner(@"C:\Windows\system32\svchost.exe", "CLIPBRDWNDCLASS"));
+        Assert.False(ClipboardLineage.IsDelegatedOwner("EXCEL.EXE", "CLIPBRDWNDCLASS")); // Excel's own OLE clipboard
+        Assert.False(ClipboardLineage.IsDelegatedOwner("svchost.exe", "SomeOtherWindow"));
+        Assert.False(ClipboardLineage.IsDelegatedOwner(null, "CLIPBRDWNDCLASS"));
+        var snip = new PendingCapture(T0, "ScreenClippingHost.exe", "region", new CaptureRect(0, 0, 200, 100), []);
+        Assert.Equal("ScreenClippingHost.exe", ClipboardLineage.DelegatedTool(snip));
+        Assert.Null(ClipboardLineage.DelegatedTool(snip with { Tool = ClipboardLineage.PrintScreenOwner }));
+        Assert.Null(ClipboardLineage.DelegatedTool(null));
+        // the delegated change then completes the snipping capture like the tool's own image
+        Assert.Equal("ScreenClippingHost.exe", ClipboardLineage.CaptureFor(snip, ClipboardLineage.DelegatedTool(snip), bitmap: true, text: false));
+        Assert.True(ClipboardLineage.IsLineageTool(ClipboardLineage.DelegatedTool(snip)));
+    }
+
+    [Fact]
+    public void EmptyClipboardChangesAreAliasesOfTheContentBefore()
+    {
+        Assert.True(ClipboardLineage.IsEmptyRender([], null));
+        Assert.False(ClipboardLineage.IsEmptyRender([], "clipboard_timeout")); // not read: nothing is known
+        Assert.False(ClipboardLineage.IsEmptyRender(["CF_UNICODETEXT"], null));
+        // Excel: copy (number 327) is recorded; its empty re-render 328 is not; a paste reading 328 links to 327
+        var s = new LineageState();
+        s.Alias(328, 327);
+        Assert.Equal(327, s.Canonical(328));
+    }
+
+    private static MenuBox Box(string? name, int type, int l, int t, int r, int b) =>
+        new(new ElementInfo { Name = name, ControlTypeId = type }, new CaptureRect(l, t, r, b));
+
+    /// <summary>Excel's cell context menu as read on the VM (640x480; 2026-11-22).</summary>
+    private static readonly MenuBox[] ExcelCellMenu =
+    [
+        Box("Context Menu", 50009, 205, 0, 425, 440),
+        Box("Cut", 50011, 205, 33, 425, 61),
+        Box("Copy", 50011, 205, 61, 425, 89),
+        Box("Paste Options:", 50026, 236, 92, 424, 150),
+        Box("Keep Source Formatting", 50007, 236, 120, 268, 152),
+        Box("Keep Text Only", 50007, 236, 120, 268, 152),
+        Box("Values", 50007, 270, 120, 302, 152),
+        Box("Picture", 50007, 304, 120, 336, 152),
+        Box("Paste Special...", 50011, 205, 153, 425, 181),
+        Box("Number", 50011, 205, 300, 425, 328),
+    ];
+
+    [Fact]
+    public void PasteOptionsInAContextMenuArePastes()
+    {
+        var hit = PopupMenus.Hit(ExcelCellMenu, 252, 136);
+        Assert.NotNull(hit);
+        Assert.Equal("paste", PopupMenus.Command(hit!, ExcelCellMenu));
+        Assert.Equal("paste", PopupMenus.Command(PopupMenus.Hit(ExcelCellMenu, 285, 136)!, ExcelCellMenu)); // Values
+        Assert.Equal("paste", PopupMenus.Command(PopupMenus.Hit(ExcelCellMenu, 320, 136)!, ExcelCellMenu)); // Picture
+        Assert.Equal("copy", PopupMenus.Command(PopupMenus.Hit(ExcelCellMenu, 300, 75)!, ExcelCellMenu));
+        Assert.Equal("cut", PopupMenus.Command(PopupMenus.Hit(ExcelCellMenu, 300, 45)!, ExcelCellMenu));
+        Assert.Null(PopupMenus.Command(PopupMenus.Hit(ExcelCellMenu, 300, 165)!, ExcelCellMenu)); // Paste Special… opens a dialog
+        Assert.Null(PopupMenus.Command(PopupMenus.Hit(ExcelCellMenu, 300, 310)!, ExcelCellMenu)); // Number
+        // "Values" / "Picture" outside a Paste Options group are not commands
+        Assert.Null(PopupMenus.Command(Box("Values", 50007, 0, 0, 10, 10), [Box("Values", 50007, 0, 0, 10, 10)]));
+        Assert.Null(PopupMenus.Hit(ExcelCellMenu, 600, 300)); // outside the menu
+        Assert.True(PopupMenus.IsMenuWindowClass("Net UI Tool Window"));
+        Assert.False(PopupMenus.IsMenuWindowClass("XLMAIN"));
+        // the Japanese group name
+        var ja = new[] { Box("貼り付けのオプション:", 50026, 0, 0, 100, 40), Box("テキストのみ保持", 50007, 0, 10, 30, 40) };
+        Assert.Equal("paste", PopupMenus.Command(ja[1], ja));
     }
 
     [Fact]

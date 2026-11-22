@@ -25,6 +25,11 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
     private ClipboardReports.Content? _previous;
     private long _copiesAtPrevious, _previousClipSeq;
 
+    /// <summary>How long a capture tool's image waits for its pending capture (the overlay's release still in the input
+    /// consumer's queue): 6 × 50 ms.</summary>
+    private const int CaptureWaitSteps = 6;
+    private static readonly TimeSpan CaptureWaitStep = TimeSpan.FromMilliseconds(50);
+
     public async Task RunAsync(ChannelWriter<RawEvent> output, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows()) { Health.State = HealthState.Unavailable; Health.Detail = "Windows only"; return; }
@@ -61,16 +66,32 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                 var pending = context.Options.ObserveCaptures ? context.Lineage.Capture : null;
                 // an ownerless change while a PrintScreen is pending may be its image (decided by the formats below);
                 // anything else ownerless is attributed to the window in front, as always
-                bool maybePrintScreen = owner == 0 && pending?.Tool == ClipboardLineage.PrintScreenOwner;
-                nint top = owner != 0 ? Win.Root(owner) : Win.Foreground();
+                nint own = owner;
+                string? delegatedTool = null;
+                if (own != 0 && ClipboardLineage.IsDelegatedOwner(Processes.Exe(Win.Pid(own)), Win.ClassName(own)))
+                {
+                    // the clipboard service holds a packaged app's content (the snipping overlay): the pending capture's
+                    // tool when there is one, else an ownerless change like any other
+                    delegatedTool = context.Options.ObserveCaptures ? ClipboardLineage.DelegatedTool(pending) : null;
+                    own = 0;
+                }
+                bool maybePrintScreen = own == 0 && delegatedTool == null && pending?.Tool == ClipboardLineage.PrintScreenOwner;
+                nint top = delegatedTool != null ? 0 : own != 0 ? Win.Root(own) : Win.Foreground();
                 int pid = top != 0 ? Win.Pid(top) : 0;
-                var exe = top != 0 ? Processes.Exe(pid) : null;
+                var exe = delegatedTool ?? (top != 0 ? Processes.Exe(pid) : null);
                 bool tool = context.Options.ObserveCaptures && ClipboardLineage.IsLineageTool(exe);
                 bool allowedOwner = context.Allowed(exe);
                 if (!allowedOwner && !tool && !maybePrintScreen) continue;
                 if (context.IsPaused) continue; // nothing is recorded while paused: do not even read the clipboard
                 var (formats, len, hash, partial, optedOut, image) = ReadWithTimeout(allowedOwner && context.Options.ClipboardText, exe, readImageSize: tool || maybePrintScreen);
                 if (optedOut) { Interlocked.Increment(ref _optedOut); continue; } // the owner asked monitors to ignore it
+                if (ClipboardLineage.IsEmptyRender(formats, partial))
+                {
+                    // nothing on it (Excel re-rendering): not a content; a paste reading this number links to the one before
+                    if (clipSeq != 0 && _previousClipSeq != 0) context.Lineage.Alias(clipSeq, _previousClipSeq);
+                    Interlocked.Increment(ref _repeats);
+                    continue;
+                }
                 bool bitmap = LineageState.IsBitmapFormats(formats);
                 bool printScreen = maybePrintScreen && bitmap; // the PrintScreen's image: recorded with the pseudo owner
                 if (printScreen) { len = null; hash = null; }
@@ -98,6 +119,11 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                 if (context.Options.ObserveCaptures && ClipboardLineage.CaptureFor(pending, printScreen ? null : exeName, bitmap, text) is { } toolName)
                 {
                     // the pending capture of this very tool (a capture of another tool stays pending)
+                    // the input consumer may still be handling the overlay's release (the tool puts its image on the
+                    // clipboard within milliseconds of it): wait briefly for that capture before writing it without a region
+                    // (a Win+Shift+S key leaves a placeholder without a region until then)
+                    for (int i = 0; i < CaptureWaitSteps && !ClipboardLineage.HasRegion(context.Lineage.Capture, toolName); i++)
+                        await Task.Delay(CaptureWaitStep).ConfigureAwait(false);
                     var p = context.Lineage.TakeCapture(t, toolName) ?? new PendingCapture(t, toolName, "unknown", null, []);
                     output.TryWrite(new RawEvent(SourceNames.Clipboard, t, "screen_capture", new RawSubject("Process") { Name = toolName })
                     {
@@ -105,7 +131,7 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                         Payload = CaptureRegion.Payload(toolName, p.Mode, p.Rect, p.Captured, clipSeq != 0 ? clipSeq : null, image),
                     });
                 }
-                bool history = ToolCatalog.IsHistoryOwner(exe) || (owner == 0 && !printScreen && context.Lineage.HistoryOpenSince(t, TimeSpan.FromSeconds(15)));
+                bool history = ToolCatalog.IsHistoryOwner(exe) || (own == 0 && delegatedTool == null && !printScreen && context.Lineage.HistoryOpenSince(t, TimeSpan.FromSeconds(15)));
                 var range = exeName != null && exeName.Equals("EXCEL.EXE", StringComparison.OrdinalIgnoreCase) ? ExcelSelections.Of(pid) : null;
                 output.TryWrite(new RawEvent(SourceNames.Clipboard, t, "clipboard_update", new RawSubject("Clipboard"))
                 {

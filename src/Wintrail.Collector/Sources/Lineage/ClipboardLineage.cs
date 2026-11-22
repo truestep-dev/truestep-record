@@ -35,4 +35,32 @@ public static class ClipboardLineage
         }
         return null;
     }
+
+    /// <summary>
+    /// The clipboard user service owns what a packaged app puts on the clipboard through the WinRT clipboard API — the
+    /// snipping overlay (ScreenClippingHost.exe) does, so does the clipboard history: the owner window is the service's
+    /// OLE clipboard window (class <c>CLIPBRDWNDCLASS</c> in a <c>svchost.exe</c>). Such an owner says nothing about
+    /// where the content came from (verified on Windows Server 2022, 2026-11-22). The same window class in any other
+    /// process is that application's own OLE clipboard (Excel, Word) and is a real owner.
+    /// </summary>
+    public static bool IsDelegatedOwner(string? ownerExe, string? ownerClass) =>
+        ownerExe != null && ownerClass == "CLIPBRDWNDCLASS"
+        && Path.GetFileName(ownerExe.Replace('\\', '/')).Equals("svchost.exe", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The tool a delegated clipboard change stands for: the capture tool whose capture is pending (its overlay
+    /// just closed), never PrintScreen (that one is ownerless, not delegated). Null: treat the change as ownerless.</summary>
+    public static string? DelegatedTool(PendingCapture? pending) =>
+        pending != null && pending.Tool != PrintScreenOwner && ToolCatalog.IsCaptureOverlay(pending.Tool) ? pending.Tool : null;
+
+    /// <summary>
+    /// A clipboard change that holds no format at all (read completely): Excel empties and re-renders its delayed
+    /// formats after a paste or a selection change, under a new number (2026-11-22, VM). It carries nothing a paste
+    /// could use, so it is not recorded; its number is an alias of the content before it, so links never break.
+    /// </summary>
+    public static bool IsEmptyRender(IReadOnlyCollection<string> formats, string? partial) => partial == null && formats.Count == 0;
+
+    /// <summary>The pending capture is this tool's and knows where it was taken (not the placeholder a Win+Shift+S key
+    /// leaves until the overlay's release is handled).</summary>
+    public static bool HasRegion(PendingCapture? pending, string tool) =>
+        pending != null && pending.Tool.Equals(tool, StringComparison.OrdinalIgnoreCase) && pending.Mode != "unknown";
 }

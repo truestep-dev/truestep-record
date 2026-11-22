@@ -24,7 +24,7 @@ namespace Wintrail.Collector.Sources.Desktop.Os;
 /// The hook callbacks only copy the message, key code / position and time into a lock-free queue; classification and
 /// attribution happen on a consumer thread (polling every 15 ms), so the callback does no lookups and no allocation.
 /// </summary>
-public sealed class InputSource(DesktopContext context) : ISource
+public sealed partial class InputSource(DesktopContext context) : ISource
 {
     private readonly DesktopOptions _opt = context.Options;
     public string Name => SourceNames.Input;
@@ -162,7 +162,7 @@ public sealed class InputSource(DesktopContext context) : ISource
             {
                 long t0 = Stopwatch.GetTimestamp();
                 var s = (MSLLHOOKSTRUCT*)(nint)lParam;
-                Enqueue(new RawInput(true, msg, 0, s->pt.X, s->pt.Y, t0, ClipSeq: msg == WM_LBUTTONDOWN ? CaptureOs.ClipSeq() : 0, InOverlay: inOverlay));
+                Enqueue(new RawInput(true, msg, 0, s->pt.X, s->pt.Y, t0, msg == WM_LBUTTONDOWN ? PInvoke.GetForegroundWindow() : 0, ClipSeq: msg == WM_LBUTTONDOWN ? CaptureOs.ClipSeq() : 0, InOverlay: inOverlay)); // the foreground at the press: a popup menu (InputSource.Menus)
                 Delivery(s->time);
                 Measure(t0);
             }
@@ -271,7 +271,7 @@ public sealed class InputSource(DesktopContext context) : ISource
                         if (r.Message == WM_LBUTTONUP) { CaptureUp(r.InOverlay, r.X, r.Y, t); continue; }
                         if (r.Message == WM_LBUTTONDOWN) CaptureDown(r.InOverlay, r.X, r.Y, t);
                         if (clicks.Classify(button, t, r.X, r.Y) is { } verb)
-                            foreach (var e in Click(verb, t, r.X, r.Y, r.ClipSeq, worker)) Write(e);
+                            foreach (var e in MenuClick(verb, t, r.X, r.Y, r.ClipSeq, r.Foreground) ?? Click(verb, t, r.X, r.Y, r.ClipSeq, worker)) Write(e);
                         continue;
                     }
                     bool down = r.Message is WM_KEYDOWN or WM_SYSKEYDOWN;
@@ -299,6 +299,7 @@ public sealed class InputSource(DesktopContext context) : ISource
             }
             Flush(stopping);
             OverlayTick();
+            MenuTick(worker);
             foreach (var p in ConfirmPrompts(worker)) Write(p);
             CaptureElement(worker);
             Write(Slice(stopping ? slicer.Interrupt() : slicer.Tick(context.Clock())));
@@ -435,12 +436,14 @@ public sealed class InputSource(DesktopContext context) : ISource
                 if (ToolCatalog.IsCaptureOverlay(exe) && CaptureOs.Bounds(fg) is { } bounds)
                     overlay = CaptureArming.IsOverlay(exe, (Win.ExStyle(fg) & 0x8) != 0 /* WS_EX_TOPMOST */, bounds, CaptureOs.PrimaryScreen(), CaptureOs.VirtualScreen(), CaptureOs.MonitorOf(fg));
             }
-            _arming.Foreground(fg, overlay, exe == null ? null : Path.GetFileName(exe.Replace('\\', '/')), now);
+            // an overlay that comes to the front under a held button (the classic Snipping Tool) takes over that press
+            if (_arming.Foreground(fg, overlay, exe == null ? null : Path.GetFileName(exe.Replace('\\', '/')), now, overlay && PInvoke.GetAsyncKeyState(0x01 /* VK_LBUTTON */) < 0))
+                _zOrder = CaptureOs.ZOrder(new HashSet<int> { Win.Pid(fg), Environment.ProcessId });
         }
         _arming.Tick(now);
         if (_arming.OverlayClosedLongAgo(now) && context.Lineage.Capture is { } p && p.Tool != ClipboardLineage.PrintScreenOwner && p.Time < now - CaptureArming.CloseGrace)
             context.Lineage.CancelCapture();
-        if (_arming.OverlayHwnd == 0) _zOrder = null;
+        if (_arming.OverlayHwnd == 0 && !_arming.PressPending) _zOrder = null; // a press in the overlay keeps its windows until the release
         Interlocked.Exchange(ref _overlayHwnd, _arming.OverlayHwnd);
     }
 
@@ -457,7 +460,7 @@ public sealed class InputSource(DesktopContext context) : ISource
     /// outside the overlay, or without its press, gives nothing.</summary>
     private void CaptureUp(bool inOverlay, int x, int y, DateTimeOffset t)
     {
-        var tool = _arming.OverlayExe;
+        var tool = _arming.PressTool ?? _arming.OverlayExe;
         var rect = _arming.Up(inOverlay, x, y, t);
         var z = _zOrder;
         _zOrder = null;

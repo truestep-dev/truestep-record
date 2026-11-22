@@ -42,7 +42,7 @@ public static class UiaIds
         IsTogglePatternAvailable = 30041, HelpText = 30013, ItemStatus = 30026, IsPassword = 30019,
         NativeWindowHandle = 30020, FrameworkId = 30024, IsExpandCollapsePatternAvailable = 30028,
         IsValuePatternAvailable = 30043, ValueValue = 30045, ExpandCollapseState = 30070,
-        SelectionItemIsSelected = 30079, ToggleState = 30086, LabeledBy = 30018;
+        SelectionItemIsSelected = 30079, ToggleState = 30086, LabeledBy = 30018, BoundingRectangle = 30001;
 
     public const int InvokeInvokedEvent = 20009, WindowOpenedEvent = 20016;
 

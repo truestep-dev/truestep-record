@@ -75,7 +75,13 @@ All additive within schema 0.2 ([event-schema.md](event-schema.md#lineage-fields
   never what it holds.
 * **Paste / copy / cut commands**: a click on a menu item, ribbon button or button named Paste / 貼り付け, Copy / コピー,
   Cut / 切り取り (plain commands only; "Paste Special…" is not) writes `paste` / `copy` / `cut` with `via: "command"`
-  right after the click, so Excel's `SheetChange` is attributed to it.
+  right after the click, so Excel's `SheetChange` is attributed to it. In a **popup menu** (Office's context menus
+  and galleries: window classes `Net UI Tool Window`, `MsoCommandBarPopup`, `#32768`) every item of a "Paste Options"
+  / 貼り付けのオプション group is a paste too (Keep Source Formatting, Match Destination Formatting, Keep Text Only,
+  Values, Formulas, Transpose, Formatting, Paste Link, Picture). A menu closes as soon as the click is handled, before
+  the element under the pointer can be looked up, so the menu's elements (labels, control types, rectangles — no
+  values, children queries, at most 300) are read when it comes to the front, and a press the hook saw while that
+  menu was in front is resolved against them.
 * **Excel ranges**: the Excel source keeps the selection of each Excel instance in memory (book, sheet, address from
   `SheetSelectionChange` — written as events only with `--selection`), so a copy / paste in Excel and Excel's clipboard
   update carry `range`. Selection changes are coalesced: the latest one, read at most every 250 ms.
@@ -98,8 +104,12 @@ All additive within schema 0.2 ([event-schema.md](event-schema.md#lineage-fields
   classifies the foreground window once per change and publishes the overlay's handle; the hook only compares the
   foreground window with it. A press and its release both in the overlay give the rectangle (rounded to 8 px); a
   release outside it or without its press gives nothing; the overlay is disarmed when the foreground changes and after
-  2 minutes. Otherwise the hook keeps no coordinates (as
-  before: presses only, no movement). A click without a drag is a window capture (the window under the point).
+  2 minutes. A release the hook saw in the overlay counts even when the consumer has already seen the overlay close
+  (tools close it on the release). An overlay that comes to the front while the left button is held (the classic
+  Snipping Tool shows its capture form only once the drag has started) takes over that press when it was at most 1 s
+  earlier; the consumer keeps the last press outside an overlay in memory for that second only. Otherwise the hook
+  keeps no coordinates (as before: presses only, no movement). A click without a drag is a window capture (the window
+  under the point).
 * Windows under the region: the top-level windows in z-order at the press (the overlay's process and wintrail
   excluded; minimized and cloaked windows skipped), sampled on a 16×16 grid so that a window hidden behind another
   does not count where it is hidden; the largest three. Applications that are not recorded (not allowed, password
@@ -111,11 +121,17 @@ All additive within schema 0.2 ([event-schema.md](event-schema.md#lineage-fields
   (recorded with the pseudo owner `PrintScreen`, never the application in front), or recognised text owned by an OCR
   overlay. Escape, or the overlay closing without an image (3 s), cancels a pending capture. An ownerless text change
   while a PrintScreen is pending is attributed to the window in front as usual. A topmost overlay covering one monitor
-  (a secondary one too) counts as the overlay. `clipSeq` is that update's number;
+  (a secondary one too) counts as the overlay. A tool's image that arrives before the consumer has handled the
+  overlay's release waits up to 300 ms for that region. The snipping overlay (`ScreenClippingHost.exe`, a packaged
+  app) puts its image on the clipboard through the clipboard user service: the owner window is the service's
+  `CLIPBRDWNDCLASS` window in `svchost.exe`. Such a delegated owner is the pending capture's tool when a capture is
+  pending, else the change counts as ownerless. `clipSeq` is that update's number;
   `imageWidth` / `imageHeight` come from the first 12 bytes of the BITMAPINFOHEADER (never pixels).
 * The capture tools' and the clipboard history's own clipboard changes are recorded **without an application** (formats
   and number only), even when the tools are not in the allow list: they hold no document content of their own.
   `wintrail record --no-capture-lineage` (tray: settings) turns all of this off.
+* A clipboard change that holds no format at all (Excel empties and re-renders its delayed formats after a paste) is
+  not recorded; its number is an alias of the content before it, so a paste reading it still links.
 * Not seen: a capture saved only to a file (no clipboard change) is not written; a capture tool that is not in the
   catalog is a plain clipboard change of its owner.
 

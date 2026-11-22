@@ -14,13 +14,29 @@ public sealed class CaptureArming
     /// <summary>After the overlay closes without its image on the clipboard, the pending capture is cancelled.</summary>
     public static readonly TimeSpan CloseGrace = TimeSpan.FromSeconds(3);
 
-    private (int x, int y, DateTimeOffset t)? _down;
+    private (int x, int y, DateTimeOffset t, string? tool)? _down;
+
+    /// <summary>The last left press outside any overlay, kept in memory for <see cref="AdoptWithin"/> only: the classic
+    /// Snipping Tool shows its overlay in front only once the press has started the region (VM 2026-11-22).</summary>
+    private (int x, int y, DateTimeOffset t)? _lastPress;
+
+    /// <summary>A press this recent, with the button still down, starts the region of an overlay that came to the front
+    /// after it.</summary>
+    public static readonly TimeSpan AdoptWithin = TimeSpan.FromSeconds(1);
     private DateTimeOffset _since;
     private DateTimeOffset? _closedAt;
 
     /// <summary>The overlay window in front (0 = none): the hook queues button releases only while it is the foreground.</summary>
     public long OverlayHwnd { get; private set; }
     public string? OverlayExe { get; private set; }
+
+    /// <summary>A press in the overlay waits for its release: the windows sampled at the press are kept until then, even
+    /// when the overlay has closed in the meantime (the tool closes it on the release, which the consumer may see after
+    /// the foreground change).</summary>
+    public bool PressPending => _down != null;
+
+    /// <summary>The tool of the pending press (the overlay it was in).</summary>
+    public string? PressTool => _down?.tool;
 
     /// <summary>
     /// A capture tool's region overlay: a window of a capture overlay tool (shared/tool-catalog.json) that covers the
@@ -39,49 +55,64 @@ public sealed class CaptureArming
     private static bool Covers(CaptureRect w, CaptureRect s) =>
         !s.IsEmpty && w.Left <= s.Left && w.Top <= s.Top && w.Right >= s.Right && w.Bottom >= s.Bottom;
 
-    /// <summary>The foreground window changed (or is checked again).</summary>
-    public void Foreground(long hwnd, bool isOverlay, string? exe, DateTimeOffset t)
+    /// <summary>The foreground window changed (or is checked again). True when an overlay that just came to the front
+    /// took over the press that opened it (<paramref name="buttonDown"/>: the left button is still held): the region
+    /// starts at that press.</summary>
+    public bool Foreground(long hwnd, bool isOverlay, string? exe, DateTimeOffset t, bool buttonDown = false)
     {
         if (isOverlay && hwnd != 0)
         {
-            if (OverlayHwnd != hwnd) { _since = t; _down = null; }
+            bool adopted = false;
+            if (OverlayHwnd != hwnd)
+            {
+                _since = t;
+                _down = null; // another overlay: a new capture
+                if (buttonDown && _lastPress is { } p && t >= p.t && t - p.t <= AdoptWithin) { _down = (p.x, p.y, p.t, exe); adopted = true; }
+                _lastPress = null;
+            }
             OverlayHwnd = hwnd;
             OverlayExe = exe;
             _closedAt = null;
-            return;
+            return adopted;
         }
         if (OverlayHwnd != 0) _closedAt = t;
         Disarm();
+        return false;
     }
 
     /// <summary>Periodic check: disarms an overlay that has been armed too long.</summary>
     public void Tick(DateTimeOffset now)
     {
         if (OverlayHwnd != 0 && now - _since > MaxArmed) Disarm();
+        if (_lastPress is { } p && now - p.t > AdoptWithin) _lastPress = null;
     }
 
+    /// <summary>The overlay is no longer in front. A press in it is kept: its release was queued by the hook while the
+    /// overlay was still in front (<c>inOverlay</c> is decided at hook time), the closing foreground change can be
+    /// processed first.</summary>
     private void Disarm()
     {
         OverlayHwnd = 0;
         OverlayExe = null;
-        _down = null;
     }
 
     /// <summary>A left press; <paramref name="inOverlay"/> = the hook saw the overlay as the foreground. True when it
     /// starts a region.</summary>
     public bool Down(bool inOverlay, int x, int y, DateTimeOffset t)
     {
-        _down = inOverlay && OverlayHwnd != 0 ? (x, y, t) : null;
+        _down = inOverlay && OverlayHwnd != 0 ? (x, y, t, OverlayExe) : null;
+        _lastPress = _down == null ? (x, y, t) : null;
         return _down != null;
     }
 
     /// <summary>The release of a press that started in the overlay: the region (null for anything else — a release
-    /// outside the overlay, a missed press, a press too long ago).</summary>
+    /// outside the overlay as the hook saw it, a missed press, a press too long ago). The overlay may already be
+    /// disarmed: what counts is that the hook saw both the press and the release in it.</summary>
     public CaptureRect? Up(bool inOverlay, int x, int y, DateTimeOffset t)
     {
         var d = _down;
         _down = null;
-        if (d is not { } down || !inOverlay || OverlayHwnd == 0 || t < down.t || t - down.t > MaxArmed) return null;
+        if (d is not { } down || !inOverlay || t < down.t || t - down.t > MaxArmed) return null;
         return CaptureRect.FromCorners(down.x, down.y, x, y);
     }
 
