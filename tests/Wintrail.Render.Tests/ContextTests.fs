@@ -196,6 +196,10 @@ let ``values from a permitted period and a foreground capture`` () =
     Assert.Contains(pack.allItems, fun (_, it) -> it.id = "now.capture")
     let failed = build { input (upTo 20L) error Lang.En "" 15 with capture = Some(ForegroundCapture.Failed "not-allowed") }
     Assert.Contains("The foreground window was not read (the application is not allowed for recording)", failed.markdown)
+    let own = build { input (upTo 20L) error Lang.En "" 15 with capture = Some(ForegroundCapture.Failed "own-window") }
+    Assert.Contains("The foreground window was not read (it is a window of wintrail itself)", own.markdown)
+    let ownJa = build { input (upTo 20L) error Lang.Ja "" 15 with capture = Some(ForegroundCapture.Failed "own-window") }
+    Assert.Contains("wintrail 自身のウィンドウのため", ownJa.markdown)
 
 [<Fact>]
 let ``value windows are paired by id; a renewal's late off does not end the new window`` () =
@@ -280,6 +284,93 @@ let ``the actions before an error survive a burst of later noise`` () =
     let small = build { input (evs @ noise) error Lang.En "" 30 with budget = Some 1500 }
     let recentSmall = small.sections |> List.find (fun s -> s.id = "recent")
     Assert.True(recentSmall.items |> List.exists (fun it -> it.refs |> List.contains 41L))
+
+/// Found on a real machine: with Excel in front, `--capture-foreground` read 175 elements, and the default budget of the
+/// howto / improve templates (where "now" weighs little) dropped the capture and then the whole "current situation"
+/// section. The capture the user asked for is shortened (the outer levels first), never dropped.
+let private bigCapture (n: int) =
+    ForegroundCapture.Create(
+        "EXCEL.EXE",
+        "final-book - Excel",
+        [ yield CapturedElement.Create(0, "Window", "final-book - Excel", null, null, null)
+          yield CapturedElement.Create(1, "Pane", "Ribbon", null, null, null)
+          for i in 1 .. n - 3 do
+              yield CapturedElement.Create(2 + i % 3, "Button", $"Command {i:D3}", $"cmd{i:D3}", null, null)
+          yield CapturedElement.Create(1, "Pane", "Sheet", "grid", null, null) ],
+        false,
+        false
+    )
+
+[<Fact>]
+let ``a large foreground capture is shortened by the budget, never dropped`` () =
+    let cap = bigCapture 175
+    for tpl in [ howto; improve; error ] do
+        for lang in [ Lang.Ja; Lang.En ] do
+            for budget in [ 1000; 2000; 4000 ] do
+                let pack = build { input (upTo 48L) tpl lang "goal" 15 with capture = Some cap; budget = Some budget }
+                let now = pack.sections |> List.find (fun s -> s.id = "now")
+                let item = now.items |> List.tryFind (fun it -> it.id = "now.capture")
+                Assert.True(item.IsSome, $"{tpl.id} {lang} {budget}: capture missing")
+                Assert.DoesNotContain("now.capture", pack.dropped)
+                Assert.Contains("EXCEL.EXE \"final-book - Excel\"", pack.markdown)
+                let shown = item.Value.sub |> List.filter (fun s -> s.text.TrimStart().StartsWith "Button" || s.text.TrimStart().StartsWith "Pane" || s.text.TrimStart().StartsWith "Window")
+                Assert.True(shown.Length >= 15, $"{tpl.id} {lang} {budget}: {shown.Length} elements shown")
+                // the outer levels come first: the window and both depth-1 panes stay
+                Assert.Contains(shown, fun s -> s.text = "Window \"final-book - Excel\"")
+                Assert.Contains(shown, fun s -> s.text = "  Pane \"Sheet\" #grid")
+                if shown.Length < 175 then
+                    let left = 175 - shown.Length
+                    Assert.Contains(item.Value.sub, fun s -> s.text.Contains $"{left}")
+                    Assert.True(pack.markdown.Contains "浅い階層の要素を優先" || pack.markdown.Contains "the outer levels are shown first")
+                // the capture is shortened only as far as needed: within the budget unless even the fixed parts and
+                // the shortest capture exceed it
+                let tokens = Text.tokens pack.markdown
+                Assert.True(tokens <= budget || shown.Length = 15, $"{tpl.id} {lang} {budget}: {tokens} tokens, {shown.Length} elements")
+    // the user can still leave it out
+    let excluded = build { input (upTo 48L) howto Lang.En "goal" 15 with capture = Some cap; budget = Some 2000; exclude = Set.ofList [ "now.capture" ] }
+    Assert.DoesNotContain("final-book - Excel\", 175 elements", excluded.markdown)
+    // without a budget every element is shown and nothing says it was shortened
+    let all = build { input (upTo 48L) howto Lang.En "goal" 15 with capture = Some cap }
+    Assert.Equal(175, (all.sections |> List.find (fun s -> s.id = "now")).items |> List.find (fun it -> it.id = "now.capture") |> fun it -> it.sub.Length)
+    Assert.DoesNotContain("outer levels are shown first", all.markdown)
+
+/// When even the shortest capture (15 elements) does not fit, heavier items are dropped; the last one dropped may free
+/// more than needed, so dropped items are taken back first (heaviest first) and the capture then grows into what is
+/// still free.
+[<Fact>]
+let ``a capture shortened to its minimum grows back after heavier items were dropped`` () =
+    let cap = bigCapture 175
+    let w (tpl: Template) section = tpl.weights |> List.tryFind (fun (s, _) -> s = section) |> Option.map snd |> Option.defaultValue 50
+    for tpl, budget in [ howto, 1050; howto, 1100; error, 625 ] do
+        let pack = build { input (upTo 48L) tpl Lang.En "goal" 15 with capture = Some cap; budget = Some budget }
+        let item = (pack.sections |> List.find (fun s -> s.id = "now")).items |> List.find (fun it -> it.id = "now.capture")
+        let shown = item.sub |> List.filter (fun s -> not (s.text.StartsWith "(")) |> List.length
+        // items of "now" or of heavier sections were dropped, which happens only once 15 elements did not fit
+        let sectionOf id = pack.allItems |> List.find (fun (_, it) -> it.id = id) |> fun (s, _) -> s.id
+        let heavier = pack.dropped |> List.filter (fun id -> w tpl (sectionOf id) >= w tpl "now")
+        Assert.NotEmpty(heavier)
+        Assert.InRange(shown, 16, 174)
+        Assert.True(Text.tokens pack.markdown <= budget, $"{tpl.id} {budget}: {Text.tokens pack.markdown}")
+        Assert.Contains($"({175 - shown} more elements left out", pack.markdown)
+
+[<Fact>]
+let ``the capture keeps its place before heavier items are dropped`` () =
+    // improve: "now" weighs 25, the lightest section; the capture is shortened first, and when that is enough
+    // nothing else is dropped
+    let cap = bigCapture 175
+    let without = Text.tokens (build { input (upTo 48L) improve Lang.En "goal" 15 with capture = None }).markdown
+    let budget = without + 400
+    let pack = build { input (upTo 48L) improve Lang.En "goal" 15 with capture = Some cap; budget = Some budget }
+    let now = pack.sections |> List.find (fun s -> s.id = "now")
+    let item = now.items |> List.find (fun it -> it.id = "now.capture")
+    Assert.InRange(item.sub.Length, 16, 174)
+    Assert.Empty(pack.dropped)
+    Assert.True(Text.tokens pack.markdown <= budget)
+    // a small capture that fits is left whole
+    let small = bigCapture 10
+    let whole = build { input (upTo 48L) improve Lang.En "goal" 15 with capture = Some small; budget = Some 4000 }
+    let it = (whole.sections |> List.find (fun s -> s.id = "now")).items |> List.find (fun it -> it.id = "now.capture")
+    Assert.Equal(10, it.sub.Length)
 
 [<Fact>]
 let ``a capture of a browser says that web page content is not read there`` () =

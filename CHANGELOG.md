@@ -27,11 +27,19 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 
 - `wintrail-tray`: notification-area app that records in the background, with a first-run consent dialog, pause,
   marks, settings, start at sign-in, export, delete all data; Japanese and English UI.
+- Menu commands run after the click has returned, so a UI Automation Invoke of a menu item (screen readers,
+  automation tools) returns at once instead of waiting for the dialog it opens (a posted command runs only if its item
+  is still enabled; pause and stopping the value window still act inside the click); the recorder never looks into
+  the tray's own windows or records its clipboard copies, even with every application allowed. The tray's dialogs fit the
+  screen's working area (their buttons stay above the taskbar at 640×480).
 
 ### Context pack and value window
 
 - "Ask an AI" context pack (`wintrail context`, tray, MCP `context`): goal, what is in front, recent steps, related
   data, blind spots, each line marked observed / inferred and citing event numbers.
+- A requested foreground capture is never dropped by the size budget: it is shortened (the outer levels first, at
+  least 15 elements, with a note saying how many were left out) before items of its own or heavier sections go; a
+  window of wintrail itself is never read (`own-window`).
 - Time-boxed value recording (`wintrail values --for <min>`, tray): typed values as text for a limited time only.
 
 ### Browser extension (Chrome / Edge)
@@ -56,3 +64,8 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 
 - `wintrail-mcp` (stdio, read-only): `recordings`, `events`, `snapshot`, `digest`, `wait_for`, `context`, `lineage`,
   `quality`; optional Claude Code channel notifications (`--channels`).
+
+### Packaging
+
+- `dotnet publish` no longer leaves the libraries' XML documentation (`Wintrail.*.xml`) next to the executables; the
+  release workflow fails if any is there.

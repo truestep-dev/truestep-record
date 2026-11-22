@@ -49,7 +49,7 @@ public sealed partial class InputSource
             if (!PopupMenus.IsMenuWindowClass(cls)) return;
             int pid = Win.Pid(fg);
             var exe = Processes.Exe(pid);
-            if (!context.Allowed(exe) || context.Ping.IsSlow(pid, now)) return;
+            if (!context.Observes(pid, exe) || context.Ping.IsSlow(pid, now)) return;
             if (!StartMenuRead(fg, pid, cls!, exe!, now, refreshed: false)) _menuChecked = -1; // a read in flight: next tick
             return;
         }
@@ -122,7 +122,7 @@ public sealed partial class InputSource
         if (verb != "click" || context.IsPaused || m == null || foregroundAtPress == 0 || m.Hwnd != foregroundAtPress) return null;
         if (PopupMenus.Hit(m.Boxes, x, y, m.Bounds) is not { } item) return null;
         var exe = Processes.Exe(m.Pid);
-        if (!context.Allowed(exe) || Processes.App(m.Pid, (nint)m.Hwnd) is not { } app) return null;
+        if (!context.Observes(m.Pid, exe) || Processes.App(m.Pid, (nint)m.Hwnd) is not { } app) return null;
         var src = item.Info;
         var info = new ElementInfo
         {

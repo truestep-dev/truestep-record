@@ -17,7 +17,7 @@ public sealed record CaptureTarget(long Hwnd, int Pid, string Exe, string? Title
 public sealed record CapturedNode(int Depth, string ControlType, string? Name, string? AutomationId, string? Value, string? Withheld, int Count = 1);
 
 /// <summary>A capture, or why there is none (<see cref="Failure"/>: not-windows, no-window, not-allowed, denied-app,
-/// not-responding, timeout, uia-unavailable).</summary>
+/// not-responding, timeout, own-window, uia-unavailable).</summary>
 public sealed record CaptureResult(CaptureTarget? Target, IReadOnlyList<CapturedNode> Nodes, bool Truncated, bool ValuesIncluded, string? Failure)
 {
     public static CaptureResult Failed(string reason, CaptureTarget? target = null) => new(target, [], false, false, reason);
@@ -198,9 +198,12 @@ public static class ForegroundCapture
     private static bool IsTiny(nint hwnd) =>
         PInvoke.GetWindowRect((HWND)hwnd, out var r) && (r.right - r.left < 120 || r.bottom - r.top < 60);
 
-    /// <summary>Reads the target window (Windows). Never throws for a refused, hung or vanished window.</summary>
+    /// <summary>Reads the target window (Windows). Never throws for a refused, hung or vanished window. A window of this
+    /// process (the tray's own dialogs) is never read: UI Automation calls into the caller's own providers go through
+    /// its UI thread (see <see cref="DesktopContext.Observes"/>).</summary>
     public static CaptureResult Capture(CaptureTarget target, CaptureOptions o)
     {
+        if (target.Pid == Environment.ProcessId) return CaptureResult.Failed("own-window", target);
         if (!OperatingSystem.IsWindows()) return CaptureResult.Failed("not-windows", target);
         if (Refusal(target.Exe, o.Privacy) is { } refusal) return CaptureResult.Failed(refusal, target);
         if (!Win.IsWindow((nint)target.Hwnd)) return CaptureResult.Failed("no-window", target);

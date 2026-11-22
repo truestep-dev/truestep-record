@@ -95,4 +95,15 @@ public sealed class DesktopContext
     /// <summary>Whether wintrail may look into this application at all (the privacy allowlist).</summary>
     public bool Allowed(string? exe) =>
         exe != null && (Options.IsAppAllowed?.Invoke(Path.GetFileName(exe.Replace('\\', '/'))) ?? true);
+
+    /// <summary>This process (the recorder; in the tray app also the tray's own menus and dialogs).</summary>
+    public int OwnPid { get; init; } = Environment.ProcessId;
+
+    /// <summary>
+    /// Whether wintrail may look into a window of process <paramref name="pid"/>: the allowlist, and never this process.
+    /// The tray app runs the recorder in-process; a UI Automation call from the recorder into the tray's own windows would
+    /// be a UIA client calling its own process's providers, which UI Automation serves through the UI thread, so it is
+    /// never made (even with <c>--allow *</c>). The WinEvent and UIA event sources skip this process too.
+    /// </summary>
+    public bool Observes(int pid, string? exe) => pid != OwnPid && Allowed(exe);
 }

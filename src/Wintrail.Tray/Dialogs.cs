@@ -18,6 +18,16 @@ internal abstract class TrayDialog : Form
         Shown += (_, _) => Activate(); // our own dialog, opened from the tray menu: bring it to the front
     }
 
+    /// <summary>After scaling: the window fits the working area (the screen minus the taskbar), so its buttons — docked
+    /// at the bottom — are always on screen, even at 640×480; the content areas scroll or shrink instead.</summary>
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e); // scales and centres the window
+        var fit = TrayLayout.Fit(Bounds, MinimumSize, Screen.FromRectangle(Bounds).WorkingArea);
+        MinimumSize = fit.MinimumSize;
+        Bounds = fit.Bounds;
+    }
+
     protected static FlowLayoutPanel Buttons(params Button[] buttons)
     {
         var p = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 8, 0, 0) };
@@ -106,12 +116,13 @@ internal sealed class SettingsForm : TrayDialog
         _browserDialogs = new CheckBox { Text = t.SettingsBrowserDialogs, AutoSize = true, Checked = s.BrowserDialogs, Margin = new Padding(0, 4, 0, 2) };
         _captureLineage = new CheckBox { Text = t.SettingsCaptureLineage, AutoSize = true, Checked = s.CaptureLineage, Margin = new Padding(0, 4, 0, 2) };
         var addFolder = new Button { Text = "…", AutoSize = true, Anchor = AnchorStyles.Right };
-        addFolder.Click += (_, _) =>
+        // posted: the folder dialog is modal and must not run inside a UI Automation Invoke of the button
+        addFolder.Click += MenuCommands.Deferred((_, _) =>
         {
             using var dlg = new FolderBrowserDialog { UseDescriptionForTitle = true, Description = t.SettingsFolders };
             if (dlg.ShowDialog(this) == DialogResult.OK)
                 _folders.AppendText((_folders.TextLength > 0 && !_folders.Text.EndsWith('\n') ? "\r\n" : "") + dlg.SelectedPath + "\r\n");
-        };
+        }, () => !IsDisposed && Visible);
 
         Row(L(t.SettingsAllowedApps));
         Row(_apps);

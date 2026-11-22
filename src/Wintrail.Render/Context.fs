@@ -133,7 +133,7 @@ type CapturedElement =
             else CapturedValue.NoValue }
 
 /// The result of a foreground capture. `failure` set = nothing was captured (and why: not-allowed, denied-app,
-/// not-responding, timeout, not-windows, no-window, uia-unavailable).
+/// not-responding, timeout, not-windows, no-window, own-window, uia-unavailable).
 type ForegroundCapture =
     { exe: string option
       title: string option
@@ -590,6 +590,68 @@ let private goalSection (c: Ctx) (goal: string) =
           { item "goal.template" Basis.User kind [] (prio c "goal" 998) with removable = false } ]
       empty = "" }
 
+/// Id of the foreground capture's item: the budget shortens it instead of dropping it (the user asked for it).
+let private captureId = "now.capture"
+
+/// The fewest captured elements the budget leaves in the pack (when the capture has that many).
+let private captureMinElements = 15
+
+/// Indexes of the captured elements kept when only `keep` fit: the shallowest first (the window's outline: its
+/// panes, toolbars, groups and the inputs near the top), in walk order among equal depths; shown in walk order.
+let private captureKept (elements: CapturedElement list) (keep: int) =
+    elements
+    |> List.indexed
+    |> List.sortBy (fun (i, el) -> el.depth, i)
+    |> List.truncate (max 0 keep)
+    |> List.map fst
+    |> Set.ofList
+
+/// The foreground capture as an item; `keep` = how many elements to show (None = all; the budget lowers it).
+let private captureItem (c: Ctx) (cap: ForegroundCapture) (keep: int option) =
+    let title = cap.title |> Option.map (fun t -> " " + Text.quote t) |> Option.defaultValue ""
+    let exe = defaultArg cap.exe "?"
+    let n = cap.elements.Length
+    let head =
+        if cap.valuesIncluded then
+            tr c.lang $"前面ウィンドウの内容（相談時にその場で読み取り、記録には保存していない。入力値を含む）: {exe}{title}、要素 {n} 個"
+                $"Contents of the foreground window (read on demand for this request, not stored; includes typed values): {exe}{title}, {n} elements"
+        else
+            tr c.lang $"前面ウィンドウの構造（相談時にその場で読み取り、記録には保存していない。入力値は含まない）: {exe}{title}、要素 {n} 個"
+                $"Structure of the foreground window (read on demand for this request, not stored; no typed values): {exe}{title}, {n} elements"
+    let kept =
+        match keep with
+        | Some k when k < n -> Some(captureKept cap.elements k)
+        | _ -> None
+    let sub =
+        [ for i, el in List.indexed cap.elements do
+              if kept |> Option.forall (fun k -> k.Contains i) then
+                  let indent = String(' ', 2 * max 0 (min 8 el.depth))
+                  let label =
+                      [ Some(Text.token el.controlType); el.name |> Option.map Text.quote; el.automationId |> Option.map (fun a -> "#" + Text.token a)
+                        (if el.count > 1 then Some $"×{el.count}" else None) ]
+                      |> List.choose id |> String.concat " "
+                  let v =
+                      match el.value with
+                      | CapturedValue.NoValue -> ""
+                      | CapturedValue.Shown s -> tr c.lang $" = 入力値 {Text.quote s}" $" = typed value {Text.quote s}"
+                      | CapturedValue.Withheld "password" -> tr c.lang " = （パスワード欄: 読み取らない）" " = (password field: never read)"
+                      | CapturedValue.Withheld r -> tr c.lang $" = （値は読み取らない: {Text.token r}）" $" = (value not read: {Text.token r})"
+                  yield subItem Basis.Observed (indent + label + v) []
+          match kept with
+          | Some k ->
+              let left = n - k.Count
+              yield subItem Basis.Observed
+                        (tr c.lang $"（分量の上限のため {left} 要素を省略。浅い階層の要素を優先して表示）"
+                             $"({left} more elements left out to fit the size limit; the outer levels are shown first)") []
+          | None -> ()
+          if cap.truncated then
+              yield subItem Basis.Observed (tr c.lang "（要素数・深さ・時間の上限で打ち切り）" "(cut off at the element, depth or time limit)") []
+          if isBrowser exe then
+              yield subItem Basis.Observed
+                        (tr c.lang "ウェブページの内容と入力値は読み取らない（ページの事実はブラウザー拡張の記録を参照: 前面のページ、送信、エラー表示）"
+                             "Web page content and values are not read here (page facts come from the browser extension: the page in front, submits, alerts)") [] ]
+    { item captureId Basis.Observed head [] (prio c "now" 980) with sub = sub }
+
 let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
     let snap = Snapshot.ofEvents (match c.all with e :: _ -> e.session | [] -> "") c.all
     let items = ResizeArray<Item>()
@@ -667,38 +729,7 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
         items.Add(item "now.values" Basis.Observed (tr c.lang "入力値の記録が有効（ユーザーが期間を決めて許可）" "Value recording is on (permitted by the user for a limited time)") [ w.onSeq ] (prio c "now" 700))
     | _ -> ()
     match capture with
-    | Some cap when cap.failure.IsNone ->
-        let title = cap.title |> Option.map (fun t -> " " + Text.quote t) |> Option.defaultValue ""
-        let exe = defaultArg cap.exe "?"
-        let n = cap.elements.Length
-        let head =
-            if cap.valuesIncluded then
-                tr c.lang $"前面ウィンドウの内容（相談時にその場で読み取り、記録には保存していない。入力値を含む）: {exe}{title}、要素 {n} 個"
-                    $"Contents of the foreground window (read on demand for this request, not stored; includes typed values): {exe}{title}, {n} elements"
-            else
-                tr c.lang $"前面ウィンドウの構造（相談時にその場で読み取り、記録には保存していない。入力値は含まない）: {exe}{title}、要素 {n} 個"
-                    $"Structure of the foreground window (read on demand for this request, not stored; no typed values): {exe}{title}, {n} elements"
-        let sub =
-            [ for el in cap.elements do
-                  let indent = String(' ', 2 * max 0 (min 8 el.depth))
-                  let label =
-                      [ Some(Text.token el.controlType); el.name |> Option.map Text.quote; el.automationId |> Option.map (fun a -> "#" + Text.token a)
-                        (if el.count > 1 then Some $"×{el.count}" else None) ]
-                      |> List.choose id |> String.concat " "
-                  let v =
-                      match el.value with
-                      | CapturedValue.NoValue -> ""
-                      | CapturedValue.Shown s -> tr c.lang $" = 入力値 {Text.quote s}" $" = typed value {Text.quote s}"
-                      | CapturedValue.Withheld "password" -> tr c.lang " = （パスワード欄: 読み取らない）" " = (password field: never read)"
-                      | CapturedValue.Withheld r -> tr c.lang $" = （値は読み取らない: {Text.token r}）" $" = (value not read: {Text.token r})"
-                  yield subItem Basis.Observed (indent + label + v) []
-              if cap.truncated then
-                  yield subItem Basis.Observed (tr c.lang "（要素数・深さ・時間の上限で打ち切り）" "(cut off at the element, depth or time limit)") []
-              if isBrowser exe then
-                  yield subItem Basis.Observed
-                            (tr c.lang "ウェブページの内容と入力値は読み取らない（ページの事実はブラウザー拡張の記録を参照: 前面のページ、送信、エラー表示）"
-                                 "Web page content and values are not read here (page facts come from the browser extension: the page in front, submits, alerts)") [] ]
-        items.Add({ item "now.capture" Basis.Observed head [] (prio c "now" 980) with sub = sub })
+    | Some cap when cap.failure.IsNone -> items.Add(captureItem c cap None)
     | _ -> ()
     { id = "now"
       title = tr c.lang "現在の状況" "Current situation"
@@ -1162,6 +1193,7 @@ let private gapsSection (c: Ctx) (input: Input) =
             | "timeout" -> tr c.lang "時間内に読み取れなかったため" "it could not be read in time"
             | "not-windows" -> tr c.lang "Windows 以外では読み取れないため" "it can only be read on Windows"
             | "no-window" -> tr c.lang "対象のウィンドウが見つからなかったため" "no window was found"
+            | "own-window" -> tr c.lang "wintrail 自身のウィンドウのため" "it is a window of wintrail itself"
             | r -> Text.token r
         add "gaps.capture" (tr c.lang $"前面ウィンドウの内容は読み取らなかった（{reason}）" $"The foreground window was not read ({reason})") [] 750
     | _ -> ()
@@ -1305,10 +1337,19 @@ let build (input: Input) : Pack =
                               (tr lang $"ユーザーが {n} 項目をこの相談から除外した（内容はここに無い）" $"The user left out {n} items from this request (not shown here)") [] 0
                               with removable = false }
                     { s with items = s.items @ [ note ] })
-    // budget: drop the lowest-priority removable items until the text fits
+    // budget: drop the lowest-priority removable items until the text fits. The foreground capture is never dropped
+    // (the user asked for it): once the items of lighter sections are gone it is shortened instead (down to
+    // `captureMinElements`, the outer levels first), and only then are the other items dropped.
     let mutable dropped = Set.empty<string>
+    let mutable captureKeep: int option = None
+    let capture = input.capture |> Option.filter (fun cap -> cap.failure.IsNone)
+    let withCapture (it: Item) =
+        match capture, captureKeep with
+        | Some cap, Some _ when it.id = captureId -> captureItem c cap captureKeep
+        | _ -> it
     let current () =
-        sections |> List.map (fun s -> { s with items = s.items |> List.filter (fun it -> not (dropped.Contains it.id)) })
+        sections
+        |> List.map (fun s -> { s with items = s.items |> List.filter (fun it -> not (dropped.Contains it.id)) |> List.map withCapture })
     let omitted () =
         sections
         |> List.map (fun s -> s.id, s.items |> List.filter (fun it -> dropped.Contains it.id) |> List.length)
@@ -1316,15 +1357,55 @@ let build (input: Input) : Pack =
     let render () = renderAll lang header (current ()) (omitted ())
     match input.budget with
     | Some budget ->
+        let fits () = Text.tokens (render ()) <= budget
+        let captureItemNow = sections |> List.collect (fun s -> s.items) |> List.tryFind (fun it -> it.id = captureId)
         let candidates =
             sections
             |> List.collect (fun s -> s.items)
-            |> List.filter (fun it -> it.removable)
+            |> List.filter (fun it -> it.removable && it.id <> captureId)
             |> List.sortBy (fun it -> it.priority, it.id)
         let mutable rest = candidates
-        while not rest.IsEmpty && Text.tokens (render ()) > budget do
-            dropped <- dropped.Add (List.head rest).id
-            rest <- List.tail rest
+        let order = ResizeArray<string>()
+        let dropWhile (until: Item -> bool) =
+            while not rest.IsEmpty && not (until (List.head rest)) && not (fits ()) do
+                dropped <- dropped.Add (List.head rest).id
+                order.Add (List.head rest).id
+                rest <- List.tail rest
+        match capture, captureItemNow with
+        | Some cap, Some _ ->
+            // items of lighter sections go first; the capture is shortened before anything of its own section or of
+            // heavier sections is dropped (the window in front, its dialogs and focus say more per line than it does)
+            let nowBase = weight tpl "now" * 1000
+            dropWhile (fun it -> it.priority >= nowBase)
+            let n = cap.elements.Length
+            let least = min n captureMinElements
+            if not (fits ()) && n > least then
+                // the most elements that fit (binary search; fewer elements = shorter text)
+                let mutable lo, hi = least, n - 1
+                captureKeep <- Some least
+                if fits () then
+                    while lo < hi do
+                        let mid = (lo + hi + 1) / 2
+                        captureKeep <- Some mid
+                        if fits () then lo <- mid else hi <- mid - 1
+                    captureKeep <- Some lo
+            let shortenedAt = order.Count
+            dropWhile (fun _ -> false)
+            // the last item dropped may have freed more than needed: first take back what was dropped after the capture
+            // was shortened (heaviest first), then let the capture grow into what is still free
+            for i in order.Count - 1 .. -1 .. shortenedAt do
+                dropped <- dropped.Remove order[i]
+                if not (fits ()) then dropped <- dropped.Add order[i]
+            match captureKeep with
+            | Some k when fits () ->
+                let mutable lo, hi = k, n
+                while lo < hi do
+                    let mid = (lo + hi + 1) / 2
+                    captureKeep <- Some mid
+                    if fits () then lo <- mid else hi <- mid - 1
+                captureKeep <- if lo >= n then None else Some lo
+            | _ -> ()
+        | _ -> dropWhile (fun _ -> false)
     | None -> ()
     { lang = lang
       template = tpl

@@ -67,12 +67,14 @@ internal sealed class TrayApp : ApplicationContext
         _recorder = new RecorderController(Open, log.Write);
 
         _status = new ToolStripMenuItem { Font = new Font(SystemFonts.MenuFont ?? Control.DefaultFont, FontStyle.Bold) };
-        _status.Click += async (_, _) => { if (_status.Tag is true) await Run(async () => await _recorder.RestartAsync()); };
+        _status.Click += MenuCommands.Deferred(async (_, _) => { if (_status.Tag is true) await Run(async () => await _recorder.RestartAsync()); }, () => !_exiting);
         _today = new ToolStripMenuItem { Enabled = false };
         _problem = new ToolStripMenuItem { Enabled = false, Visible = false };
-        _pause = Item(_t.Pause, (_, _) => SetPaused(true, null));
-        _pause15 = Item(_t.Pause15, (_, _) => SetPaused(true, DateTimeOffset.Now.AddMinutes(15)));
-        _resume = Item(_t.Resume, (_, _) => SetPaused(false, null));
+        // Pause and stopping the value window reduce what is recorded: they take effect inside the click (never
+        // posted), so once the click returned nothing more is recorded. They open no window.
+        _pause = ImmediateItem(_t.Pause, (_, _) => SetPaused(true, null));
+        _pause15 = ImmediateItem(_t.Pause15, (_, _) => SetPaused(true, DateTimeOffset.Now.AddMinutes(15)));
+        _resume = ImmediateItem(_t.Resume, (_, _) => SetPaused(false, null));
         _mark = Item(_t.Mark, (_, _) => Mark());
         _timeline = Item(_t.OpenTimeline, async (_, _) => await OpenTimeline());
         _export = new ToolStripMenuItem(_t.Export);
@@ -85,14 +87,14 @@ internal sealed class TrayApp : ApplicationContext
         _values = new ToolStripMenuItem(_t.ValuesMenu);
         foreach (var minutes in Wintrail.Collector.Pipeline.ValuePermission.MinuteChoices)
             _values.DropDownItems.Add(Item(_t.ValuesFor(minutes), (_, _) => StartValues(minutes)));
-        _valuesStop = Item(_t.ValuesStop, (_, _) => StopValues());
+        _valuesStop = ImmediateItem(_t.ValuesStop, (_, _) => StopValues());
         _values.DropDownItems.Add(new ToolStripSeparator());
         _values.DropDownItems.Add(_valuesStop);
         _context = new ContextAssistant(_store, () => _settingsStore.Load());
         _askAi = Item(_t.AskAi, (_, _) => AskAi());
         _startStop = Item(_t.StopRecording, async (_, _) => await StartOrStop());
         _quality = new ToolStripMenuItem { Visible = false };
-        _quality.Click += async (_, _) => await OpenQuality();
+        _quality.Click += MenuCommands.Deferred(async (_, _) => await OpenQuality(), () => !_exiting && _quality.Visible);
 
         _menu = new ContextMenuStrip();
         foreach (var group in new ToolStripItem[][]
@@ -134,7 +136,18 @@ internal sealed class TrayApp : ApplicationContext
         return Recorder.TryOpen(_store, settings.ToRecorderConfig(), _log.Write) is { } r ? new RecorderSession(r) : null;
     }
 
-    private static ToolStripMenuItem Item(string text, EventHandler onClick)
+    /// <summary>A menu item whose command runs after the click returned (<see cref="MenuCommands.Deferred"/>: a dialog
+    /// opened from a UI Automation Invoke must not keep that Invoke waiting), and only if, by then, the app is not
+    /// exiting and the item (and the item it is under) is still enabled.</summary>
+    private ToolStripMenuItem Item(string text, EventHandler onClick)
+    {
+        var item = new ToolStripMenuItem(text);
+        item.Click += MenuCommands.Deferred(onClick, () => !_exiting && item.Enabled && (item.OwnerItem?.Enabled ?? true));
+        return item;
+    }
+
+    /// <summary>A menu item whose command runs inside the click (privacy-reducing commands that open no window).</summary>
+    private static ToolStripMenuItem ImmediateItem(string text, EventHandler onClick)
     {
         var item = new ToolStripMenuItem(text);
         item.Click += onClick;
@@ -159,7 +172,11 @@ internal sealed class TrayApp : ApplicationContext
 
     private void UpdateUi()
     {
-        if (_exiting) return;
+        if (_exiting)
+        {
+            foreach (ToolStripItem item in _menu.Items) item.Enabled = false; // nothing posted runs any more either
+            return;
+        }
         var state = TrayMenuState.From(new TrayInputs
         {
             Phase = _recorder.Phase,
@@ -366,7 +383,7 @@ internal sealed class TrayApp : ApplicationContext
         foreach (var id in ids)
         {
             var item = new ToolStripMenuItem(id == current ? $"{id}  ●" : id);
-            item.Click += async (_, _) => await Export(id);
+            item.Click += MenuCommands.Deferred(async (_, _) => await Export(id), () => !_exiting && _export.Enabled);
             _export.DropDownItems.Add(item);
         }
     }
@@ -451,6 +468,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (_exiting) return;
         _exiting = true;
+        UpdateUi();
         _timer.Stop();
         _icon.Visible = false;
         await _recorder.StopAsync();

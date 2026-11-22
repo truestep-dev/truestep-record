@@ -15,6 +15,13 @@
     <IsTestProject Condition="$(MSBuildProjectDirectory.Replace('\', '/').Contains('/tests/'))">true</IsTestProject>
   </PropertyGroup>
 
+  <!-- Publish: the XML documentation of the libraries (Wintrail.Schema / Render / Export.xml) is for IDEs, not for the
+       published programs; without this a single-file publish leaves it next to the executables. -->
+  <PropertyGroup>
+    <PublishDocumentationFile>false</PublishDocumentationFile>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+  </PropertyGroup>
+
   <!-- Product code: warnings are errors. Tests keep warnings as warnings. -->
   <PropertyGroup Condition="'$(IsSrcProject)' == 'true'">
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
