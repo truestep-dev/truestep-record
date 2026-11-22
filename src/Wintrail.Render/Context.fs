@@ -1387,6 +1387,16 @@ let build (input: Input) : Pack =
                         if fits () then lo <- mid else hi <- mid - 1
                     captureKeep <- Some lo
             dropWhile (fun _ -> false)
+            // dropping other items may have made room again: show as many elements as now fit
+            match captureKeep with
+            | Some k when fits () ->
+                let mutable lo, hi = k, n
+                while lo < hi do
+                    let mid = (lo + hi + 1) / 2
+                    captureKeep <- Some mid
+                    if fits () then lo <- mid else hi <- mid - 1
+                captureKeep <- if lo >= n then None else Some lo
+            | _ -> ()
         | _ -> dropWhile (fun _ -> false)
     | None -> ()
     { lang = lang
