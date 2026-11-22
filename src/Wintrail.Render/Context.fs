@@ -615,17 +615,21 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
         let at = c.bySeq.TryFind f.seq |> Option.map (fun e -> hms e.t) |> Option.defaultValue ""
         items.Add(item "now.fg" Basis.Observed (tr c.lang $"前面のアプリ: {exe}{t}（{at} から）" $"Foreground application: {exe}{t} (since {at})") [ f.seq ] (prio c "now" 900))
     | None -> ()
-    // the keyboard focus belongs to the application in front: a focus in another process (a tray overflow, a menu of
-    // the shell that took no foreground event, a stale focus from before the foreground change) is not shown
+    // the keyboard focus belongs to the window in front: a focus in another window (the shell's tray overflow — also
+    // while an Explorer window is in front, the same process —, a menu that took no foreground event, a stale focus
+    // from before the foreground change) is not shown. An element whose window is known must be in the foreground
+    // window (also an element of a child process hosted in it, e.g. WebView2); one without, in its process.
     let inForeground (f: FocusInfo) =
         match snap.foreground with
         | None -> true
         | Some g ->
-            (g.subject.ref.IsSome && f.subject.topLevelRef = g.subject.ref)
-            || (match g.app, f.app with
-                | Some fg, Some a -> a.pid = fg.pid || a.exe = fg.exe
+            match f.subject.topLevelRef, g.subject.ref with
+            | Some top, Some fg -> top = fg
+            | _ ->
+                match g.app, f.app with
+                | Some fg, Some a -> a.pid = fg.pid
                 | None, _ -> true
-                | Some _, None -> false)
+                | Some _, None -> false
     match snap.focus with
     | Some f when f.subject.kind = SubjectKind.Element && inForeground f ->
         let exe = f.app |> Option.map (fun a -> " (" + a.exe + ")") |> Option.defaultValue ""

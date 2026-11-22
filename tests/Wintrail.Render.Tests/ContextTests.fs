@@ -381,3 +381,16 @@ let ``the focus of another application is not the current focus`` () =
     let focusItems (s: Section) = s.items |> List.filter (fun it -> it.id = "now.focus")
     Assert.Empty(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) shell "Notification Overflow" "w51" ])))
     Assert.Single(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) notepad "Text editor" "w50" ]))) |> ignore
+    // Explorer in front and the tray overflow (the same explorer.exe process, another window): not the focus
+    let explorerFg =
+        { fg with
+            app = shell
+            subject = { fg.subject with ref = Some "w52"; name = Some "Documents" } }
+    Assert.Empty(focusItems (now (evs @ [ explorerFg; focusIn (last.seq + 2L) shell "Notification Overflow" "w51" ])))
+    Assert.Single(focusItems (now (evs @ [ explorerFg; focusIn (last.seq + 2L) shell "Items View" "w52" ]))) |> ignore
+    // another instance of the same executable is another application
+    let otherNotepad = Some { notepad.Value with pid = 42 }
+    Assert.Empty(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) otherNotepad "Text editor" "w53" ])))
+    // a child process hosted in the window in front (WebView2): its element's window is the foreground window
+    let webview = Some { pid = 77; exe = "msedgewebview2.exe"; title = None; tech = None }
+    Assert.Single(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) webview "Search" "w50" ]))) |> ignore
