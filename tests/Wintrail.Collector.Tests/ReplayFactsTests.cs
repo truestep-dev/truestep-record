@@ -282,6 +282,20 @@ public class ReplayFactsTests
         Assert.StartsWith("dialog icon: size=48 byHandle=False Information=10.0 Question=1.0 -> Question",
             DialogFacts.IconDiagnostic(48, false, [("Information", 10.0), ("Question", 1.0)], "Question"));
         Assert.Equal(255, DialogFacts.Distance([0x000000u], [0xFFFFFFu]));
+
+        // several pictures per icon (the shell's stock icon, the user32 one): the nearest of them counts — a message box
+        // showing the stock artwork is far from the user32 artwork (35–50 measured) but equal to the stock one
+        var oldWarning = Disc(0xFFE000, 0x202020, 360, 480);
+        List<(string, uint[])> sources = [("Error@oem", error), ("Warning@oem", oldWarning), ("Warning@stock", warning), ("Question@stock", question), ("Information@stock", information)];
+        var d = DialogFacts.IconDistances(warning, sources);
+        Assert.Equal(["Error", "Warning", "Question", "Information"], d.Select(x => x.name));
+        Assert.Equal(0, d.Single(x => x.name == "Warning").distance);
+        Assert.Equal("Warning", DialogFacts.NearestIcon(warning, sources));
+        Assert.Equal(5, DialogFacts.IconSourceDistances(warning, sources).Count);
+        Assert.EndsWith("-> Warning [Warning@oem=1.0 Warning@stock=0.0]",
+            DialogFacts.IconDiagnostic(32, false, [("Warning", 0.0)], "Warning", [("Warning@oem", 1.0), ("Warning@stock", 0.0)]));
+        Assert.Equal(78u, DialogFacts.StockIconId("Warning"));
+        Assert.Equal(23u, DialogFacts.StockIconId("Question"));
     }
 
     /// <summary>A message box with only OK reports no default id that names a control (its OK button is IDCANCEL):
