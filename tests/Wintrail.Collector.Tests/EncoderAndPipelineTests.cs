@@ -133,6 +133,51 @@ public class EncoderAndPipelineTests
         Assert.Equal(nodes.Select((_, i) => (long)i + 1), nodes.Select(n => (long)n["seq"]!));
     }
 
+    /// <summary>A paste in the middle of typing in one field: the pasted change is its own event caused by the paste
+    /// (lineage links it), and neither the typing before nor after it swallows it.</summary>
+    [Fact]
+    public async Task APasteInsideATypingBurstKeepsItsOwnEventAndLineage()
+    {
+        var now = T0;
+        var field = new RawSubject("Element") { Ref = "e1", ControlType = "Edit", AutomationId = "txtCustomer" };
+        RawEvent Typed(int ms, string before, string after) =>
+            new(SourceNames.Uia, T0.AddMilliseconds(ms), "value_change", field) { App = App, Before = new RawValue.Plain(before), After = new RawValue.Plain(after) };
+        RawEvent Input(int ms, string verb, string? keys) =>
+            new(SourceNames.Input, T0.AddMilliseconds(ms), verb, field) { App = App, Payload = DesktopInput(keys) };
+        var src = new ScriptedSource(
+        [
+            Input(0, "key", null), Typed(10, "", "a"), Typed(400, "a", "ab"),
+            Typed(905, "ab", "abACME-42"),            // the paste's effect, reported before the hook's paste (attributed late)
+            Input(900, "paste", "Ctrl+V"),
+            Input(1200, "key", null), Typed(1210, "abACME-42", "abACME-42x"), Typed(1500, "abACME-42x", "abACME-42xy"),
+        ]);
+        var sw = new StringWriter();
+        using (var writer = new JsonlWriter(sw))
+        {
+            await new RecordingPipeline([src], new PipelineOptions
+            {
+                RecordingId = "rec-test",
+                Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "SampleOrderApp.exe" }, HashKey = new byte[32] },
+                Clock = () => now = now.AddMilliseconds(100),
+            }, writer).RunUntilAsync(src.Written);
+        }
+        var lines = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var nodes = lines.Select(l => JsonNode.Parse(l)!).ToList();
+        var changes = nodes.Where(n => (string)n["verb"]! == "value_change").ToList();
+        Assert.Equal(3, changes.Count);                                   // typing, the paste's change, typing
+        var paste = nodes.Single(n => (string)n["verb"]! == "paste");
+        var pasted = changes[1];
+        Assert.Equal((long)paste["seq"]!, (long)pasted["causedBy"]!);
+        Assert.Equal(9, (int)pasted["after"]!["len"]!);                 // "abACME-42" (masked outside the value window)
+        var lineage = Wintrail.Render.Lineage.LineageQuery.Run(lines, null!, (long)pasted["seq"]!, null!, "en", false);
+        Assert.True(lineage.Ok, lineage.Text);
+        Assert.Contains("paste", lineage.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.NotEqual((long)paste["seq"]!, (long?)changes[2]["causedBy"]);
+    }
+
+    private static JsonObject DesktopInput(string? keys) =>
+        keys == null ? new JsonObject { ["kind"] = "Input" } : new JsonObject { ["kind"] = "Input", ["keys"] = keys };
+
     [Fact]
     public async Task MarksAreWrittenAsSchemaValidUserEventsAndDroppedWhilePaused()
     {

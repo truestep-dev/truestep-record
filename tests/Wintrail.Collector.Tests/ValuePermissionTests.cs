@@ -185,14 +185,20 @@ public sealed class ValuePermissionTests : IDisposable
     [InlineData("1234 5678 9018", "[my-number]")]
     [InlineData("123456789012", "123456789012")]                  // wrong check digit
     [InlineData("tel 03-1234-5678 mail a.b@example.co.jp", "tel 03-1234-5678 mail [email]")]
-    // on the way to an address or a card / My Number written in groups of four
+    // on the way to an address
     [InlineData("MyNumber [my-number] sato@e", "MyNumber [my-number] [email]")]
     [InlineData("mail sato@", "mail [email]")]
-    [InlineData("card 4111 1111 1112", "card [number]")]
-    [InlineData("1234-5678-9", "[number]")]
-    [InlineData("4111 1111 1112 1000", "[number]")]                // no valid check digit: still a card's shape
-    [InlineData("INV-2026-0042-0001", "INV-2026-0042-0001")]        // glued to letters: an invoice number
-    [InlineData("2026 2027", "2026 2027")]                          // two groups only
+    [InlineData("to sato@example.", "to [email]")]
+    [InlineData("react@18.3.1", "react@18.3.1")]                    // a package version
+    [InlineData("3@100円", "3@100円")]                              // a count and a price
+    [InlineData("a@", "a@")]                                        // one character before "@"
+    // digit groups that are no card or My Number (no valid check digit) stay: dates, years, amounts, order numbers
+    [InlineData("2026 1122 0000", "2026 1122 0000")]
+    [InlineData("FY 2023 2024 2025", "FY 2023 2024 2025")]
+    [InlineData("1000 2000 4000", "1000 2000 4000")]
+    [InlineData("1000 2000 3000", "[my-number]")]                   // valid check digit by chance (about 1 in 11): masked
+    [InlineData("INV-2026-0042-0001", "INV-2026-0042-0001")]
+    [InlineData("4111 1111", "4111 1111")]                          // a card's first 8 digits: kept (see privacy.md)
     public void ValueTextMasksOnlyCardsMyNumbersAndEmails(string input, string expected) =>
         Assert.Equal(expected, PrivacyFilter.RedactValue(input));
 

@@ -321,16 +321,15 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     public const int MaxScan = 4096;
 
     /// <summary>The pattern part of <see cref="ValueText"/> (no profile rewrite, no cap): e-mail → [email], card-like
-    /// → [card], My Number-like → [my-number]; and the forms a value has while it is being typed: an e-mail address
-    /// begun ("sato@", "sato@e") → [email], a number typed in groups of four that has three or more groups
-    /// ("4111 1111 1111", "1234-5678-9") → [number]. Public for other value sources (browser page text in the value
-    /// window).</summary>
+    /// → [card], My Number-like → [my-number]; and an e-mail address begun ("sato@", "sato@e", "sato@example.") →
+    /// [email]. A number on its way to a card or My Number cannot be told from an order number and is kept (the fusion
+    /// stage writes only the value a typing burst ended with). Public for other value sources (browser page text in the
+    /// value window).</summary>
     public static string RedactValue(string s)
     {
         s = Email().Replace(s, "[email]");
         s = PartialEmail().Replace(s, "[email]");
-        s = DigitRun().Replace(s, m => MaskNumbersIn(m.Value));
-        return GroupedNumber().Replace(s, "[number]");
+        return DigitRun().Replace(s, m => MaskNumbersIn(m.Value));
     }
 
     /// <summary>
@@ -408,16 +407,11 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         return check == digits[11] - '0';
     }
 
-    /// <summary>The start of an e-mail address: a local part and "@", with whatever of the domain is there yet (a complete
-    /// address is matched by <see cref="Email"/> first).</summary>
-    [GeneratedRegex(@"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*")]
+    /// <summary>The start of an e-mail address (a complete one is matched by <see cref="Email"/> first): a local part of
+    /// two or more characters, "@", and the letters of a domain typed so far ("sato@", "sato@e", "sato@example.") — not
+    /// a package version ("react@18.3.1") or a count ("3@100円").</summary>
+    [GeneratedRegex(@"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{2,}@[A-Za-z]*(?:\.[A-Za-z]*)*(?![A-Za-z0-9@._%+-])")]
     private static partial Regex PartialEmail();
-
-    /// <summary>Digits typed in groups of four, three groups or more (the last may be shorter): how card and My Numbers
-    /// are written, also on their way to the whole number, which <see cref="MaskNumbersIn"/> cannot check yet. Not when
-    /// glued to letters or digits ("INV-2026-0042-0001" stays an invoice number).</summary>
-    [GeneratedRegex(@"(?<![\p{L}\p{N}])(?<![\p{L}\p{N}]-)\d{4}(?:[- ]\d{4})+[- ]\d{1,4}(?![\p{L}\p{N}])(?!-[\p{L}\p{N}])")]
-    private static partial Regex GroupedNumber();
 
     /// <summary>Digit runs, optionally separated by single spaces or hyphens (candidates for card / My Number).</summary>
     [GeneratedRegex(@"(?<![\d])\d(?:[- ]?\d){11,}(?![\d])")]
