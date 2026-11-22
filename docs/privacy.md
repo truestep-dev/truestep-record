@@ -13,11 +13,13 @@ possible, and that you stay in control of it.
 * **Mouse movement.** Only button presses (the release too, only while a screen-capture tool's overlay is in front).
 * **E-mail bodies and clipboard contents.** The clipboard is recorded as its formats; only with `--clipboard-text`
   also the text's length and a keyed hash (see [Clipboard](#clipboard)).
-* **Typed values and document contents — outside a value window you started.** Only during
+* **Typed values and document contents — unless you ask for them.** Only during
   [value recording for a limited time](#value-recording-for-a-limited-time), which you turn on yourself each time,
-  are values recorded as text, and then a document's contents too (the text of Notepad, of a document or multi-line
-  edit control: it is that control's value). They go through the same rules as any value — written only once
-  settled, card / My Number-like numbers and e-mail addresses masked — and are kept for 7 days.
+  or in applications you allowlisted for values (`--allow-values`; tray: value reading in *Settings*) are values
+  recorded as text, and then a document's contents too (the text of Notepad, of a document or multi-line edit
+  control: it is that control's value). With `--read-values` alone they are masked (type, length, keyed hash). In a
+  value window they go through the same rules as any value — written only once settled, card / My Number-like
+  numbers and e-mail addresses masked — and are kept for 7 days by default (`--value-retain-days`).
 * **Anything from applications you did not allow.**
 
 ## Defaults
@@ -124,8 +126,8 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   never-recorded applications stay unrecorded.
 * **Document contents too.** A document's text is the value of its control (Notepad's edit, a document or
   multi-line edit control, a document whose name is its text): inside the window it is recorded as text like any
-  value — whole, line breaks included, once settled, by the value rule, for 7 days — and context packs made later
-  can quote it. Outside the window it is never recorded. The clipboard is not affected: it is never recorded as text (and
+  value — whole, line breaks included, once settled, by the value rule, kept 7 days by default — and context packs made later
+  can quote it. Outside the window it is not recorded as text (unless the application is allowlisted for values). The clipboard is not affected: it is never recorded as text (and
   never read from Office).
 * **Values keep their numbers.** Order, invoice and customer numbers are why you record values, so the 7-digit rule
   for labels does not apply to them. A value recorded in the window (and a value in a capture of the window in front)
