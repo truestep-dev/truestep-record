@@ -129,6 +129,14 @@ Notes:
   redaction (e-mail addresses, long digit runs) and length cap as every other label (see [privacy.md](privacy.md)).
   The dialog's cause is the event-level `causedBy` (the click / key that opened it), not a payload field. `owner` is
   the application that owns the dialog; when absent, readers fall back to the event's `app`.
+* **A click that closes a message box.** A message box closes on the button's release, usually before the clicked
+  element can be looked up with UI Automation (the window under the point is then the owner). For a press in a
+  standard dialog (`#32770`) of another process that was in front under the point, the input hook notes the dialog
+  and the child window under the point with window queries that send no message (its control id, button style and,
+  for a button only, the text Windows keeps for it). When the dialog is gone or hidden by the time the click is
+  attributed, the click's subject is that button (`Button` / `CheckBox` / `RadioButton`, `automationId` = the control
+  id, the ref UI Automation gave it when it was seen, `topLevelRef` = the dialog) — or the dialog itself when the press
+  was not on a button — and it carries no `uniqueness` / `target` (there is no live element to read them from).
 * `Wintrail.Schema.Verbs.input` and `Verbs.session` hold the input-family and session verb sets.
 
 #### Keyboard facts

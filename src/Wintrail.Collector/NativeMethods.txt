@@ -88,3 +88,7 @@ DeleteDC
 PatBlt
 GdiFlush
 BITMAPINFO
+ChildWindowFromPointEx
+ScreenToClient
+GetDlgCtrlID
+InternalGetWindowText

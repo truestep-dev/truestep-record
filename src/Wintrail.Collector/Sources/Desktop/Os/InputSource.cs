@@ -23,6 +23,9 @@ namespace Wintrail.Collector.Sources.Desktop.Os;
 /// </list>
 /// The hook callbacks only copy the message, key code / position and time into a lock-free queue; classification and
 /// attribution happen on a consumer thread (polling every 15 ms), so the callback does no lookups and no allocation.
+/// One exception, still without a message to any window: a button press in a standard dialog in front also copies the
+/// dialog and the button under the point (<see cref="DialogPress"/>), because a message box closes on the release,
+/// before the consumer could look the element up.
 /// </summary>
 public sealed partial class InputSource(DesktopContext context) : ISource
 {
@@ -37,7 +40,32 @@ public sealed partial class InputSource(DesktopContext context) : ISource
     /// else happens in the callback; the key code is classified (and dropped for typing) on the consumer thread.</summary>
     /// <remarks><c>Stamp</c> is a Stopwatch timestamp taken in the callback: the OS times in the hook structs come from
     /// GetTickCount (15.6 ms steps), too coarse to order a key before the dialog_close it caused a few ms later.</remarks>
-    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, long Stamp, nint Foreground = 0, bool Extended = false, Modifiers Mods = Modifiers.None, long ClipSeq = 0, bool InOverlay = false);
+    internal readonly record struct RawInput(bool Mouse, uint Message, int Vk, int X, int Y, long Stamp, nint Foreground = 0, bool Extended = false, Modifiers Mods = Modifiers.None, long ClipSeq = 0, bool InOverlay = false, DialogPress Dialog = default);
+
+    /// <summary>A button's text as the hook copies it (plain data: the hook record holds no reference).</summary>
+    [System.Runtime.CompilerServices.InlineArray(PressTextLength)]
+    internal struct PressText { private char _c; }
+
+    internal const int PressTextLength = 32;
+
+    /// <summary>What the mouse hook saw under a press in a standard dialog in front (<see cref="DialogHit"/>), as plain
+    /// data. <c>Dialog</c> = 0: none.</summary>
+    internal struct DialogPress
+    {
+        public long Dialog, Control;
+        public int Pid, ControlId, ControlStyle, TextLength;
+        public bool Button;
+        public PressText Text;
+
+        public readonly DialogHit? ToHit(string? title)
+        {
+            if (Dialog == 0) return null;
+            var text = Text; // a copy: an inline array of a readonly instance is read through a local
+            ReadOnlySpan<char> chars = text;
+            return new DialogHit(Dialog, Pid, title, Control, ControlId, Control == 0 ? null : Button ? "Button" : "", ControlStyle,
+                Button && TextLength > 0 ? new string(chars[..TextLength]) : null);
+        }
+    }
 
     /// <summary>Keys whose press reads the clipboard sequence number in the hook (C, V, X, Insert, Delete: copy / paste /
     /// cut with Ctrl or Shift), before the application acts on them.</summary>
@@ -167,7 +195,9 @@ public sealed partial class InputSource(DesktopContext context) : ISource
             {
                 long t0 = Stopwatch.GetTimestamp();
                 var s = (MSLLHOOKSTRUCT*)(nint)lParam;
-                Enqueue(new RawInput(true, msg, 0, s->pt.X, s->pt.Y, t0, msg == WM_LBUTTONDOWN ? PInvoke.GetForegroundWindow() : 0, ClipSeq: msg == WM_LBUTTONDOWN ? CaptureOs.ClipSeq() : 0, InOverlay: inOverlay)); // the foreground at the press: a popup menu (InputSource.Menus)
+                nint fg = msg is WM_LBUTTONDOWN or WM_RBUTTONDOWN ? PInvoke.GetForegroundWindow() : 0;
+                Enqueue(new RawInput(true, msg, 0, s->pt.X, s->pt.Y, t0, msg == WM_LBUTTONDOWN ? fg : 0, ClipSeq: msg == WM_LBUTTONDOWN ? CaptureOs.ClipSeq() : 0, InOverlay: inOverlay,
+                    Dialog: msg is WM_LBUTTONDOWN or WM_RBUTTONDOWN ? HitDialog(fg, s->pt) : default)); // the foreground at the press: a popup menu (InputSource.Menus), a message box
                 Delivery(s->time);
                 Measure(t0);
             }
@@ -190,6 +220,43 @@ public sealed partial class InputSource(DesktopContext context) : ISource
             Measure(t0);
         }
         return PInvoke.CallNextHookEx(_keyHook, code, wParam, lParam);
+    }
+
+    private static readonly int OwnPid = Environment.ProcessId;
+
+    /// <summary>
+    /// A press in a standard dialog (<c>#32770</c>) in front of another process (<see cref="DialogHit"/>): read in the
+    /// hook because a message box closes on the release, before the consumer looks the element up. Only window queries
+    /// that send no message (rectangle, class, process, child under the point, control id and style, the text Windows
+    /// keeps for the window); nothing for other windows (one rectangle and one class read), and the text only of a
+    /// button (an edit control's text is its content).
+    /// </summary>
+    private static unsafe DialogPress HitDialog(nint fg, System.Drawing.Point pt)
+    {
+        var d = new DialogPress();
+        if (fg == 0 || !PInvoke.GetWindowRect((HWND)fg, out var rc) || pt.X < rc.left || pt.X >= rc.right || pt.Y < rc.top || pt.Y >= rc.bottom) return d;
+        Span<char> cls = stackalloc char[16];
+        if (!cls[..PInvoke.GetClassName((HWND)fg, cls)].SequenceEqual("#32770")) return d;
+        uint pid = 0;
+        PInvoke.GetWindowThreadProcessId((HWND)fg, &pid);
+        if (pid == 0 || pid == OwnPid) return d;
+        var client = pt;
+        if (!PInvoke.ScreenToClient((HWND)fg, ref client)) return d;
+        d.Dialog = fg;
+        d.Pid = (int)pid;
+        var child = (nint)PInvoke.ChildWindowFromPointEx((HWND)fg, client, CWP_FLAGS.CWP_SKIPINVISIBLE | CWP_FLAGS.CWP_SKIPTRANSPARENT);
+        if (child == 0 || child == fg) return d;
+        d.Control = child;
+        d.ControlId = PInvoke.GetDlgCtrlID((HWND)child);
+        d.ControlStyle = PInvoke.GetWindowLong((HWND)child, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
+        Span<char> childCls = stackalloc char[16];
+        d.Button = childCls[..PInvoke.GetClassName((HWND)child, childCls)].Equals("Button", StringComparison.OrdinalIgnoreCase);
+        if (d.Button)
+        {
+            Span<char> text = d.Text;
+            d.TextLength = Math.Clamp(PInvoke.InternalGetWindowText((HWND)child, text), 0, PressTextLength - 1);
+        }
+        return d;
     }
 
     /// <summary>The modifiers down at this moment (8 GetAsyncKeyState calls: cheap, no allocation). In a low-level hook
@@ -276,7 +343,7 @@ public sealed partial class InputSource(DesktopContext context) : ISource
                         if (r.Message == WM_LBUTTONUP) { CaptureUp(r.InOverlay, r.X, r.Y, t); continue; }
                         if (r.Message == WM_LBUTTONDOWN) CaptureDown(r.InOverlay, r.X, r.Y, t);
                         if (clicks.Classify(button, t, r.X, r.Y) is { } verb)
-                            foreach (var e in MenuClick(verb, t, r.X, r.Y, r.ClipSeq, r.Foreground) ?? Click(verb, t, r.X, r.Y, r.ClipSeq, worker)) Write(e);
+                            foreach (var e in MenuClick(verb, t, r.X, r.Y, r.ClipSeq, r.Foreground) ?? Click(verb, t, r.X, r.Y, r.ClipSeq, worker, DialogTitled(r.Dialog))) Write(e);
                         continue;
                     }
                     bool down = r.Message is WM_KEYDOWN or WM_SYSKEYDOWN;
@@ -366,9 +433,9 @@ public sealed partial class InputSource(DesktopContext context) : ISource
     /// button, an AI answer's Copy button) — the paste / copy / cut it gives (<c>via: command</c>, right after the click,
     /// so effects such as Excel's SheetChange are attributed to it). A click on a desktop AI app's Send button also
     /// sends a prompt.</summary>
-    private IEnumerable<RawEvent> Click(string verb, DateTimeOffset t, int x, int y, long clipSeq, UiaWorker worker)
+    private IEnumerable<RawEvent> Click(string verb, DateTimeOffset t, int x, int y, long clipSeq, UiaWorker worker, DialogHit? dialog = null)
     {
-        if (ClickOnly(verb, t, x, y, worker, out var res, out var top) is not { } click) yield break;
+        if (ClickOnly(verb, t, x, y, worker, out var res, out var top, dialog) is not { } click) yield break;
         yield return click;
         if (verb != "click" || res == null || click.App is not { } app) yield break;
         if (ClipboardCommands.Classify(res.Info.Name, res.Info.ControlTypeId) is { } command)
@@ -385,12 +452,18 @@ public sealed partial class InputSource(DesktopContext context) : ISource
             PromptCandidate(new KeyContext(top, app.Pid, app, null), t + TimeSpan.FromTicks(1), worker); // only a Send click reads the composer
     }
 
-    private RawEvent? ClickOnly(string verb, DateTimeOffset t, int x, int y, UiaWorker worker, out Resolved? res, out long topLevel)
+    private RawEvent? ClickOnly(string verb, DateTimeOffset t, int x, int y, UiaWorker worker, out Resolved? res, out long topLevel, DialogHit? dialog = null)
     {
         res = null;
         topLevel = 0;
         if (context.IsPaused) return null; // paused: no element lookup (the event would be discarded anyway)
         nint top = Win.Root(Win.FromPoint(x, y));
+        // the press went to a message box that has closed since (on the release): the button seen under the press
+        if (DialogClicks.Applies(dialog, top, dialog != null && PInvoke.IsWindowVisible((HWND)(nint)dialog.Dialog)))
+        {
+            topLevel = (nint)dialog!.Dialog;
+            return DialogClick(verb, t, dialog);
+        }
         topLevel = top;
         if (top == 0) return null;
         int pid = Win.Pid(top);
@@ -420,6 +493,40 @@ public sealed partial class InputSource(DesktopContext context) : ISource
             AlsoFrom = res != null ? [SourceNames.Uia] : [],
             PartialReason = partial,
             Payload = ReplayFacts.WithFacts(DesktopEvents.InputPayload(null), uniqueness, target),
+        };
+    }
+
+    /// <summary>The hook's dialog press with the dialog's title: the one its <c>dialog_open</c> was written with (the
+    /// window may be gone), else its window text now.</summary>
+    private DialogHit? DialogTitled(in DialogPress press)
+    {
+        if (press.Dialog == 0) return null;
+        var r = context.Refs.RecentTopLevel(press.Dialog);
+        var title = r != null ? context.Refs.DialogOpenInfo(r)?.title : null;
+        if (string.IsNullOrEmpty(title) && Win.IsWindow((nint)press.Dialog)) title = Win.Text((nint)press.Dialog);
+        return press.ToHit(title);
+    }
+
+    /// <summary>A click in a standard dialog that closed before it was attributed, from what the hook saw under the press
+    /// (<see cref="DialogHit"/>): the button as an element of the dialog (the ref UI Automation gave it when it was
+    /// seen, e.g. focused), else the dialog itself. No <c>uniqueness</c> / <c>target</c> (there is no live element).</summary>
+    private RawEvent? DialogClick(string verb, DateTimeOffset t, DialogHit hit)
+    {
+        var exe = Processes.Exe(hit.Pid);
+        if (exe == null || !context.Allowed(exe)) return null;
+        string? title = string.IsNullOrEmpty(hit.Title) ? null : hit.Title;
+        var topRef = context.Refs.RecentTopLevel(hit.Dialog) ?? (Win.IsWindow((nint)hit.Dialog) ? context.Refs.TopLevel(hit.Dialog, dialog: true) : null);
+        RawSubject subject;
+        if (DialogClicks.Element(hit) is { } info)
+        {
+            info.RuntimeId = context.Refs.RuntimeIdOf(hit.Pid, hit.Control);
+            subject = DesktopEvents.ElementSubject(info, context.Refs, topRef, exe, "#32770", title);
+        }
+        else subject = new RawSubject("Dialog") { Ref = topRef, Name = title, ClassName = "#32770" };
+        return new RawEvent(SourceNames.Input, t, verb, subject)
+        {
+            App = new RawApp(hit.Pid, exe, title, AppTechMap.Classify("#32770")),
+            Payload = DesktopEvents.InputPayload(null),
         };
     }
 
