@@ -116,12 +116,13 @@ internal sealed class SettingsForm : TrayDialog
         _browserDialogs = new CheckBox { Text = t.SettingsBrowserDialogs, AutoSize = true, Checked = s.BrowserDialogs, Margin = new Padding(0, 4, 0, 2) };
         _captureLineage = new CheckBox { Text = t.SettingsCaptureLineage, AutoSize = true, Checked = s.CaptureLineage, Margin = new Padding(0, 4, 0, 2) };
         var addFolder = new Button { Text = "…", AutoSize = true, Anchor = AnchorStyles.Right };
-        addFolder.Click += (_, _) =>
+        // posted: the folder dialog is modal and must not run inside a UI Automation Invoke of the button
+        addFolder.Click += MenuCommands.Deferred((_, _) =>
         {
             using var dlg = new FolderBrowserDialog { UseDescriptionForTitle = true, Description = t.SettingsFolders };
             if (dlg.ShowDialog(this) == DialogResult.OK)
                 _folders.AppendText((_folders.TextLength > 0 && !_folders.Text.EndsWith('\n') ? "\r\n" : "") + dlg.SelectedPath + "\r\n");
-        };
+        }, () => !IsDisposed && Visible);
 
         Row(L(t.SettingsAllowedApps));
         Row(_apps);

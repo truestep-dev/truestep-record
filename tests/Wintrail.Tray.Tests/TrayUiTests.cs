@@ -36,6 +36,33 @@ public class TrayUiTests
         finally { SynchronizationContext.SetSynchronizationContext(previous); }
     }
 
+    /// <summary>Delete all data, then Exit, posted in one turn: when Exit's turn comes the purge has disabled it (or
+    /// the app is exiting), so it does not run inside the purge's confirmation box.</summary>
+    [Fact]
+    public void APostedCommandRunsOnlyIfItMayStillRun()
+    {
+        var previous = SynchronizationContext.Current;
+        var queue = new QueueContext();
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(queue);
+            bool exitEnabled = true;
+            var ran = new List<string>();
+            var purge = MenuCommands.Deferred((_, _) => { ran.Add("purge"); exitEnabled = false; }, () => true);
+            var exit = MenuCommands.Deferred((_, _) => ran.Add("exit"), () => exitEnabled);
+            purge(null, EventArgs.Empty);
+            exit(null, EventArgs.Empty);        // clicked while it was still enabled
+            Assert.Empty(ran);
+            foreach (var (cb, state) in queue.Posted.ToList()) cb(state);
+            Assert.Equal(["purge"], ran);       // checked when it runs, not when it was clicked
+
+            SynchronizationContext.SetSynchronizationContext(null);
+            MenuCommands.Deferred((_, _) => ran.Add("direct"), () => false)(null, EventArgs.Empty);
+            Assert.Equal(["purge"], ran);       // also without a message loop
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+    }
+
     [Fact]
     public void WithoutAMessageLoopTheCommandRunsAtOnce()
     {

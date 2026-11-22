@@ -170,7 +170,7 @@ internal sealed class ContextForm : TrayDialog
         if (_outcome == null) return;
         var text = _result.Text;
         // kept out of Windows clipboard history and cloud clipboard (other clipboard tools still see it; the recorder
-        // records it as formats only)
+        // in this process never records it)
         var data = new DataObject();
         data.SetData(DataFormats.UnicodeText, text.Length > 0 ? text : " ");
         foreach (var format in ContextAssistant.PrivateClipboardFormats)

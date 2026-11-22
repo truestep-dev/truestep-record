@@ -89,7 +89,7 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                 int pid = top != 0 ? Win.Pid(top) : 0;
                 var exe = delegatedTool ?? (top != 0 ? Processes.Exe(pid) : null);
                 bool tool = context.Options.ObserveCaptures && ClipboardLineage.IsLineageTool(exe);
-                bool allowedOwner = context.Allowed(exe);
+                bool allowedOwner = context.Observes(pid, exe); // never the tray's own copies (the context pack)
                 if (!allowedOwner && !tool && !maybePrintScreen) continue;
                 if (context.IsPaused) continue; // nothing is recorded while paused: do not even read the clipboard
                 var (formats, len, hash, partial, optedOut, image) = ReadWithTimeout(allowedOwner && context.Options.ClipboardText, exe, readImageSize: tool || maybePrintScreen);
