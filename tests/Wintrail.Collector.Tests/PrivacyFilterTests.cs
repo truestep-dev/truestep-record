@@ -172,6 +172,308 @@ public class PrivacyFilterTests
         Assert.Equal(path, Wintrail.Schema.ElementPath.render(entry.descriptor.path.Value));
     }
 
+    // ---- URLs in labels (Edge's address-bar dropdown showed full URLs with query strings) ----
+
+    public static IEnumerable<object[]> LabelVectors() =>
+        JsonNode.Parse(File.ReadAllText(Path.Combine(Repo.Root, "browser-extension", "test", "vectors", "labels.json")))!.AsArray()
+            .Select(v => new object[] { v!["in"]!.GetValue<string>(), v["out"]!.GetValue<string>() });
+
+    [Theory]
+    [MemberData(nameof(LabelVectors))]
+    public void UrlsInLabelsAreReducedLikeTheExtensionDoes(string input, string expected)
+    {
+        Assert.Equal(expected, PrivacyFilter.Redact(input));
+        Assert.Equal(expected, PrivacyFilter.Redact(expected)); // idempotent
+    }
+
+    private const string Suggestion = " http://localhost:8765/orders?token=SECRET9876&q=sato location from history, press Tab then Enter to Remove Suggestion.";
+
+    [Fact]
+    public void UrlsAreReducedInEveryLabelOfAnyApplication()
+    {
+        var p = new PrivacyFilter(Opts("app.exe", "msedge.exe"));
+        // any application: names, window titles, path step names, labels of name changes, payload strings
+        var e = new RawEvent(SourceNames.Uia, T0, "name_change", new RawSubject("Element")
+        {
+            Ref = "e1", Name = "Open https://x.example/reset?code=8812&email=a@b.example",
+            Path = "/Pane/Hyperlink[@Name='https://x.example/orders/48213?tab=2']",
+        })
+        {
+            App = new RawApp(1, "app.exe", "Report - https://x.example/r?id=9"),
+            After = new RawValue.Label("https://x.example/a?b=c"),
+            Payload = new JsonObject { ["kind"] = "Element", ["text"] = "see x.example/q?secret=1" },
+        };
+        var r = p.Apply(F(e))!.Event;
+        Assert.Equal("Open https://x.example/reset", r.Subject.Name);
+        Assert.Equal("/Pane/Hyperlink[@Name='https://x.example/orders/:id']", r.Subject.Path);
+        Assert.Equal("Report - https://x.example/r", r.App!.Title);
+        Assert.Equal("https://x.example/a", ((RawValue.Label)r.After!).Text);
+        Assert.Equal("see x.example/q", (string)r.Payload!["text"]!);
+    }
+
+    [Fact]
+    public void AddressBarDropdownItemsAreRecordedWithoutTheirNames()
+    {
+        var p = new PrivacyFilter(Opts("msedge.exe"));
+        var item = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element")
+        {
+            Ref = "e5", Name = Suggestion, ControlType = "ListItem", ClassName = "OmniboxResultView",
+            Path = "/Pane[@Name='受注 48213 - テスト受注 - Microsoft Edge']/Pane/List/Pane/ListItem[@Name='" + Suggestion + "']",
+        })
+        { App = new RawApp(9652, "msedge.exe", "受注 48213 - テスト受注 - Profile 1 - Microsoft​ Edge", "Chromium") };
+        var s = p.Apply(F(item))!.Event.Subject;
+        Assert.Null(s.Name);
+        Assert.Equal("/Pane[@Name='受注 48213 - テスト受注 - Microsoft Edge']/Pane/List/Pane/ListItem", s.Path);
+        Assert.DoesNotContain("SECRET", System.Text.Json.JsonSerializer.Serialize(s));
+        // a name change of an item: neither name is kept
+        var change = item with { Verb = "name_change", Before = new RawValue.Label(Suggestion), After = new RawValue.Label("sato - Bing search") };
+        var c = p.Apply(F(change))!.Event;
+        Assert.IsType<RawValue.NotRead>(c.Before);
+        Assert.IsType<RawValue.NotRead>(c.After);
+        // the address bar itself keeps its label
+        var bar = item with { Subject = item.Subject with { Name = "Address and search bar", ClassName = "OmniboxViewViews", ControlType = "Edit", Path = "/Pane/ToolBar/Edit" } };
+        Assert.Equal("Address and search bar", p.Apply(F(bar))!.Event.Subject.Name);
+        // the same class name in another application is not a browser's dropdown (its URL is still reduced)
+        var other = item with { App = new RawApp(1, "app.exe") };
+        var o = new PrivacyFilter(Opts("app.exe")).Apply(F(other))!.Event.Subject;
+        Assert.Equal(" http://localhost:8765/orders", o.Name); // the query, and the text after it, dropped
+    }
+
+    [Fact]
+    public void ElementsInsideTheDropdownLoseTheirNamesAndTheirPathsNamesFromTheDropdownDown()
+    {
+        // the source leaves names out from the dropdown down
+        List<Sources.Desktop.AncestorFact> chain =
+        [
+            new(50020, null, "sato - Bing search", "OmniboxTextView", 0),                // a Text inside a row
+            new(50007, null, Suggestion, "OmniboxResultView", 0),
+            new(50033, null, null, "OmniboxRowView", 0),
+            new(50008, null, "Suggestions", "OmniboxPopupViewViews", 0),
+            new(50033, null, "受注 48213 - テスト受注 - Microsoft Edge", "BrowserRootView", 0),
+            new(50032, null, "x - Microsoft Edge", "Chrome_WidgetWin_1", 0x10),
+        ];
+        var steps = Sources.Desktop.PathBuilder.Build(chain, 0x10, browser: true, out _)!;
+        Assert.Equal("/Pane[@Name='受注 48213 - テスト受注 - Microsoft Edge']/List/Pane/ListItem/Text", PathStepInfo.Render(steps));
+        // an event whose subject's own class is not the dropdown's, but whose path passes through it: no name, and a path
+        // learned earlier (with names) is re-rendered without them
+        IReadOnlyList<PathStepInfo> withNames =
+        [
+            new("Pane", Name: "Edge", ClassName: "BrowserRootView"), new("List", Name: "Suggestions", ClassName: "OmniboxPopupViewViews"),
+            new("ListItem", Name: Suggestion, ClassName: "OmniboxResultView"), new("Text", Name: "sato - Bing search"),
+        ];
+        var catalog = new Catalog(new ElementDescription(null, "sato - Bing search", "Text", null, "Chrome", withNames, "msedge.exe"));
+        var e = new RawEvent(SourceNames.Uia, T0, "name_change", new RawSubject("Element")
+        {
+            Ref = "e1", Name = "sato - Bing search", ControlType = "Text", Path = PathStepInfo.Render(withNames),
+        })
+        { App = new RawApp(9652, "msedge.exe", "x", "Chromium"), Before = new RawValue.Label("sat"), After = new RawValue.Label("sato - Bing search") };
+        var r = RecordingPipeline.WithKnownPath(F(e), catalog).Event;
+        Assert.Null(r.Subject.Name);
+        Assert.Equal("/Pane[@Name='Edge']/List/ListItem/Text", r.Subject.Path);
+        Assert.IsType<RawValue.NotRead>(r.Before);
+        Assert.IsType<RawValue.NotRead>(r.After);
+        // another application with the same class names: untouched
+        var other = new Catalog(new ElementDescription(null, "x", "Text", null, null, withNames, "app.exe"));
+        Assert.Equal("sato - Bing search", RecordingPipeline.WithKnownPath(F(e), other).Event.Subject.Name);
+    }
+
+    [Fact]
+    public void TheElementTableDropsDropdownNamesAndReducesUrls()
+    {
+        var p = new PrivacyFilter(Opts("msedge.exe"));
+        IReadOnlyList<PathStepInfo> steps =
+        [
+            new("Pane", Name: "受注 48213 - テスト受注 - Microsoft Edge", ClassName: "BrowserRootView"),
+            new("List", ClassName: "OmniboxPopupViewViews"),
+            new("Pane", ClassName: "OmniboxRowView"),
+            new("ListItem", Name: Suggestion, ClassName: "OmniboxResultView"),
+        ];
+        var table = new ElementTableWriter("rec-x", new Catalog(new ElementDescription(null, Suggestion, "ListItem", "OmniboxResultView", "Chrome", steps, "msedge.exe",
+            TopLevelTitle: "localhost:8765/orders?token=SECRET9876 - Profile 1 - Microsoft Edge")), p);
+        table.Observe(new JsonObject { ["seq"] = 1, ["subject"] = new JsonObject { ["ref"] = "e1" } });
+        var entry = Assert.Single(table.TakeChanges().elements);
+        var json = System.Text.Json.JsonSerializer.Serialize(entry.descriptor);
+        Assert.DoesNotContain("SECRET", json);
+        Assert.DoesNotContain("sato", json);
+        Assert.Null(entry.descriptor.name);
+        Assert.Equal("localhost:8765/orders - Profile 1 - Microsoft Edge", entry.descriptor.topLevel.title.Value);
+        Assert.Equal("受注 48213 - テスト受注 - Microsoft Edge", entry.descriptor.path.Value.Head.name.Value);
+    }
+
+    // ---- AI chat tab titles in a browser's desktop names (docs/lineage.md) ----
+
+    private static PrivacyOptions AiOpts(Sources.Lineage.AiTabTitles titles, IValuePermission? values = null) => new()
+    {
+        AllowedApps = new(["msedge.exe"], StringComparer.OrdinalIgnoreCase), HashKey = Key, AiTabTitles = titles, ValuePermission = values,
+    };
+
+    [Fact]
+    public void AnAiTabsTitleIsReplacedInEveryDesktopNameOfTheBrowser()
+    {
+        var titles = new Sources.Lineage.AiTabTitles();
+        titles.Add("msedge.exe", "請求書の読み取り", "ChatGPT");
+        var p = new PrivacyFilter(AiOpts(titles));
+        var edge = new RawApp(9652, "msedge.exe", "請求書の読み取り and 1 more page - Profile 1 - Microsoft​ Edge", "Chromium");
+        // the window shows the AI tab: the title is the site's name, and so is the root pane's name in the path
+        var focus = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element")
+        {
+            Ref = "e2", ControlType = "Document", Path = "/Pane[@Name='請求書の読み取り - Microsoft Edge']/Pane/Pane/Document[@AutomationId='RootWebArea']",
+        })
+        { App = edge };
+        var f = p.Apply(F(focus))!.Event;
+        Assert.Equal("ChatGPT", f.App!.Title);
+        Assert.Equal("/Pane[@Name='ChatGPT - Microsoft Edge']/Pane/Pane/Document[@AutomationId='RootWebArea']", f.Subject.Path);
+        // another tab in front: the AI tab's item in the tab strip
+        var tabItem = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element")
+        {
+            Ref = "e9", ControlType = "TabItem", Name = "請求書の読み取り", Path = "/Pane[@Name='Dashboard - Microsoft Edge']/Tab[@Name='Tab bar']/TabItem[@Name='請求書の読み取り']",
+        })
+        { App = edge with { Title = "Dashboard and 1 more page - Profile 1 - Microsoft​ Edge" } };
+        var t = p.Apply(F(tabItem))!.Event;
+        Assert.Equal("ChatGPT", t.Subject.Name);
+        Assert.Equal("/Pane[@Name='Dashboard - Microsoft Edge']/Tab[@Name='Tab bar']/TabItem[@Name='ChatGPT']", t.Subject.Path);
+        Assert.Equal("Dashboard and 1 more page - Profile 1 - Microsoft​ Edge", t.App!.Title);
+        Assert.False(p.LastHadWindowData);
+        // the element table (not time-boxed): names, path and the window's title
+        IReadOnlyList<PathStepInfo> steps = [new("Pane", Name: "請求書の読み取り - Microsoft Edge", ClassName: "BrowserRootView"), new("TabItem", Name: "請求書の読み取り")];
+        var table = new ElementTableWriter("rec-x", new Catalog(new ElementDescription(null, "請求書の読み取り", "TabItem", null, "Chrome", steps, "msedge.exe", TopLevelTitle: edge.Title)), p);
+        table.Observe(new JsonObject { ["seq"] = 1, ["subject"] = new JsonObject { ["ref"] = "e1" } });
+        var entry = Assert.Single(table.TakeChanges().elements);
+        Assert.DoesNotContain("請求書の読み取り", System.Text.Json.JsonSerializer.Serialize(entry.descriptor));
+        // inside the value window the title is kept, and flagged
+        var w = new PrivacyFilter(AiOpts(titles, new WindowPermission(T0.AddMinutes(-1), T0.AddMinutes(5))));
+        var kept = w.Apply(F(tabItem))!.Event;
+        Assert.Equal("請求書の読み取り", kept.Subject.Name);
+        Assert.True(w.LastHadWindowData);
+        // other applications are not touched; the browser source's own events are handled by the extension's title rule
+        var excel = tabItem with { App = new RawApp(1, "EXCEL.EXE", "請求書の読み取り.xlsx - Excel") };
+        Assert.Equal("請求書の読み取り", new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["EXCEL.EXE"], StringComparer.OrdinalIgnoreCase), HashKey = Key, AiTabTitles = titles }).Apply(F(excel))!.Event.Subject.Name);
+    }
+
+    [Fact]
+    public void AnAiTabTitleReplacesOnlyWholeNamesOrTheTitleBeforeABrowserSuffix()
+    {
+        var titles = new Sources.Lineage.AiTabTitles();
+        titles.Add("msedge.exe", "受注管理", "ChatGPT");
+        titles.Add("msedge.exe", "Orders", "Claude");
+        // the tab strip's item, the root pane, a window title (also with more pages and a profile)
+        Assert.Equal("ChatGPT", titles.Scrub("msedge.exe", "受注管理"));
+        Assert.Equal("ChatGPT - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - Microsoft Edge"));
+        Assert.Equal("ChatGPT and 1 more page - Profile 1 - Microsoft\u200b Edge", titles.Scrub("msedge.exe", "受注管理 and 1 more page - Profile 1 - Microsoft\u200b Edge"));
+        // never a part of another page's name or title
+        foreach (var other in new[] { "受注一覧 - 受注管理 - Microsoft Edge", "受注管理メニュー", "受注管理メニュー - Microsoft Edge", "受注一覧 - 受注管理", "Purchase Orders", "Purchase Orders - Microsoft Edge", "Orders list" })
+            Assert.Equal(other, titles.Scrub("msedge.exe", other));
+        Assert.Null(titles.SiteOf("msedge.exe", "受注管理メニュー - Microsoft Edge")); // a title that starts with one is another page
+        Assert.Null(titles.SiteOf("msedge.exe", "Purchase Orders - Microsoft Edge"));
+        Assert.Equal("Claude", titles.SiteOf("msedge.exe", "Orders - Microsoft Edge"));
+        Assert.Equal("受注管理", titles.Scrub("chrome.exe", "受注管理"));       // per browser
+        // whitespace is compared collapsed
+        titles.Add("msedge.exe", "見積の確認  依頼", "Claude");
+        Assert.Equal("Claude", titles.Scrub("msedge.exe", "見積の確認\u00a0依頼"));
+    }
+
+    [Fact]
+    public void AiTabTitlesReadProfilesLenientlyWhenScrubbingAndStrictlyWhenRecognisingAWindow()
+    {
+        var titles = new Sources.Lineage.AiTabTitles();
+        titles.Add("msedge.exe", "受注管理", "ChatGPT");
+        // Scrub: any one segment before the browser's name may be a profile — a custom profile ("Taro") before a fused
+        // click taught it must not leak the conversation's title; over-replacing a page "受注管理 - 受注一覧" is accepted
+        Assert.Equal("ChatGPT - Profile 1 - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - Profile 1 - Microsoft Edge"));
+        Assert.Equal("ChatGPT - Taro - Microsoft\u200b Edge", titles.Scrub("msedge.exe", "受注管理 - Taro - Microsoft\u200b Edge"));
+        Assert.Equal("ChatGPT and 2 more pages - Taro - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 and 2 more pages - Taro - Microsoft Edge"));
+        Assert.Equal("ChatGPT - 受注一覧 - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - 受注一覧 - Microsoft Edge"));
+        Assert.Equal("受注管理 - a - b - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - a - b - Microsoft Edge")); // one segment only
+        // SiteOf (is this window the AI tab?) stays strict: a profile Chromium makes, or one learned
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "受注管理 - [InPrivate] - Microsoft Edge"));
+        Assert.Null(titles.SiteOf("msedge.exe", "受注管理 - 受注一覧 - Microsoft Edge"));
+        Assert.Null(titles.SiteOf("msedge.exe", "受注管理 - Sato - Microsoft Edge"));
+        titles.NoteProfile("msedge.exe", "Sato");
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "受注管理 - Sato - Microsoft Edge"));
+        Assert.Equal("受注管理 - Sato - Google Chrome", titles.Scrub("chrome.exe", "受注管理 - Sato - Google Chrome")); // per browser
+        // learned profiles compare redacted: labels reach Scrub redacted, window titles reach SiteOf raw
+        titles.NoteProfile("msedge.exe", "taro@contoso.com");
+        titles.NoteProfile("msedge.exe", "Team 1234567");
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "受注管理 - taro@contoso.com - Microsoft Edge"));
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", PrivacyFilter.Redact("受注管理 - Team 1234567 - Microsoft Edge")));
+        // the tab strip's states after the title
+        Assert.Equal("ChatGPT - Audio playing", titles.Scrub("msedge.exe", "受注管理 - Audio playing"));
+        Assert.Equal("ChatGPT - Sleeping", titles.Scrub("msedge.exe", "受注管理 - Sleeping"));
+        Assert.Equal("ChatGPT - Part of group 経理 - Memory usage - 120 MB", titles.Scrub("msedge.exe", "受注管理 - Part of group 経理 - Memory usage - 120 MB"));
+        Assert.Equal("受注管理 - 一覧 - Audio playing", titles.Scrub("msedge.exe", "受注管理 - 一覧 - Audio playing"));
+    }
+
+    [Fact]
+    public void AiTabTitlesBeforeTabStatesAndAProfileAndInFirefoxAreReplaced()
+    {
+        var titles = new Sources.Lineage.AiTabTitles();
+        titles.Add("msedge.exe", "Q3 plan for Sato", "ChatGPT");
+        titles.Add("firefox.exe", "Q3 plan for Sato", "ChatGPT");
+        Assert.Equal("ChatGPT - Audio playing - Taro - Microsoft\u200b Edge", titles.Scrub("msedge.exe", "Q3 plan for Sato - Audio playing - Taro - Microsoft\u200b Edge"));
+        Assert.Equal("ChatGPT - Audio playing - Work - Microsoft Edge", titles.Scrub("msedge.exe", "Q3 plan for Sato - Audio playing - Work - Microsoft Edge"));
+        Assert.Equal("ChatGPT - Audio playing - Microsoft Edge", titles.Scrub("msedge.exe", "Q3 plan for Sato - Audio playing - Microsoft Edge"));
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "Q3 plan for Sato - Audio playing - Work - Microsoft Edge"));
+        Assert.Equal("ChatGPT \u2014 Mozilla Firefox Private Browsing", titles.Scrub("firefox.exe", "Q3 plan for Sato \u2014 Mozilla Firefox Private Browsing"));
+        Assert.Equal("ChatGPT", titles.SiteOf("firefox.exe", "Q3 plan for Sato \u2014 Mozilla Firefox Private Browsing"));
+    }
+
+    [Fact]
+    public void ARestoredAiTabsWindowWithACustomProfileLosesItsTitleOutsideTheWindow()
+    {
+        var titles = new Sources.Lineage.AiTabTitles();
+        titles.Add("msedge.exe", "Q3 plan for Sato", "ChatGPT");
+        var p = new PrivacyFilter(AiOpts(titles));
+        const string title = "Q3 plan for Sato - Taro - Microsoft\u200b Edge";
+        var fg = new RawEvent(SourceNames.WinEvent, T0, "title_change", new RawSubject("Window") { Ref = "w1", Name = title })
+        { App = new RawApp(9652, "msedge.exe", title, "Chromium"), After = new RawValue.Label(title) };
+        var r = p.Apply(F(fg))!.Event;
+        Assert.DoesNotContain("Q3 plan", r.App!.Title);
+        Assert.DoesNotContain("Q3 plan", r.Subject.Name);
+        Assert.DoesNotContain("Q3 plan", ((RawValue.Label)r.After!).Text);
+        // a conversation title holding a path under the profile directory: replaced before "~" is written
+        titles.Add("msedge.exe", @"Explain C:\Users\someone\notes.txt", "ChatGPT");
+        var tab = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element") { Ref = "e9", ControlType = "TabItem", Name = @"Explain C:\Users\someone\notes.txt" })
+        { App = new RawApp(9652, "msedge.exe", "x - Microsoft Edge", "Chromium") };
+        var opts = AiOpts(titles);
+        var q = new PrivacyFilter(new PrivacyOptions { AllowedApps = opts.AllowedApps, HashKey = Key, AiTabTitles = titles, UserProfile = @"C:\Users\someone" });
+        Assert.Equal("ChatGPT", q.Apply(F(tab))!.Event.Subject.Name);
+    }
+
+    [Fact]
+    public void AiTabTitlesLongerThanTheCompareLimitAreReplacedToo()
+    {
+        var titles = new Sources.Lineage.AiTabTitles();
+        var longTitle = "請求書の読み取りと集計 " + new string('長', 400);
+        // the extension capped it (300, "…"); the desktop shows it whole
+        titles.Add("msedge.exe", longTitle[..300] + "\u2026", "ChatGPT");
+        Assert.Equal("ChatGPT", titles.Scrub("msedge.exe", longTitle));
+        Assert.Equal("ChatGPT - Microsoft Edge", titles.Scrub("msedge.exe", longTitle + " - Microsoft Edge"));
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", longTitle + " and 1 more page - Profile 1 - Microsoft Edge"));
+        // the label cap (200 + "…") on the desktop side
+        Assert.Equal("ChatGPT", titles.Scrub("msedge.exe", PrivacyFilter.Redact(longTitle)[..200] + "\u2026"));
+    }
+
+    [Fact]
+    public void CanonicalTitlesOfTheExtensionAndTheWindowAgree()
+    {
+        // the extension redacted, then capped at 300 ("…"); the window shows the raw title
+        var raw = "注文  0312345678 " + new string('x', 400);
+        var fromExtension = Redact300(raw);
+        Assert.Equal(Sources.Lineage.AiTabTitles.Canonical(raw), Sources.Lineage.AiTabTitles.Canonical(fromExtension));
+        Assert.Equal(Sources.Lineage.AiTabTitles.MaxCompared, Sources.Lineage.AiTabTitles.Canonical(raw).Length);
+        // a cut that ends in a space compares trimmed
+        var spaced = new string('a', 199) + " b";
+        Assert.Equal(new string('a', 199), Sources.Lineage.AiTabTitles.Canonical(spaced));
+        static string Redact300(string s) { var r = PrivacyFilter.Redact(s); return r.Length <= 300 ? r : r[..300] + "\u2026"; }
+    }
+
+    private sealed class WindowPermission(DateTimeOffset from, DateTimeOffset until) : IValuePermission
+    {
+        public bool IsActive(DateTimeOffset t) => t >= from && t < until;
+        public DateTimeOffset? ExpiresAt => until;
+        public event EventHandler? Changed { add { } remove { } }
+    }
+
     [Fact]
     public void ElementPathsThatDoNotParseAreRedactedAsAWhole()
     {

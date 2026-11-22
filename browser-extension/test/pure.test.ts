@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { reduceUrl } from '../src/url.ts';
+import { reduceUrl, reduceUrlsIn } from '../src/url.ts';
 import { allowsHost, matchPatterns, observing, OFF, sanitizePolicy, valuesActive } from '../src/policy.ts';
 import { redact } from '../src/redact.ts';
 import { Batcher, RateLimiter, TokenBucket } from '../src/flow.ts';
@@ -12,6 +12,40 @@ const vectors = JSON.parse(readFileSync(new URL('./vectors/url.json', import.met
 
 test('URL reduction: shared vectors (the recorder runs the same ones)', () => {
   for (const v of vectors) assert.equal(reduceUrl(v.in), v.out, v.in);
+});
+
+const labelVectors = JSON.parse(readFileSync(new URL('./vectors/labels.json', import.meta.url), 'utf8')) as { in: string; out: string }[];
+
+test('label redaction: URLs inside labels are reduced (shared vectors, the recorder runs the same ones)', () => {
+  for (const v of labelVectors) assert.equal(redact(v.in), v.out, v.in);
+  // idempotent: a recorded label redacted again does not change
+  for (const v of labelVectors) assert.equal(redact(v.out), v.out, v.out);
+  assert.equal(reduceUrlsIn('no url here'), 'no url here');
+});
+
+const fuzz = JSON.parse(readFileSync(new URL('./vectors/label-fuzz.json', import.meta.url), 'utf8')) as { in: string; out: string }[];
+
+test('URLs in labels: the generated corpus (the recorder checks the same outputs), idempotent, fast', () => {
+  for (const v of fuzz) {
+    const t = performance.now();
+    const once = reduceUrlsIn(v.in);
+    assert.ok(performance.now() - t < 50, `slow: ${JSON.stringify(v.in)}`);
+    assert.equal(once, v.out, JSON.stringify(v.in));
+    assert.equal(reduceUrlsIn(once), once, `not idempotent: ${JSON.stringify(v.in)}`);
+  }
+});
+
+test('URLs in labels: long input is cut before the scan and stays fast', () => {
+  const long = ('https://x.example/a b?token=SECRET ' + '@a.b:'.repeat(20) + '𠮷 ').repeat(800).slice(0, 80_000);
+  reduceUrlsIn(long); // warm up
+  const t = performance.now();
+  const r = reduceUrlsIn(long);
+  assert.ok(performance.now() - t < 50);
+  assert.ok(r.length <= 512);
+  assert.ok(!r.includes('SECRET'));
+  // never ends inside a surrogate pair
+  const astral = 'a'.repeat(511) + '𠮷' + 'b'.repeat(10);
+  assert.equal(reduceUrlsIn(astral + '/x?t=1'), 'a'.repeat(511));
 });
 
 test('URL reduction is idempotent', () => {

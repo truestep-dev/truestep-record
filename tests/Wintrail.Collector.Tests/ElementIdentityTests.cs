@@ -67,6 +67,199 @@ public class ElementIdentityTests
         Assert.Null(bar);
     }
 
+    // Edge 158: hit-testing reaches the page through the browser's view panes, the document has the root web area id
+    private static List<AncestorFact> Edge158ClickChain() =>
+    [
+        new(Button, "issue", "請求書発行", null, 0),
+        new(Group, "invoiceForm", null, null, 0),
+        new(Doc, "RootWebArea", "受注 1234567 - 受注管理", null, 0, HasValue: true),
+        new(Pane, null, null, "View", 0),
+        new(Pane, null, null, "MultiContentsView", 0),
+        new(Pane, null, null, "SidebarContentsSplitView", 0),
+        new(Pane, null, null, "SidebarContentsSplitView", 0),
+        new(Pane, null, null, "SidebarContentsSplitView", 0),
+        new(Pane, null, null, "BrowserView", 0),
+        new(Pane, null, null, "EdgeBrowserFrameViewWin", 0),
+        new(Pane, null, null, "NonClientView", 0),
+        new(Pane, null, "受注 1234567 - 受注管理 - Microsoft Edge", "BrowserRootView", 0),
+        new(UiaIds.WindowType, null, "受注 1234567 - 受注管理 - Profile 1 - Microsoft Edge", "Chrome_WidgetWin_1", 0x10),
+    ];
+
+    // Edge 158: a UIA event raised on the render widget host window's own provider: the document is that window
+    private static List<AncestorFact> Edge158EventChain() =>
+    [
+        new(Button, "issue", "請求書発行", null, 0),
+        new(Group, "invoiceForm", null, null, 0),
+        new(Doc, null, "受注 1234567 - 受注管理", Rwhh, 0x20, HasValue: true),
+        new(UiaIds.WindowType, null, "受注 1234567 - 受注管理 - Profile 1 - Microsoft Edge", "Chrome_WidgetWin_1", 0x10),
+    ];
+
+    [Fact]
+    public void Edge158PathsAreRebasedOntoThePageWhicheverWayTheDocumentWasReached()
+    {
+        var click = PathBuilder.Build(Edge158ClickChain(), 0x10, browser: true, out var clickRoot)!;
+        var value = PathBuilder.Build(Edge158EventChain(), 0x10, browser: true, out var valueRoot)!;
+        Assert.Equal(IssuePath, PathStepInfo.Render(click));
+        Assert.Equal(IssuePath, PathStepInfo.Render(value));          // one path for click and value events
+        Assert.Equal(new WebRoot(false, "受注 1234567 - 受注管理"), clickRoot);
+        Assert.Equal(clickRoot, valueRoot);
+        // the browser's own UI in the same wrapper panes (no root web area): window-relative
+        var toolbar = Edge158ClickChain().Skip(3).ToList();
+        toolbar.Insert(0, new(Button, null, "Settings and more", "BrowserAppMenuButton", 0));
+        Assert.NotNull(PathBuilder.Build(toolbar, 0x10, true, out var ui));
+        Assert.Null(ui);
+    }
+
+    [Fact]
+    public void Edge158FramesAndFakeRootIdsStayStepsOfThePath()
+    {
+        // an iframe's document is a root web area too: the outermost one is the page, the frame is marked
+        var frame = new List<AncestorFact> { new(Button, null, "OK", null, 0), new(Doc, "RootWebArea", "Frame", null, 0), new(Group, "frameHost", null, null, 0) };
+        frame.AddRange(Edge158ClickChain().Skip(2));
+        var path = PathBuilder.Build(frame, 0x10, browser: true, out var root)!;
+        Assert.Equal("/Group[@AutomationId='frameHost']/Document[@AutomationId='RootWebArea']/Button[@Name='OK']", PathStepInfo.Render(path));
+        Assert.True(root!.InFrame);
+        Assert.Equal("受注 1234567 - 受注管理", root.Name);
+        // a page's own role=document region with id="RootWebArea" under the real root: not the page
+        var fake = new List<AncestorFact> { new(Button, null, "OK", null, 0), new(Doc, "RootWebArea", "Help", null, 0) };
+        fake.AddRange(Edge158EventChain().Skip(2));
+        PathBuilder.Build(fake, 0x10, true, out var real);
+        Assert.Equal("受注 1234567 - 受注管理", real!.Name);
+        // a web element's class name is not a window: without a window handle it is not the render widget host
+        List<AncestorFact> spoof = [new(Button, null, "OK", null, 0), new(Doc, null, "x", Rwhh, 0), new(Pane, null, null, "View", 0), new(UiaIds.WindowType, null, "x - Microsoft Edge", "Chrome_WidgetWin_1", 0x10)];
+        PathBuilder.Build(spoof, 0x10, true, out var none);
+        Assert.Null(none);
+    }
+
+    /// <summary>A click both the hook (in window w9) and the page (in tab <paramref name="tab"/>, titled
+    /// <paramref name="title"/>) reported.</summary>
+    private static FusedEvent FusedClick(string tab = "t1", string title = PageTitle)
+    {
+        var click = Dom("click");
+        click = click with
+        {
+            App = Edge with { Title = title },
+            Subject = click.Subject with { TopLevelRef = tab, FusedWith = new RawSubject("Element") { Ref = "e4", TopLevelRef = "w9", ControlType = "Button", Name = "請求書発行" } },
+        };
+        return new FusedEvent(click, [SourceNames.Browser, SourceNames.Input], 1);
+    }
+
+    private static RawEvent TitledTab(string tab, string title, double at = -5) =>
+        new(SourceNames.Browser, T0.AddSeconds(at), "tab_activate", new RawSubject("Window") { Ref = tab, Name = title, Frame = 0, Document = "" }) { App = Edge with { Title = title } };
+
+    [Fact]
+    public void AProfileWindowIsMappedAndAliasedButNotAfterItsTitleShowsAnotherPage()
+    {
+        const string profileTitle = "受注 1234567 - 受注管理 - Profile 1 - Microsoft\u200b Edge";
+        var a = new ElementAliases(new Catalog().Web("e4"));
+        a.Learn(Tab());
+        a.Apply(Foreground(title: profileTitle));
+        // a tab activation alone does not establish a profile segment
+        a.Apply(Fused(Tab()));
+        Assert.Null(a.TabOfWindow("w9"));
+        // a fused click does; then the window is linked and its UIA elements are aliased
+        var click = FusedClick();
+        a.Learn(click.Event);
+        a.Apply(click);
+        Assert.Equal("t1", a.TabOfWindow("w9"));
+        a.Learn(Dom("click"));
+        var profiled = Uia("invoke", "e4", "請求書発行", "issue", IssuePath);
+        profiled = profiled with { Event = profiled.Event with { App = EdgeWindow with { Title = profileTitle } } };
+        Assert.Equal(("e5", "t1"), (a.Apply(profiled).Event.Subject.Ref, a.Apply(profiled).Event.Subject.TopLevelRef));
+        // once known, a tab activation in a window of that profile links it too
+        a.Apply(Fused(TabLeave(-0.5)));
+        a.Apply(Foreground(title: profileTitle, at: 0.5));
+        a.Apply(Fused(Tab() with { Time = T0.AddSeconds(1) }));
+        Assert.Equal("t1", a.TabOfWindow("w9"));
+
+        // linked without a profile: a later title "<tab title> - X - Microsoft Edge" is another page ("… - X"), not a profile
+        var b = Learned(new Catalog().Web("e4"), Dom("click"));
+        Assert.Equal("t1", b.TabOfWindow("w9"));
+        var other = Uia("invoke", "e4", "請求書発行", "issue", IssuePath);
+        other = other with { Event = other.Event with { App = EdgeWindow with { Title = "受注 1234567 - 受注管理 - 印刷 - Microsoft Edge" } } };
+        Assert.Equal(("e4", "w9"), (b.Apply(other).Event.Subject.Ref, b.Apply(other).Event.Subject.TopLevelRef));
+        Assert.Null(b.TabOfWindow("w9"));
+    }
+
+    [Fact]
+    public void ALearnedProfileIsReportedAndForgottenWithTheBrowsersLastWindow()
+    {
+        var learned = new List<(string, string)>();
+        var a = new ElementAliases(new Catalog().Web("e4", root: "Orders")) { ProfileLearned = (exe, p) => learned.Add((exe, p)) };
+        a.Learn(TitledTab("t1", "Orders"));
+        a.Apply(Foreground(title: "Orders - Profile 1 - Microsoft Edge"));
+        var click = FusedClick("t1", "Orders");
+        a.Learn(click.Event);
+        a.Apply(click);
+        Assert.Equal([("msedge.exe", "Profile 1")], learned);
+        // known: a tab activation links another window of that profile
+        a.Apply(Foreground("w7", "Orders - Profile 1 - Microsoft Edge", at: 0.5));
+        a.Apply(Fused(TitledTab("t1", "Orders", at: 1)));
+        Assert.Equal("t1", a.TabOfWindow("w7"));
+        // both windows destroyed: the process may be gone (its pid reused), the profile is learned again
+        foreach (var w in new[] { "w9", "w7" })
+            a.Apply(new FusedEvent(new RawEvent(SourceNames.WinEvent, T0.AddSeconds(2), "window_destroy", new RawSubject("Window") { Ref = w }) { App = EdgeWindow }, [SourceNames.WinEvent], 1));
+        a.Apply(Foreground("w5", "Orders - Profile 1 - Microsoft Edge", at: 3));
+        a.Apply(Fused(TitledTab("t1", "Orders", at: 3.5)));
+        Assert.Null(a.TabOfWindow("w5"));
+    }
+
+    [Fact]
+    public void AnAmbiguousProfileSegmentDoesNotLinkAWindow()
+    {
+        // tab "Orders"; the window shows "Orders - Sato - Microsoft Edge": the page "Orders - Sato" or "Orders" in profile "Sato"
+        var a = new ElementAliases(new Catalog().Web("e4", root: "Orders"));
+        a.Learn(TitledTab("t1", "Orders"));
+        a.Apply(Foreground(title: "Orders - Sato - Microsoft Edge"));
+        a.Apply(Fused(TitledTab("t1", "Orders")));
+        Assert.Null(a.TabOfWindow("w9"));                              // weak evidence, profile not known
+
+        // another reported tab has the window's whole title: an exact match wins, even over a fused click
+        var b = new ElementAliases(new Catalog().Web("e4", root: "Orders"));
+        b.Learn(TitledTab("t2", "Orders - Sato", at: -7));
+        b.Learn(TitledTab("t1", "Orders"));
+        b.Apply(Foreground(title: "Orders - Sato - Microsoft Edge"));
+        var click = FusedClick("t1", "Orders");
+        b.Learn(click.Event);
+        b.Apply(click);
+        Assert.Null(b.TabOfWindow("w9"));
+
+        // a process whose profile is known: another profile segment, or none, is not linked by weaker evidence
+        var c = new ElementAliases(new Catalog().Web("e4", root: "Orders"));
+        c.Learn(TitledTab("t1", "Orders"));
+        c.Apply(Foreground(title: "Orders - Profile 1 - Microsoft Edge"));
+        var first = FusedClick("t1", "Orders");
+        c.Learn(first.Event);
+        c.Apply(first);
+        Assert.Equal("t1", c.TabOfWindow("w9"));
+        foreach (var title in new[] { "Orders - Sato - Microsoft Edge", "Orders - Microsoft Edge" })
+        {
+            c.Apply(Foreground("w7", title, at: 0.5));
+            c.Apply(Fused(TitledTab("t1", "Orders", at: 1)));
+            Assert.Null(c.TabOfWindow("w7"));
+        }
+    }
+
+    [Fact]
+    public void TwoTabsWithTheSameTitleInAProfileWindowAreNotMergedWrongly()
+    {
+        // t1 "Dashboard" on an allowed site is linked; then a tab of a site that is not allowed, also titled "Dashboard",
+        // comes to the front (the probe reports only that a tab it does not report is in front): no alias, no tab
+        var a = new ElementAliases(new Catalog().Web("e4", root: "Dashboard").Web("e7", root: "Dashboard"));
+        a.Learn(Tab(title: "Dashboard"));
+        a.Apply(Foreground(title: "Dashboard - Profile 1 - Microsoft Edge"));
+        var click = FusedClick("t1", "Dashboard");
+        a.Learn(click.Event);
+        a.Apply(click);
+        Assert.Equal("t1", a.TabOfWindow("w9"));
+        a.Learn(Dom("click") with { App = Edge with { Title = "Dashboard" } });
+        a.Apply(Fused(TabLeave(-1)));
+        Assert.Null(a.TabOfWindow("w9"));
+        var invoke = Uia("invoke", "e7", "請求書発行", "issue", IssuePath);
+        invoke = invoke with { Event = invoke.Event with { App = EdgeWindow with { Title = "Dashboard - Profile 1 - Microsoft Edge" } } };
+        Assert.Equal(("e7", "w9"), (a.Apply(invoke).Event.Subject.Ref, a.Apply(invoke).Event.Subject.TopLevelRef));
+    }
+
     [Fact]
     public void NestedDocumentsKeepTheTopDocumentAsRootAndMarkTheFrame()
     {
@@ -105,7 +298,11 @@ public class ElementIdentityTests
     [InlineData("受注一覧 - 受注管理 - Google Chrome", true)]
     [InlineData("受注一覧 - 受注管理 and 2 more pages - Microsoft Edge", true)]
     [InlineData("受注一覧 - 受注管理、他 2 ページ - Microsoft Edge", true)]
-    [InlineData("受注一覧 - 受注管理 - Profile 1 - Microsoft Edge", false)] // a profile segment is not known
+    [InlineData("受注一覧 - 受注管理 - Profile 1 - Microsoft Edge", true)]  // a profile's name (several profiles)
+    [InlineData("受注一覧 - 受注管理 and 1 more page - Profile 1 - Microsoft​ Edge", true)] // Edge 158
+    [InlineData("受注一覧 - 受注管理 - Person 1 - Google Chrome", true)]
+    [InlineData("受注一覧 - 受注管理 - a - b - Microsoft Edge", false)]   // one profile segment only
+    [InlineData("受注一覧 - 受注管理 - Profile 1", false)]                // a profile without the browser's name
     [InlineData("受注一覧 - 受注管理 - anything", false)]               // not a browser suffix
     [InlineData("受注一覧 - 受注管理X - Microsoft Edge", false)]        // a prefix is not a match
     [InlineData("Settings - Microsoft Edge", false)]
@@ -113,6 +310,19 @@ public class ElementIdentityTests
     {
         Assert.Equal(shows, BrowserTabs.TitleMatches(windowTitle, "受注一覧 - 受注管理"));
         Assert.True(BrowserTabs.TitleMatches("受注 1234567 - 受注管理 - Google Chrome", PageTitle)); // compared redacted
+    }
+
+    [Fact]
+    public void TheProfileSegmentIsReported()
+    {
+        Assert.True(BrowserTabs.TitleMatches("Dashboard and 1 more page - Profile 1 - Microsoft​ Edge", "Dashboard", out var p));
+        Assert.Equal("Profile 1", p);
+        Assert.True(BrowserTabs.TitleMatches("Dashboard - Microsoft Edge", "Dashboard", out var none));
+        Assert.Equal("", none);
+        // ambiguous on its own: a page "Dashboard - Admin" or the page "Dashboard" in profile "Admin"
+        Assert.True(BrowserTabs.TitleMatches("Dashboard - Admin - Microsoft Edge", "Dashboard", out var admin));
+        Assert.Equal("Admin", admin);
+        Assert.False(BrowserTabs.TitleMatches("Dashboard - Microsoft Edge", "", out _));
     }
 
     private static FusedEvent Foreground(string window = "w9", string title = "受注 1234567 - 受注管理 - Microsoft Edge", double at = -6) =>
@@ -465,6 +675,16 @@ public class ElementIdentityTests
         Assert.Equal("e4", a.Apply(uia).Event.Subject.Ref);
         // and a fused click compares the page's label-only name
         Assert.False(ElementAliases.FusedAgree(link.Subject with { HasContentNames = true, LabelOnlyName = null }, new RawSubject("Element") { ControlType = "Hyperlink", Name = "佐藤 太郎" }));
+    }
+
+    [Fact]
+    public void AFusedClickComparesThePagesRedactedNameWithTheHooksRawNameRedacted()
+    {
+        // the extension reduced the URL in the link's text; UI Automation reports it raw
+        var page = new RawSubject("Element") { ControlType = "Hyperlink", Name = "https://x.example/orders/:id" };
+        Assert.True(ElementAliases.FusedAgree(page, new RawSubject("Element") { ControlType = "Hyperlink", Name = "https://x.example/orders/48213?tab=2" }));
+        Assert.False(ElementAliases.FusedAgree(page, new RawSubject("Element") { ControlType = "Hyperlink", Name = "https://x.example/invoices/48213" }));
+        Assert.False(ElementAliases.FusedAgree(page, new RawSubject("Element") { ControlType = "Hyperlink" }));
     }
 
     [Fact]

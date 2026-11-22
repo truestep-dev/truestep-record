@@ -119,8 +119,20 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         bool aiWindow = browser ? pageText
             : app != null && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
         bool gateAiNames = aiTool != null && !browser && !browserWindow && !aiWindow;
+        // a desktop event in a browser outside the value window: the titles of AI chat tabs the extension reported are
+        // replaced by the site's name in every name and title (tab strip, root pane, other windows), not only the window's
+        string? aiScrub = browserWindow && !aiWindow && Options.AiTabTitles != null ? app!.Exe : null;
+        if (aiScrub != null && aiTool == null) app = app! with { Title = Text(e.App!.Title, aiScrub) };
+        // an item of the browser's address-bar dropdown: history, open tabs and search suggestions (what was typed)
+        bool omnibox = !browser && s.Kind == "Element" && IsOmniboxPopup(app?.Exe, s.ClassName);
+        if (omnibox) s = s with { Name = null };
         var after = e.After;
         var before = e.Before;
+        if (omnibox && e.Verb == "name_change")
+        {
+            if (after is RawValue.Label) after = RawValue.NotReadValue;
+            if (before is RawValue.Label) before = RawValue.NotReadValue;
+        }
         if (aiTool != null && (!browser && !browserWindow || !aiWindow))
         {
             if (app != null) app = app with { Title = aiTool.Name };
@@ -141,12 +153,12 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             // addresses or account numbers
             Subject = s with
             {
-                Name = Text(s.Name), AutomationId = Text(DomId(app?.Exe, s.AutomationId)), ClassName = Text(s.ClassName),
-                Path = s.Kind == "Element" ? ElementPathOf(s.Path, app?.Exe, gateAiNames) : PathOf(s.Path), Url = browser ? PageUrl(s.Url) : UrlOf(s.Url),
+                Name = Text(s.Name, aiScrub), AutomationId = Text(DomId(app?.Exe, s.AutomationId)), ClassName = Text(s.ClassName),
+                Path = s.Kind == "Element" ? ElementPathOf(s.Path, app?.Exe, gateAiNames, omnibox, aiScrub) : PathOf(s.Path), Url = browser ? PageUrl(s.Url) : UrlOf(s.Url),
                 ConversationHash = AiHash.IsHash(s.ConversationHash) ? s.ConversationHash : null,
             },
-            Before = browser ? PageValue(before, pageText) : Value(before, values),
-            After = browser ? PageValue(after, pageText) : Value(after, values),
+            Before = browser ? PageValue(before, pageText) : Value(before, values, aiScrub),
+            After = browser ? PageValue(after, pageText) : Value(after, values, aiScrub),
             Payload = AiPromptPayload(e.Payload, browser ? pageText : window, browser ? null : app?.Exe) ?? CaptureTitles(Payload(e.Payload), e.Time),
         };
         // a browser event mapped with content names is flagged even when they were dropped here: the element table
@@ -154,7 +166,8 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         LastHadWindowData = browser ? pageText || e.Subject.HasContentNames
             : (values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain)) || filtered.Payload?["promptText"] is JsonObject
               || (aiTool != null && aiWindow && s.Kind == "Element") // message names of an AI app kept in the window
-              || (browserWindow && aiTool != null && aiWindow); // an AI chat tab's title kept in the window
+              || (browserWindow && aiTool != null && aiWindow) // an AI chat tab's title kept in the window
+              || (browserWindow && aiWindow && (HasAiTabTitle(app!.Exe, filtered.App?.Title) || HasAiTabTitle(app.Exe, filtered.Subject.Name) || PathHasAiTabTitle(app.Exe, filtered.Subject.Path)));
         return f with { Event = filtered };
     }
 
@@ -184,6 +197,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             if (title == null || exe == null) continue;
             if (Sources.Lineage.ToolCatalog.Of(exe) is { Role: "ai_chat" } app) c["title"] = app.Name;
             else if (Sources.Desktop.ValuePolicy.IsBrowser(exe) && AiSiteOfTitle(exe, title) is { } site) c["title"] = site;
+            else if (Sources.Desktop.ValuePolicy.IsBrowser(exe) && Options.AiTabTitles is { } ai) c["title"] = ai.Scrub(exe, title);
         }
         return payload;
     }
@@ -231,13 +245,30 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// <summary>An element path ("/Pane[@AutomationId='form']/Edit[@Name='…']"): each step's Name goes through
     /// <see cref="Text"/>, exactly as in the element table (<see cref="RedactStep(PathStepInfo)"/>). A path that does not
     /// parse is redacted as a whole.</summary>
-    internal string? ElementPathOf(string? p, string? exe = null, bool gateAiNames = false)
+    internal string? ElementPathOf(string? p, string? exe = null, bool gateAiNames = false, bool dropLeafName = false, string? aiScrub = null)
     {
         if (p == null) return null;
         var steps = ElementPath.tryParse(p);
-        if (steps == null) return Text(p);
-        return Cap(ElementPath.render(ListModule.OfSeq(steps.Value.Select(st => RedactSchemaStep(gateAiNames ? new PathStep(st.controlType, st.automationId, AiAppName(st.controlType, st.name?.Value) is { } n ? FSharpOption<string>.Some(n) : null, st.className, st.index) : st, exe)))));
+        if (steps == null) return dropLeafName ? null : Text(p, aiScrub);
+        var list = steps.Value.ToList();
+        // the element's own step (the last) without its name: an address-bar dropdown item
+        if (dropLeafName && list.Count > 0 && list[^1] is { } leaf) list[^1] = new PathStep(leaf.controlType, leaf.automationId, null, leaf.className, leaf.index);
+        return Cap(ElementPath.render(ListModule.OfSeq(list.Select(st => RedactSchemaStep(gateAiNames ? new PathStep(st.controlType, st.automationId, AiAppName(st.controlType, st.name?.Value) is { } n ? FSharpOption<string>.Some(n) : null, st.className, st.index) : st, exe, aiScrub)))));
     }
+
+    /// <summary>Chromium's address-bar dropdown (Edge, Chrome): its rows (<c>OmniboxResultView</c> in an
+    /// <c>OmniboxPopupViewViews</c> list) are named after history entries, open tabs and search suggestions — full URLs of
+    /// any site and the text being typed. Their names are never recorded (the address bar itself,
+    /// <c>OmniboxViewViews</c>, keeps its label "Address and search bar").</summary>
+    internal static bool IsOmniboxPopup(string? exe, string? className) => DomIds.IsChromium(exe) && IsOmniboxPopupClass(className);
+
+    /// <summary>The class-name part of <see cref="IsOmniboxPopup"/> (the caller knows the window is a browser's).</summary>
+    internal static bool IsOmniboxPopupClass(string? className) =>
+        className != null && className.StartsWith("Omnibox", StringComparison.Ordinal) && className != "OmniboxViewViews";
+
+    /// <summary>An element of <paramref name="exe"/> whose description is in or below the address-bar dropdown.</summary>
+    internal static bool InOmniboxPopup(string? exe, string? className, IEnumerable<PathStepInfo>? path) =>
+        DomIds.IsChromium(exe) && (IsOmniboxPopupClass(className) || path?.Any(p => IsOmniboxPopupClass(p.ClassName)) == true);
 
     /// <summary>A path step as recorded: its Name, AutomationId and class name redacted and capped like any label
     /// (in Chromium browsers, a data-like DOM id dropped: <see cref="DomId"/>).</summary>
@@ -254,21 +285,23 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// <summary>An element-table path step of <paramref name="exe"/>: in an AI chat app, the names of message elements are
     /// dropped (the table is not time-boxed; docs/lineage.md).</summary>
     internal PathStepInfo RedactAiStep(PathStepInfo s, string exe) =>
-        Sources.Lineage.ToolCatalog.IsAiChatApp(exe) ? RedactStep(s with { Name = AiAppName(s.ControlType, s.Name) }, exe) : RedactStep(s, exe);
+        Sources.Lineage.ToolCatalog.IsAiChatApp(exe) ? RedactStep(s with { Name = AiAppName(s.ControlType, s.Name) }, exe)
+        // a browser: AI chat tab titles in names are replaced (the element table is not time-boxed)
+        : RedactStep(s, exe, Sources.Desktop.ValuePolicy.IsBrowser(exe) ? exe : null);
 
-    internal PathStepInfo RedactStep(PathStepInfo s, string? exe = null) =>
-        s with { Name = Text(s.Name), AutomationId = Text(DomId(exe, s.AutomationId)), ClassName = Text(s.ClassName) };
+    internal PathStepInfo RedactStep(PathStepInfo s, string? exe = null, string? aiScrub = null) =>
+        s with { Name = Text(s.Name, aiScrub), AutomationId = Text(DomId(exe, s.AutomationId)), ClassName = Text(s.ClassName) };
 
     /// <summary>An AutomationId of <paramref name="exe"/>: in chrome.exe / msedge.exe it is a DOM id, kept only when it
     /// looks hand-written (the browser probe's rule, <see cref="DomIds.Stable"/>): <c>o48213</c> is a record key.</summary>
     internal static string? DomId(string? exe, string? automationId) =>
         DomIds.IsChromium(exe) ? DomIds.Stable(automationId) : automationId;
 
-    private PathStep RedactSchemaStep(PathStep s, string? exe) =>
-        new(s.controlType, Label(DomId(exe, s.automationId?.Value) is { } id ? FSharpOption<string>.Some(id) : null), Label(s.name), Label(s.className), s.index);
+    private PathStep RedactSchemaStep(PathStep s, string? exe, string? aiScrub = null) =>
+        new(s.controlType, Label(DomId(exe, s.automationId?.Value) is { } id ? FSharpOption<string>.Some(id) : null), Label(s.name, aiScrub), Label(s.className), s.index);
 
-    private FSharpOption<string> Label(FSharpOption<string>? v) =>
-        Text(v?.Value) is { Length: > 0 } t ? FSharpOption<string>.Some(t) : FSharpOption<string>.None;
+    private FSharpOption<string> Label(FSharpOption<string>? v, string? aiScrub = null) =>
+        Text(v?.Value, aiScrub) is { Length: > 0 } t ? FSharpOption<string>.Some(t) : FSharpOption<string>.None;
 
     /// <summary>Scheme + host + path only: query strings and fragments often carry personal data.</summary>
     private string? UrlOf(string? url)
@@ -277,9 +310,29 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         return Uri.TryCreate(url, UriKind.Absolute, out var u) ? Cap(u.GetLeftPart(UriPartial.Path)) : null;
     }
 
-    /// <summary>A label (title, name, dialog text, …) as recorded: the profile directory written as "~", patterns
-    /// redacted, length capped.</summary>
-    internal string? Text(string? s) => s == null ? null : Cap(Redact(Tilde(s)));
+    /// <summary>A label (title, name, dialog text, …) as recorded: the profile directory written as "~", URLs reduced,
+    /// patterns redacted, length capped. <paramref name="aiScrub"/>: the browser whose AI chat tab titles are replaced
+    /// by the site's name (<see cref="Sources.Lineage.AiTabTitles.Scrub"/>), null = none.</summary>
+    internal string? Text(string? s, string? aiScrub = null)
+    {
+        if (s == null) return null;
+        // cut first (any UI Automation name can be huge): the label cap is far below it, so nothing kept is lost
+        int max = Math.Max(UrlReducer.MaxLabelScan, Options.MaxTextLength + 1);
+        if (s.Length > max) s = s[..(char.IsHighSurrogate(s[max - 1]) ? max - 1 : max)];
+        // AI tab titles are compared as the extension reported them (redacted, without the profile directory as "~"),
+        // so they are replaced before the profile directory is
+        var r = Redact(s);
+        if (aiScrub != null && Options.AiTabTitles is { } ai) r = ai.Scrub(aiScrub, r);
+        return Cap(Tilde(r));
+    }
+
+    /// <summary>A recorded label of a browser window still shows an AI chat tab's title (kept in the value window).</summary>
+    private bool HasAiTabTitle(string exe, string? recorded) =>
+        recorded != null && Options.AiTabTitles is { } ai && ai.Scrub(exe, recorded) != recorded;
+
+    /// <summary>As <see cref="HasAiTabTitle"/> for an element path: any step's name.</summary>
+    private bool PathHasAiTabTitle(string exe, string? path) =>
+        path != null && ElementPath.tryParse(path) is { } steps && steps.Value.Any(st => HasAiTabTitle(exe, st.name?.Value));
 
     private readonly Regex? _profile = ProfilePattern(options.UserProfile);
 
@@ -299,6 +352,8 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
 
     internal static string Redact(string s)
     {
+        // URLs first (their query strings may hold e-mail addresses or numbers): reduced like a page URL
+        s = UrlReducer.ReduceUrlsIn(s);
         s = Email().Replace(s, "[email]");
         s = LongDigits().Replace(s, "[number]");
         return s;
@@ -404,9 +459,9 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     [GeneratedRegex(@"(?<![\d])\d(?:[- ]?\d){11,}(?![\d])")]
     private static partial Regex DigitRun();
 
-    private RawValue? Value(RawValue? v, ValueMode mode) => v switch
+    private RawValue? Value(RawValue? v, ValueMode mode, string? aiScrub = null) => v switch
     {
-        RawValue.Label l => l with { Text = Text(l.Text) ?? "" },
+        RawValue.Label l => l with { Text = Text(l.Text, aiScrub) ?? "" },
         RawValue.Plain p when mode == ValueMode.Label && !p.IsPassword => p with { Text = Text(p.Text) ?? "" },
         RawValue.Plain p when mode == ValueMode.Window && !p.IsPassword => p with { Text = ValueText(p.Text) ?? "" },
         RawValue.Plain p => new RawValue.Masked(p.ValueType, p.Text.Length, p.IsPassword ? null : Hash(p.Text)),

@@ -49,6 +49,33 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 - AI chats (ChatGPT, Claude, Gemini, Copilot web): prompt sent (kind, keyed hash, attachments), answer written, copy
   from an answer — the prompt text only inside the value window.
 
+### Fixed (Edge 158 on a Windows test machine)
+
+- Privacy: URLs inside recorded labels (UI Automation names, window titles, element-path steps, the element table,
+  page titles and element names from the extension) are reduced conservatively: queries (`?k=v`, `#k=v`, `&k=v`,
+  percent-encoded too) in URL-like text are dropped up to a delimiter whatever the host, recognised URLs (`scheme://`,
+  `//host`, localhost, IPs, ASCII hosts with a common top-level domain) get their path templated, credentials are
+  dropped (also `user:pass@` before unrecognised and non-ASCII hosts, wherever it starts, never across a path
+  separator, not times or versions such as `Meeting:10:30@RoomA`), a `:` counts as URL-like only for schemes and ports, query
+  keys must be ASCII, and a dropped query makes later parameters in the label go too. A label is cut to 512
+  characters and scanned until it no longer changes (idempotent); it never throws (a page URL whose host .NET cannot
+  convert no longer throws either). Shared vectors and a generated 2,000-label corpus keep the extension and the
+  recorder identical. Edge's address-bar dropdown had recorded history entries with full query strings
+  (`…/orders?token=…`); its rows and everything inside them are now recorded without names.
+- Web element paths seen through UI Automation are rebased onto the page in Edge 158 as well: the page's `Document`
+  is also recognised by Chromium's root web area id below the browser's view panes, or as the render widget host
+  window itself, so clicks and value changes of one field get one page-relative path.
+- Browser windows of a browser with several profiles (`"… - Profile 1 - Microsoft Edge"`) are mapped to their tab;
+  a profile is learned from a fused click, an exact title match wins over a profile reading, and a window keeps the
+  profile segment it was linked with.
+- The title of an AI chat tab is replaced by the site's name in the browser's desktop names outside the value window
+  (tab strip, the browser's root pane in element paths, other windows' titles, the element table), not only in its
+  window title — as a whole name, before the browser's suffix or before tab-strip states (" - Audio playing") only;
+  any one segment before " - Microsoft Edge" is read as a profile when replacing (custom profiles included), while
+  recognising the AI tab's window needs a profile Chromium names itself or one learned from a fused click; long
+  titles compare by their first 200 characters. A window title that merely starts with an
+  AI tab's title is no longer taken for that tab.
+
 ### Lineage
 
 - `wintrail lineage` and MCP `lineage`: where a value came from — paste, copy, clipboard sequence numbers, AI answer

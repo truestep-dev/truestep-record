@@ -74,7 +74,8 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy };
         var privacy = new PrivacyFilter(options.Privacy);
         var linker = new LineageLinker();
-        var identity = new ElementAliases(options.Elements);
+        // a browser profile learned from a fused click: AI tab titles read " - <profile> - Microsoft Edge" as a profile
+        var identity = new ElementAliases(options.Elements) { ProfileLearned = (exe, profile) => options.Privacy.AiTabTitles?.NoteProfile(exe, profile) };
         var enabled = new EnabledTracker(identity.AliasesOf);
         var apps = new AppSeenTracker(options.AppVersion);
         var encoder = new EventEncoder(options.RecordingId);
@@ -276,10 +277,39 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
     internal static FusedEvent WithKnownPath(FusedEvent f, IElementCatalog? catalog)
     {
         var s = f.Event.Subject;
-        if (catalog == null || s.Kind != "Element" || s.Path != null || s.Ref is not { } r || !r.StartsWith('e')) return f;
-        return catalog.Describe(r)?.Path is { } path
+        if (catalog == null || s.Kind != "Element" || s.Ref is not { } r || !r.StartsWith('e')) return f;
+        var d = catalog.Describe(r);
+        // an element in or below a browser's address-bar dropdown (history, open tabs, typed text): no name, and no
+        // names in its path from the dropdown down (the source left them out; a path learned earlier is re-rendered)
+        if (d != null && PrivacyFilter.InOmniboxPopup(Path.GetFileName(d.TopLevelExe.Replace('\\', '/')), d.ClassName ?? s.ClassName, d.Path))
+        {
+            var e = f.Event;
+            bool change = e.Verb == "name_change";
+            return f with
+            {
+                Event = e with
+                {
+                    Subject = s with { Name = null, Path = d.Path is { } p ? PathStepInfo.Render(BlankFromPopup(p)) : null },
+                    Before = change && e.Before is RawValue.Label ? RawValue.NotReadValue : e.Before,
+                    After = change && e.After is RawValue.Label ? RawValue.NotReadValue : e.After,
+                },
+            };
+        }
+        if (s.Path != null) return f;
+        return d?.Path is { } path
             ? f with { Event = f.Event with { Subject = s with { Path = PathStepInfo.Render(path) } } }
             : f;
+    }
+
+    /// <summary>Path steps without names from the first address-bar dropdown step down.</summary>
+    internal static IEnumerable<PathStepInfo> BlankFromPopup(IEnumerable<PathStepInfo> path)
+    {
+        bool popup = false;
+        foreach (var p in path)
+        {
+            popup |= PrivacyFilter.IsOmniboxPopupClass(p.ClassName);
+            yield return popup ? p with { Name = null } : p;
+        }
     }
 
     private async Task RunSource(ISource s, ChannelWriter<RawEvent> w, CancellationToken ct)

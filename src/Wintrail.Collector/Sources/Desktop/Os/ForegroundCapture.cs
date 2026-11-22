@@ -231,6 +231,8 @@ public static class ForegroundCapture
         bool Out() => nodes.Count >= o.MaxNodes || clock.Elapsed > o.Budget;
 
         string? Name(ElementInfo info, bool insideDocument, bool inputLabel) =>
+            // the browser's address-bar dropdown: history, open tabs and suggestions (PrivacyFilter.IsOmniboxPopup)
+            PrivacyFilter.IsOmniboxPopup(target.Exe, info.ClassName) ? null :
             NameRule(info.ControlTypeId, info.HasValue, insideDocument, inputLabel, info.Name, values && !info.IsPassword) switch
             {
                 NameShown.Label => filter.Text(info.Name),

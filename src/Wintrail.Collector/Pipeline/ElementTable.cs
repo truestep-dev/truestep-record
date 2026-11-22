@@ -104,14 +104,20 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
         // AI chat apps: message names and the conversation's title are content; the table keeps labels and the app name
         var ai = Sources.Lineage.ToolCatalog.Of(exe) is { Role: "ai_chat" } tool ? tool : null;
         var name = ai != null ? PrivacyFilter.AiAppName(d.ControlType, d.Name) : d.Name;
+        bool browser = Sources.Desktop.ValuePolicy.IsBrowser(exe);
         var title = ai != null ? ai.Name
-            : Sources.Desktop.ValuePolicy.IsBrowser(exe) && privacy.AiSiteOfTitle(exe, d.TopLevelTitle) is { } site ? site // an AI chat page's window
+            : browser && privacy.AiSiteOfTitle(exe, d.TopLevelTitle) is { } site ? site // an AI chat page's window
             : d.TopLevelTitle;
+        // a browser: AI chat tab titles in its names are replaced by the site's name (the table is not time-boxed)
+        var aiScrub = browser ? exe : null;
+        // the address-bar dropdown (history, open tabs, suggestions): no names at or below it
+        int popup = d.Path?.ToList().FindIndex(p => PrivacyFilter.IsOmniboxPopup(exe, p.ClassName)) ?? -1;
+        if (popup >= 0 || PrivacyFilter.IsOmniboxPopup(exe, d.ClassName)) name = null;
         var descriptor = new ElementDescriptor(
-            Opt(privacy.Text(PrivacyFilter.DomId(exe, d.AutomationId))), Opt(privacy.Text(name)), Opt(d.ControlType), Opt(privacy.Text(d.ClassName)), Opt(d.FrameworkId),
+            Opt(privacy.Text(PrivacyFilter.DomId(exe, d.AutomationId))), Opt(privacy.Text(name, aiScrub)), Opt(d.ControlType), Opt(privacy.Text(d.ClassName)), Opt(d.FrameworkId),
             d.Path == null ? FSharpOption<FSharpList<PathStep>>.None
-                : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select(p => privacy.RedactAiStep(p, exe).ToSchema()))),
-            new TopLevel(exe, Opt(d.TopLevelClassName), Opt(privacy.Text(title))));
+                : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select((p, i) => privacy.RedactAiStep(popup >= 0 && i >= popup ? p with { Name = null } : p, exe).ToSchema()))),
+            new TopLevel(exe, Opt(d.TopLevelClassName), Opt(privacy.Text(title, aiScrub))));
         var others = aliases?.AliasesOf(r) is { Count: > 0 } a
             ? FSharpOption<FSharpList<string>>.Some(ListModule.OfSeq(a))
             : FSharpOption<FSharpList<string>>.None;

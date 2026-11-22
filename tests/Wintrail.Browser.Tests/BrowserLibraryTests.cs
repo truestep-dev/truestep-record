@@ -88,6 +88,55 @@ public class DomainListTests
 
 public class UrlReducerTests
 {
+    // ---- URLs inside labels: the generated corpus the extension checks too (test/gen-label-fuzz.ts) ----
+
+    [Fact]
+    public void LabelFuzzCorpusGivesTheExtensionsOutputsIdempotentlyAndFast()
+    {
+        var corpus = JsonNode.Parse(File.ReadAllText(Repo.At("browser-extension/test/vectors/label-fuzz.json")))!.AsArray();
+        Assert.True(corpus.Count >= 1000);
+        UrlReducer.ReduceUrlsIn("https://warm.example/a?b=c"); // JIT and regex warm-up
+        foreach (var v in corpus)
+        {
+            var input = v!["in"]!.GetValue<string>();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var once = UrlReducer.ReduceUrlsIn(input);
+            Assert.True(sw.ElapsedMilliseconds < 50, $"slow: {input}");
+            Assert.Equal(v["out"]!.GetValue<string>(), once);
+            Assert.Equal(once, UrlReducer.ReduceUrlsIn(once));
+        }
+    }
+
+    [Fact]
+    public void LongLabelsAreCutBeforeTheScanAndStayFast()
+    {
+        var unit = "https://x.example/a b?token=SECRET " + string.Concat(Enumerable.Repeat("@a.b:", 20)) + "\U00020BB7 ";
+        var text = string.Concat(Enumerable.Repeat(unit, 800));
+        var longLabel = text[..80_000];
+        UrlReducer.ReduceUrlsIn(longLabel); // warm-up
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var r = UrlReducer.ReduceUrlsIn(longLabel);
+        Assert.True(sw.ElapsedMilliseconds < 50, $"{sw.ElapsedMilliseconds} ms");
+        Assert.True(r.Length <= UrlReducer.MaxLabelScan);
+        Assert.DoesNotContain("SECRET", r);
+        // never cut inside a surrogate pair
+        Assert.Equal(new string('a', 511), UrlReducer.ReduceUrlsIn(new string('a', 511) + "\U00020BB7" + "/x?t=1"));
+    }
+
+    [Theory]
+    [InlineData("https://​")]
+    [InlineData("https://́x.example/")]
+    [InlineData("Go to https://́x.example/ now")]
+    [InlineData("https://a­.com/x")]
+    [InlineData("https://⁠example.com/")]
+    [InlineData("\U00020BB7野家.menu/x")]
+    public void NothingAPageControlsThrows(string input)
+    {
+        _ = UrlReducer.ReduceUrlsIn(input);
+        _ = UrlReducer.Reduce(input);     // the page URL rule too (Uri.IdnHost throws for some of these)
+        _ = UrlReducer.Host(input);
+    }
+
     public static IEnumerable<object?[]> Vectors() =>
         JsonNode.Parse(File.ReadAllText(Repo.At("browser-extension/test/vectors/url.json")))!.AsArray()
             .Select(v => new object?[] { v!["in"]!.GetValue<string>(), v["out"]?.GetValue<string>() });
