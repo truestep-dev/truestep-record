@@ -335,6 +335,9 @@ internal static class Uia
     /// The parent chain of <paramref name="e"/> up to the top-level window, with element-scope cache requests only
     /// (O(depth) calls, no subtree or sibling enumeration). Null if the top level was not reached within <paramref name="maxDepth"/>.
     /// </summary>
+    /// <summary>The parent-chain depth for an element of a web browser (page depth plus the browser's own panes).</summary>
+    public const int BrowserMaxDepth = 40;
+
     public static IReadOnlyList<Pipeline.PathStepInfo>? Path(UiaWorker.Ctx c, IUIAutomationElement e, long topLevelHwnd, int maxDepth = 24) =>
         Path(c, e, topLevelHwnd, false, out _, maxDepth);
 
@@ -343,6 +346,8 @@ internal static class Uia
     public static IReadOnlyList<Pipeline.PathStepInfo>? Path(UiaWorker.Ctx c, IUIAutomationElement e, long topLevelHwnd, bool browser, out WebRoot? web, int maxDepth = 24)
     {
         var walker = c.Auto.ControlViewWalker;
+        // Edge 158 puts about ten view panes (BrowserRootView … View) between the window and the page's document
+        if (browser) maxDepth = Math.Max(maxDepth, BrowserMaxDepth);
         var chain = new List<AncestorFact>();
         var cur = e;
         for (int i = 0; cur != null && i < maxDepth; i++)

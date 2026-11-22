@@ -27,9 +27,9 @@ public static class PathBuilder
 
     /// <summary>
     /// As <see cref="Build(IReadOnlyList{AncestorFact}, long)"/>; in a web browser (<paramref name="browser"/>) the path of
-    /// web content is rebased onto its page. The page's root is recognised precisely: a Document element whose parent is
-    /// Chromium's render widget host window (<see cref="RenderWidgetHostClass"/>, with a window handle) — the top-level
-    /// document of what that widget shows. The steps start below it (<paramref name="web"/> set), so they read like the
+    /// web content is rebased onto its page. The page's root is recognised precisely (<see cref="IsPageRoot"/>: the
+    /// Document under or of Chromium's render widget host window, or Chromium's root web area — whatever browser panes
+    /// wrap it), the outermost one below the window. The steps start below it (<paramref name="web"/> set), so they read like the
     /// browser probe's page-relative paths; the Document itself has the empty path. Another Document between the
     /// element and that root (an iframe, an embedded PDF viewer) stays a step of the path and marks the element
     /// <see cref="WebRoot.InFrame"/>. Without such a root (browser UI: address bar, tab strip, menus; anything not
@@ -45,9 +45,9 @@ public static class PathBuilder
         if (top < 0) return null;
         int root = top;
         if (browser)
-            for (int i = 0; i + 1 <= top; i++)
-                if (chainUp[i].ControlTypeId == UiaIds.DocumentType && chainUp[i + 1].NativeHwnd != 0
-                    && chainUp[i + 1].ClassName == RenderWidgetHostClass)
+            // the outermost page root below the window: an iframe's document (also a root web area) stays a step
+            for (int i = top - 1; i >= 0; i--)
+                if (IsPageRoot(chainUp, i))
                 {
                     root = i;
                     bool inFrame = false;
@@ -64,6 +64,29 @@ public static class PathBuilder
                 a.Index is >= 1 ? a.Index : null));
         }
         return steps;
+    }
+
+    /// <summary>Chromium's AutomationId of a page's top-level document (Edge 158: the document reached through the
+    /// browser's view tree, without the render widget host window above it).</summary>
+    public const string RootWebAreaId = "RootWebArea";
+
+    /// <summary>
+    /// <c>chainUp[i]</c> is the top-level document of what a Chromium render widget shows — whichever way UI Automation
+    /// reached it: (a) a Document whose parent is the render widget host window (<see cref="RenderWidgetHostClass"/>,
+    /// with a window handle; older Chromium), (b) a Document that is that window itself (its class, with a window handle:
+    /// Edge 158, events raised on the window's own provider), or (c) a Document with Chromium's root web area
+    /// AutomationId (<see cref="RootWebAreaId"/>; Edge 158 hit-testing reaches it through BrowserRootView › … › View
+    /// wrapper panes without a window handle). A page cannot fake (a) or (b) (class names of web content have no window
+    /// handle); an element id "RootWebArea" on a role=document region is never the outermost match, as the page's own
+    /// root is above it.
+    /// </summary>
+    private static bool IsPageRoot(IReadOnlyList<AncestorFact> chainUp, int i)
+    {
+        var a = chainUp[i];
+        if (a.ControlTypeId != UiaIds.DocumentType) return false;
+        if (a.NativeHwnd != 0 && a.ClassName == RenderWidgetHostClass) return true;
+        if (i + 1 < chainUp.Count && chainUp[i + 1].NativeHwnd != 0 && chainUp[i + 1].ClassName == RenderWidgetHostClass) return true;
+        return a.AutomationId == RootWebAreaId;
     }
 
     /// <summary>The first window handle in a chain from an element upwards (0 = none): the element's own window for

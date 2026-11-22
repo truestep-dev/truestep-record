@@ -195,8 +195,9 @@ Keyed hashes (`promptHash`, `conversationHash`, `nameHash`) are 32 lowercase hex
   the window itself.
 * **Web content paths are Document-relative.** In a web browser (`chrome.exe`, `msedge.exe`, …), an element of a page
   seen through UI Automation has a path relative to its page: the steps start below the page's `Document` — the
-  `Document` whose parent is Chromium's render widget host window (`Chrome_RenderWidgetHostHWND`) — not at the window,
-  and do not include Chromium's `Pane` / `Document` wrappers: the same form as the browser probe's paths
+  outermost `Document` below the window that is under or is Chromium's render widget host window
+  (`Chrome_RenderWidgetHostHWND`), or has Chromium's root web area id (`RootWebArea`) — not at the window, and do not
+  include the browser's `Pane` / `Document` wrappers: the same form as the browser probe's paths
   (`/Group[@AutomationId='invoiceForm']/Button[@AutomationId='issue']`). The `Document` itself has the empty path. An
   iframe's `Document` (or an embedded viewer's) below it stays a step of the path. Browser UI (address bar, tab strip,
   menus), and anything whose page root is not recognised this way, stays window-relative. Such elements' `topLevelRef`
