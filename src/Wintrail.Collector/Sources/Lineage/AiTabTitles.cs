@@ -11,13 +11,13 @@ namespace Wintrail.Collector.Sources.Lineage;
 /// <item>the titles of every page it reported, so a desktop event whose window title the extension has not reported
 /// yet can wait for it (<see cref="AwaitsTitle"/>).</item>
 /// </list>
-/// Titles are kept for the recording, including across disconnects. Thread-safe.
+/// The most recently seen titles are kept across disconnects. Thread-safe.
 /// </summary>
 public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
 {
     private readonly Func<DateTimeOffset> _clock = clock ?? (static () => DateTimeOffset.Now);
     private readonly Lock _lock = new();
-    private readonly Dictionary<string, Dictionary<string, string>> _byBrowser = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, RecentTitles<string>> _byBrowser = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A title of an AI chat tab of <paramref name="browserExe"/>, and the site's name ("ChatGPT").</summary>
     public void Add(string browserExe, string title, string siteName)
@@ -27,9 +27,9 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         var canonical = Canonical(title);
         lock (_lock)
         {
-            if (!_byBrowser.TryGetValue(exe, out var titles)) _byBrowser[exe] = titles = new(StringComparer.Ordinal);
-            titles[canonical] = siteName;
-            Reported(exe).Add(canonical);
+            if (!_byBrowser.TryGetValue(exe, out var titles)) _byBrowser[exe] = titles = new(200);
+            titles.Set(canonical, siteName);
+            Reported(exe).Set(canonical, true);
         }
     }
 
@@ -37,7 +37,7 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     /// extension never reports, whose title keeps changing, delays the recording once per window).</summary>
     public static readonly TimeSpan NoWaitAfterTimeout = TimeSpan.FromSeconds(60);
 
-    private readonly Dictionary<string, HashSet<string>> _reported = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, RecentTitles<bool>> _reported = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(string exe, string window, string title), DateTimeOffset> _noticed = [];
     private readonly Dictionary<(string exe, string window), DateTimeOffset> _timedOut = [];
     /// <summary>Per raw window title: its strict readings in the canonical form (cached: the wait is asked about the
@@ -50,13 +50,13 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         if (string.IsNullOrWhiteSpace(title)) return;
         var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
         var canonical = Canonical(title);
-        lock (_lock) Reported(exe).Add(canonical);
+        lock (_lock) Reported(exe).Set(canonical, true);
     }
 
     // Caller holds the lock.
-    private HashSet<string> Reported(string exe)
+    private RecentTitles<bool> Reported(string exe)
     {
-        if (!_reported.TryGetValue(exe, out var titles)) _reported[exe] = titles = new(StringComparer.Ordinal);
+        if (!_reported.TryGetValue(exe, out var titles)) _reported[exe] = titles = new(2000);
         return titles;
     }
 
@@ -96,7 +96,7 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     }
 
     /// <summary>The window title shows a page title the extension reported (a strict reading equals one exactly; see
-    /// <see cref="AwaitsTitle"/>). No side effects.</summary>
+    /// <see cref="AwaitsTitle"/>). A match refreshes its recency.</summary>
     public bool IsReported(string? browserExe, string? windowTitle)
     {
         if (browserExe == null || string.IsNullOrWhiteSpace(windowTitle)) return false;
@@ -104,8 +104,46 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         lock (_lock) return IsReportedLocked(exe, windowTitle);
     }
 
-    private bool IsReportedLocked(string exe, string windowTitle) =>
-        _reported.TryGetValue(exe, out var titles) && HeadsOf(exe, windowTitle).Any(titles.Contains);
+    private bool IsReportedLocked(string exe, string windowTitle)
+    {
+        if (!_reported.TryGetValue(exe, out var titles)) return false;
+        _byBrowser.TryGetValue(exe, out var aiTitles);
+        foreach (var head in HeadsOf(exe, windowTitle))
+        {
+            bool ai = aiTitles?.TryGetValue(head, out _) == true;
+            if (titles.TryGetValue(head, out _) || ai) return true;
+        }
+        return false;
+    }
+
+    // The caller holds the title lock for reads and writes.
+    private sealed class RecentTitles<T>(int capacity)
+    {
+        private readonly Dictionary<string, LinkedListNode<(string Title, T Value)>> _entries = new(StringComparer.Ordinal);
+        private readonly LinkedList<(string Title, T Value)> _recency = new();
+
+        public void Set(string title, T value)
+        {
+            if (_entries.Remove(title, out var existing)) _recency.Remove(existing);
+            _entries[title] = _recency.AddLast((title, value));
+            if (_entries.Count <= capacity) return;
+            _entries.Remove(_recency.First!.Value.Title);
+            _recency.RemoveFirst();
+        }
+
+        public bool TryGetValue(string title, out T value)
+        {
+            if (_entries.TryGetValue(title, out var node))
+            {
+                _recency.Remove(node);
+                _recency.AddLast(node);
+                value = node.Value.Value;
+                return true;
+            }
+            value = default!;
+            return false;
+        }
+    }
 
     /// <summary>The text is a browser window title: it ends with a browser's name (" - Microsoft Edge", " - Google
     /// Chrome", …).</summary>

@@ -800,20 +800,26 @@ public class LineageRecorderTests
     }
 
     [Fact]
-    public void AiTabTitlesAndReportedPagesStayKnownForTheRecording()
+    public void AiTabTitlesAndReportedPagesEvictLeastRecentlySeen()
     {
         var now = T0;
         var titles = new AiTabTitles(() => now);
         titles.Add("msedge.exe", "Original chat", "ChatGPT");
         titles.NotePage("msedge.exe", "Original page");
         now = T0.AddDays(2);
-        for (int i = 0; i < 250; i++)
+        titles.Add("msedge.exe", "Old chat", "Claude");
+        titles.NotePage("msedge.exe", "Old page");
+        for (int i = 0; i < 2100; i++)
         {
+            Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "Original chat - Microsoft Edge"));
+            Assert.True(titles.IsReported("msedge.exe", "Original page - Microsoft Edge"));
             titles.Add("msedge.exe", "Chat " + i, "Claude");
             titles.NotePage("msedge.exe", "Page " + i);
         }
         Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "Original chat - Microsoft Edge"));
         Assert.True(titles.IsReported("msedge.exe", "Original page - Microsoft Edge"));
+        Assert.Null(titles.SiteOf("msedge.exe", "Old chat - Microsoft Edge"));
+        Assert.False(titles.IsReported("msedge.exe", "Old page - Microsoft Edge"));
         Assert.Null(titles.SiteOf("chrome.exe", "Original chat - Google Chrome"));
     }
 

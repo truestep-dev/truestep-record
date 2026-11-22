@@ -312,9 +312,10 @@ records where content came from and went to, not the content ([browser.md](brows
   modification time only, never its bytes), clipboard contents, conversation ids or titles in clear.
 * **The conversation's title on the desktop side.** While the extension is connected, unreported browser titles
   become the browser's name in desktop events and in the element table. This includes tab-strip items and
-  browser root names in paths filled from the element catalog. The rule continues for 7.5 s after disconnect
-  for events and for 3 minutes for the element table, which normally saves every minute. Reported titles
-  stay known in memory for the recording. A reported AI title becomes the site's name outside the value window
+  browser root names in paths filled from the element catalog. Events use a 7.5 s grace period measured at
+  capture time. The element table uses a 3-minute grace period at save time and preserves dialog and
+  Picture-in-picture captions. The recorder keeps up to 2,000 reported titles and 200 AI chat titles per browser
+  in memory across disconnects, evicting the least recently seen. A reported AI title becomes the site's name outside the value window
   and in the element table, even when another tab is in front. On-demand capture uses known AI titles from the
   recording in the same process. The desktop rules and matching details are in [lineage.md](lineage.md).
 * **Known limits.** Desktop names are matched by browser executable and title. If a regular tab and an AI tab

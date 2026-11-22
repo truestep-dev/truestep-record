@@ -532,7 +532,41 @@ public sealed class BrowserSourcePipeTests
         now = now.AddSeconds(11);
         Assert.False(source.ConnectedWithin(4242, "msedge.exe", PrivacyOptions.EventGrace));
         Assert.True(source.ConnectedWithin(4242, "msedge.exe", PrivacyOptions.TableGrace));
-        Assert.False(source.ConnectedWithin(4242, "chrome.exe", PrivacyOptions.TableGrace));
+        Assert.False(source.ConnectedWithin(4243, "msedge.exe", PrivacyOptions.TableGrace));
+        Assert.True(source.ConnectedWithin(4242, "msedge.exe", PrivacyOptions.EventGrace, now.AddSeconds(-10)));
+        await cts.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task ChromeHelloCoversBraveByProcessOrUnknownPid()
+    {
+        var name = "wintrail-test-" + Guid.NewGuid().ToString("N")[..12];
+        var source = new BrowserSource(new BrowserSourceOptions
+        {
+            Domains = new DomainList([]),
+            Refs = new RefRegistry(),
+            Listener = new PipeBrowserListener(name),
+        });
+        var channel = Channel.CreateUnbounded<RawEvent>();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var run = source.RunAsync(channel.Writer, cts.Token);
+        Stream? host = null;
+        for (int i = 0; i < 50 && host == null; i++)
+            host = await BrowserPipe.TryConnectAsync(name, TimeSpan.FromMilliseconds(200), cts.Token);
+        Assert.NotNull(host);
+        await using (host)
+        {
+            await Framing.WriteAsync(host!, new JsonObject { ["type"] = "hello", ["browser"] = "chrome.exe", ["pid"] = 42 });
+            await Framing.ReadAsync(host!).WaitAsync(TimeSpan.FromSeconds(10)); // the policy
+            Assert.True(source.HasConnection(42, "brave.exe"));
+            Assert.True(source.HasConnection(0, "brave.exe"));
+            Assert.False(source.HasConnection(43, "brave.exe"));
+        }
+        await Wait.UntilAsync(() => !source.HasConnection(42));
+        Assert.True(source.ConnectedWithin(42, "brave.exe", PrivacyOptions.EventGrace));
+        Assert.True(source.ConnectedWithin(0, "brave.exe", PrivacyOptions.EventGrace));
+        Assert.False(source.ConnectedWithin(43, "brave.exe", PrivacyOptions.EventGrace));
         await cts.CancelAsync();
         await run.WaitAsync(TimeSpan.FromSeconds(10));
     }

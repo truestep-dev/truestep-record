@@ -93,10 +93,11 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
     private volatile BrowserPolicy _policy = BrowserPolicy.Off;
     private long _events, _browserDropped, _hostDropped, _channelFull, _refusedHosts;
 
-    private sealed class Connection(Stream stream, BrowserClient client)
+    private sealed class Connection(Stream stream, BrowserClient client, DateTimeOffset started)
     {
         public Stream Stream { get; } = stream;
         public BrowserClient Client { get; } = client;
+        public DateTimeOffset Started { get; } = started;
         public SemaphoreSlim Write { get; } = new(1, 1);
     }
 
@@ -206,7 +207,7 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
                 Interlocked.Increment(ref _refusedHosts);
                 return;
             }
-            c = new Connection(s, ClientOf(hello));
+            c = new Connection(s, ClientOf(hello), options.Clock());
             _connections[c] = 0;
             UpdateHealth();
             await Send(c, _policy.ToJson(), ct).ConfigureAwait(false);
@@ -248,11 +249,14 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
         {
             if (c != null)
             {
-                // what the extension reported stays known for the whole recording (in memory: events still held, and the
-                // element table saved later, are recognised by it); a browser it was connected to counts as connected a
-                // while longer (ConnectedWithin)
-                _dropped[c.Client.Exe] = options.Clock();
-                _connections.TryRemove(c, out _);
+                lock (_connectionHistoryLock)
+                {
+                    var client = c.Client;
+                    var key = (client.Pid, client.Pid == 0 ? client.Exe : "");
+                    if (!_dropped.TryGetValue(key, out var history)) _dropped[key] = history = [];
+                    history.Add((client, c.Started, options.Clock()));
+                    _connections.TryRemove(c, out _);
+                }
             }
             await s.DisposeAsync().ConfigureAwait(false);
             UpdateHealth();
@@ -270,26 +274,39 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
     /// <summary>A browser host of this browser process is connected (its page reports can still arrive).</summary>
     public bool HasConnection(int pid) => pid > 0 && _connections.Keys.Any(c => c.Client.Pid == pid);
 
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _dropped = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Lock _connectionHistoryLock = new();
+    private readonly Dictionary<(int Pid, string Exe), List<(BrowserClient Client, DateTimeOffset Start, DateTimeOffset End)>> _dropped = [];
 
-    /// <summary>A connection for this browser process (<see cref="HasConnection(int, string)"/>), or the last connection
-    /// of a browser <paramref name="exe"/> dropped at most <paramref name="grace"/> ago: events held while it dropped,
-    /// and what is saved soon after, are still treated as seen with the extension.</summary>
-    public bool ConnectedWithin(int pid, string exe, TimeSpan grace)
+    /// <summary>Whether the browser was connected at the given time (now by default), including the grace period
+    /// following each disconnect.</summary>
+    public bool ConnectedWithin(int pid, string exe, TimeSpan grace, DateTimeOffset? time = null)
     {
-        if (HasConnection(pid, exe)) return true;
         var name = Path.GetFileName(exe.Replace('\\', '/'));
-        return _dropped.TryGetValue(name, out var at) && options.Clock() - at <= grace;
+        lock (_connectionHistoryLock)
+        {
+            var at = time ?? options.Clock();
+            if (_connections.Keys.Any(c => Matches(c.Client, pid, name) && c.Started <= at)) return true;
+            bool Covered(List<(BrowserClient Client, DateTimeOffset Start, DateTimeOffset End)> history) =>
+                history.Exists(c => Matches(c.Client, pid, name) && c.Start <= at && at - c.End <= grace);
+            return pid == 0
+                ? _dropped.Values.Any(Covered)
+                : (_dropped.TryGetValue((pid, ""), out var byPid) && Covered(byPid))
+                    || (_dropped.TryGetValue((0, name.ToLowerInvariant()), out var byExe) && Covered(byExe));
+        }
     }
 
-    /// <summary>As <see cref="HasConnection(int)"/>, or a connection of a browser <paramref name="exe"/> whose host did not
-    /// tell its pid (0). Pass pid 0 to match any connection for the executable.</summary>
+    /// <summary>Matches the process first, then the reported executable when either pid is unknown.</summary>
     public bool HasConnection(int pid, string exe)
     {
         var name = Path.GetFileName(exe.Replace('\\', '/'));
-        return _connections.Keys.Any(c => string.Equals(c.Client.Exe, name, StringComparison.OrdinalIgnoreCase)
-            && (pid == 0 || c.Client.Pid == 0 || c.Client.Pid == pid));
+        return _connections.Keys.Any(c => Matches(c.Client, pid, name));
     }
+
+    private static bool Matches(BrowserClient client, int pid, string exe) =>
+        pid > 0 && client.Pid == pid
+        || (pid == 0 || client.Pid == 0) && string.Equals(client.Exe, exe, StringComparison.OrdinalIgnoreCase)
+        || pid == 0 && client.Exe == "chrome.exe"
+            && exe.ToLowerInvariant() is "brave.exe" or "vivaldi.exe" or "opera.exe" or "chromium.exe" or "arc.exe";
 
     private readonly ConcurrentDictionary<int, string> _lastHost = new();
 

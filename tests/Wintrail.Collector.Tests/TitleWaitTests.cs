@@ -67,7 +67,7 @@ public class TitleWaitTests
     private static async Task<(string text, List<JsonObject> lines, List<Wintrail.Schema.ElementEntry> table)> Run(
         List<RawEvent> events, Sources.Lineage.AiTabTitles titles, Func<DateTimeOffset> clock, IElementCatalog? catalog = null,
         Func<RawEvent, bool>? waitForTitle = null, Func<Task, WatchedSink, Task>? until = null,
-        Func<string, int, TimeSpan, bool>? connected = null)
+        Func<string, int, TimeSpan, DateTimeOffset?, bool>? connected = null)
     {
         var saved = new List<Wintrail.Schema.ElementEntry>();
         var sw = new StringWriter();
@@ -81,7 +81,7 @@ public class TitleWaitTests
                 Privacy = new PrivacyOptions
                 {
                     AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, HashKey = new byte[32], AiTabTitles = titles,
-                    BrowserConnected = connected ?? ((exe, _, _) => exe == "msedge.exe"),
+                    BrowserConnected = connected ?? ((exe, _, _, _) => exe == "msedge.exe"),
                 },
                 Elements = catalog,
                 SaveElements = catalog == null ? null : t => saved.AddRange(t.elements),
@@ -151,6 +151,27 @@ public class TitleWaitTests
         Assert.StartsWith("ChatGPT", table.Single(e => e.@ref == "e7").descriptor.topLevel.title.Value);
     }
 
+    [Theory]
+    [InlineData("Unreported page", "Chrome_WidgetWin_1", "Microsoft Edge")]
+    [InlineData("Save As", "#32770", "Save As")]
+    [InlineData("Open", "#32770", "Open")]
+    [InlineData("Picture in picture", "Chrome_WidgetWin_1", "Picture in picture")]
+    public async Task OnlyMainBrowserWindowCaptionsAreNeutralisedInTheElementTable(string caption, string className, string expected)
+    {
+        var catalog = new Catalog(new()
+        {
+            ["e5"] = new(null, caption, "Window", className, "Chrome", [], "msedge.exe", className, caption),
+        });
+        var e = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element") { Ref = "e5", ControlType = "Window" })
+        {
+            App = Edge with { Title = caption },
+        };
+        var (_, _, table) = await Run([e], new(), () => T0, catalog);
+        var description = Assert.Single(table, e => e.@ref == "e5").descriptor;
+        Assert.Equal(expected, description.name.Value);
+        Assert.Equal(expected, description.topLevel.title.Value);
+    }
+
     [Fact]
     public async Task AForcedFlushDropsTheRootNameFromAPathFilledAfterFusion()
     {
@@ -181,15 +202,15 @@ public class TitleWaitTests
         const string unreported = "Unreported page";
         var (text, lines, _) = await Run(
             [Fg(0, Secret + " - Microsoft Edge"), Fg(0.4, unreported)], titles, Clock,
-            connected: (exe, _, grace) => exe == "msedge.exe" && (Clock() == T0 || Clock() - T0 <= grace),
+            connected: (exe, _, grace, at) => exe == "msedge.exe" && (at ?? Clock()) - T0 <= grace,
             until: async (written, sink) =>
             {
                 await written.WaitAsync(TimeSpan.FromSeconds(10));
                 await sink.AfterTicks(2).WaitAsync(TimeSpan.FromSeconds(10));
                 var released = sink.WhenWritten(foreground, 2);
                 Assert.False(released.IsCompleted);
-                // Disconnect at T0 and release the held events before the grace period ends.
-                Interlocked.Exchange(ref elapsedMs, 7_000);
+                // Disconnect at T0 and release the held events after the grace period ends.
+                Interlocked.Exchange(ref elapsedMs, 11_000);
                 await released.WaitAsync(TimeSpan.FromSeconds(10));
             });
         Assert.DoesNotContain(Secret, text);

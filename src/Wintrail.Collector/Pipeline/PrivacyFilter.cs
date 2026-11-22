@@ -50,10 +50,10 @@ public sealed class PrivacyOptions
     public Sources.Lineage.AiTabTitles? AiTabTitles { get; init; }
 
     /// <summary>Whether the browser extension is connected for this browser (executable, pid; 0 = any), or its last
-    /// connection dropped at most the given time ago. While it is, a browser window title (or tab-strip item) that shows
+    /// connection dropped at most the given time before capture (null checks the current time). While it is, a browser window title (or tab-strip item) that shows
     /// a page title the extension has not reported is recorded as the browser's name (<see cref="PrivacyFilter.BrowserTitles"/>).
     /// Null = never (titles as read).</summary>
-    public Func<string, int, TimeSpan, bool>? BrowserConnected { get; init; }
+    public Func<string, int, TimeSpan, DateTimeOffset?, bool>? BrowserConnected { get; init; }
 
     /// <summary>Events: how long after the extension's last connection dropped it still counts as connected (the
     /// events held then: ordering hold and title wait).</summary>
@@ -127,7 +127,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         // a desktop event of a browser window while the extension is connected: a title it has not reported is recorded
         // as the browser's name (also a title the catalog filled into the path after fusion)
         if (!browser && app != null && Sources.Desktop.ValuePolicy.IsBrowser(app.Exe)
-            && Options.BrowserConnected?.Invoke(app.Exe, 0, PrivacyOptions.EventGrace) == true)
+            && Options.BrowserConnected?.Invoke(app.Exe, app.Pid, PrivacyOptions.EventGrace, e.Time) == true)
         {
             e = BrowserTitles(e, app.Exe);
             app = app with { Title = Text(e.App!.Title) };
@@ -260,7 +260,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// <summary>A browser window title or tab-strip item of the element table: the browser's
     /// name when the extension is (or was a few minutes ago) connected and has not reported it (<see cref="BrowserTitles"/>).</summary>
     internal string? TableTitle(string exe, string? text, bool isTitle) =>
-        Options.BrowserConnected?.Invoke(exe, 0, PrivacyOptions.TableGrace) == true ? NeutralTitle(exe, text, isTitle) : text;
+        Options.BrowserConnected?.Invoke(exe, 0, PrivacyOptions.TableGrace, null) == true ? NeutralTitle(exe, text, isTitle) : text;
 
     private string? NeutralTitle(string exe, string? text, bool isTitle) =>
         !string.IsNullOrWhiteSpace(text) && (isTitle || Sources.Lineage.AiTabTitles.HasBrowserSuffix(text))

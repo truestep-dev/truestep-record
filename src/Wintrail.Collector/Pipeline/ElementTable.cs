@@ -106,10 +106,17 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
         var name = ai != null ? PrivacyFilter.AiAppName(d.ControlType, d.Name) : d.Name;
         bool browser = Sources.Desktop.ValuePolicy.IsBrowser(exe);
         // a browser: titles the extension has not reported are the browser's name (as in events)
-        if (browser) name = privacy.TableTitle(exe, name, d.ControlType is "TabItem" or "Window" || name == d.TopLevelTitle);
+        bool browserMain = browser && !Sources.Desktop.WinEventMap.IsDialogClass(d.TopLevelClassName)
+            && !IsPictureInPicture(d.TopLevelTitle, d.TopLevelClassName);
+        bool mainWindow = browserMain && d.ControlType == "Window" && d.Path is not { Count: > 0 }
+            && name == d.TopLevelTitle && !Sources.Desktop.WinEventMap.IsDialogClass(d.ClassName)
+            && !IsPictureInPicture(name, d.ClassName)
+            && (d.ClassName == null || d.TopLevelClassName == null || d.ClassName == d.TopLevelClassName);
+        if (browser && (d.ControlType != "Window" || mainWindow))
+            name = privacy.TableTitle(exe, name, d.ControlType == "TabItem" || browserMain && name == d.TopLevelTitle);
         var title = ai != null ? ai.Name
             : browser && privacy.AiSiteOfTitle(exe, d.TopLevelTitle) is { } site ? site // an AI chat page's window
-            : browser ? privacy.TableTitle(exe, d.TopLevelTitle, isTitle: true)
+            : browserMain ? privacy.TableTitle(exe, d.TopLevelTitle, isTitle: true)
             : d.TopLevelTitle;
         // a browser: AI chat tab titles in its names are replaced by the site's name (the table is not time-boxed)
         var aiScrub = browser ? exe : PrivacyFilter.IsShell(exe) ? Sources.Lineage.AiTabTitles.AnyBrowser : null;
@@ -120,13 +127,18 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
             Opt(privacy.Text(PrivacyFilter.DomId(exe, d.AutomationId))), Opt(privacy.Text(name, aiScrub)), Opt(d.ControlType), Opt(privacy.Text(d.ClassName)), Opt(d.FrameworkId),
             d.Path == null ? FSharpOption<FSharpList<PathStep>>.None
                 : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select((p, i) => privacy.RedactAiStep(popup >= 0 && i >= popup ? p with { Name = null }
-                    : browser ? p with { Name = privacy.TableTitle(exe, p.Name, p.ControlType == "TabItem" || PrivacyFilter.IsBrowserRoot(i, p.ControlType) || p.Name == d.TopLevelTitle) } : p, exe).ToSchema()))),
+                    : browser ? p with { Name = privacy.TableTitle(exe, p.Name, p.ControlType == "TabItem" || browserMain && (p.ControlType != "Window" && PrivacyFilter.IsBrowserRoot(i, p.ControlType) || p.Name == d.TopLevelTitle)) } : p, exe).ToSchema()))),
             new TopLevel(exe, Opt(d.TopLevelClassName), Opt(privacy.Text(title, aiScrub))));
         var others = aliases?.AliasesOf(r) is { Count: > 0 } a
             ? FSharpOption<FSharpList<string>>.Some(ListModule.OfSeq(a))
             : FSharpOption<FSharpList<string>>.None;
         return new ElementEntry(r, DurableRefModule.create(recordingId, r), descriptor, first, last, others);
     }
+
+    private static bool IsPictureInPicture(string? title, string? className) =>
+        className?.Contains("PictureInPicture", StringComparison.OrdinalIgnoreCase) == true
+        || string.Equals(title, "Picture in picture", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(title, "Picture-in-picture", StringComparison.OrdinalIgnoreCase);
 
     private static FSharpOption<string> Opt(string? s) => string.IsNullOrEmpty(s) ? FSharpOption<string>.None : FSharpOption<string>.Some(s);
 }
