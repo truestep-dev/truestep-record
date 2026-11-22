@@ -112,6 +112,7 @@ public class TrayMenuStateTests
         Assert.Contains("values are recorded masked", TrayText.English.ConsentBody([], true, []));
         Assert.Contains("values in SampleOrderApp.exe are recorded as text", TrayText.English.ConsentBody([], true, ["SampleOrderApp.exe"]));
         Assert.Contains("値の読み取りはオフです", TrayText.Japanese.ConsentBody([], false, []));
+        Assert.Contains("値は伏せ字", TrayText.Japanese.ConsentBody([], true, []));
         Assert.Contains("SampleOrderApp.exe の値は文字のまま", TrayText.Japanese.ConsentBody([], true, ["SampleOrderApp.exe"]));
         Assert.DoesNotContain("off now", TrayText.English.ConsentBody([], true, []));
         Assert.Contains("document contents", TrayText.English.ValuesStarted);

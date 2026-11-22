@@ -7,73 +7,57 @@ namespace Wintrail.Collector.Sources.Lineage;
 /// <list type="bullet">
 /// <item>the raw titles of AI-chat tabs (tab_activate / navigate / title_change on an AI chat site), so the desktop
 /// events of a browser window showing such a tab can be recognised by their title (the conversation's title) and
-/// recorded with the site's name instead (<see cref="SiteOf"/>, <see cref="Scrub"/>); at most
-/// <see cref="MaxPerBrowser"/> per browser;</item>
+/// recorded with the site's name instead (<see cref="SiteOf"/>, <see cref="Scrub"/>);</item>
 /// <item>the titles of every page it reported, so a desktop event whose window title the extension has not reported
-/// yet can wait for it (<see cref="AwaitsTitle"/>); at most <see cref="MaxPagesPerBrowser"/> per browser.</item>
+/// yet can wait for it (<see cref="AwaitsTitle"/>).</item>
 /// </list>
-/// Each for <see cref="MaxAge"/>; all dropped when the extension disconnects. Thread-safe (the browser source adds,
-/// the pipeline and the privacy filter read).
+/// Titles are kept for the recording, including across disconnects. Thread-safe.
 /// </summary>
 public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
 {
-    public const int MaxPerBrowser = 50;
-    public static readonly TimeSpan MaxAge = TimeSpan.FromHours(24);
-
     private readonly Func<DateTimeOffset> _clock = clock ?? (static () => DateTimeOffset.Now);
     private readonly Lock _lock = new();
-    private readonly Dictionary<string, List<(string title, string site, DateTimeOffset at)>> _byBrowser = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<string, string>> _byBrowser = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A title of an AI chat tab of <paramref name="browserExe"/>, and the site's name ("ChatGPT").</summary>
     public void Add(string browserExe, string title, string siteName)
     {
         if (string.IsNullOrWhiteSpace(title)) return;
         var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
+        var canonical = Canonical(title);
         lock (_lock)
         {
-            if (!_byBrowser.TryGetValue(exe, out var list)) _byBrowser[exe] = list = [];
-            var canonical = Canonical(title);
-            list.RemoveAll(x => x.title == canonical);
-            list.Add((canonical, siteName, _clock()));
-            if (list.Count > MaxPerBrowser) list.RemoveAt(0);
-            _known = null;
+            if (!_byBrowser.TryGetValue(exe, out var titles)) _byBrowser[exe] = titles = new(StringComparer.Ordinal);
+            titles[canonical] = siteName;
+            Reported(exe).Add(canonical);
         }
     }
-
-    /// <summary>The extension disconnected: nothing it reported is kept.</summary>
-    public void Clear() { lock (_lock) { _byBrowser.Clear(); _pages.Clear(); _noticed.Clear(); _timedOut.Clear(); _heads.Clear(); _known = null; } }
-
-    /// <summary>At most this many page titles (of any site) are kept per browser for <see cref="AwaitsTitle"/>.</summary>
-    public const int MaxPagesPerBrowser = 200;
 
     /// <summary>A window whose wait ended without the title being reported does not wait again for this long (a page the
     /// extension never reports, whose title keeps changing, delays the recording once per window).</summary>
     public static readonly TimeSpan NoWaitAfterTimeout = TimeSpan.FromSeconds(60);
 
-    private readonly Dictionary<string, List<(string title, DateTimeOffset at)>> _pages = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, HashSet<string>> _reported = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(string exe, string window, string title), DateTimeOffset> _noticed = [];
     private readonly Dictionary<(string exe, string window), DateTimeOffset> _timedOut = [];
     /// <summary>Per raw window title: its strict readings in the canonical form (cached: the wait is asked about the
     /// same title on every flush while it waits).</summary>
     private readonly Dictionary<(string exe, string text), string[]> _heads = [];
-    /// <summary>Every reported title (pages and AI tabs) per browser, canonical; rebuilt only after a change.</summary>
-    private Dictionary<string, HashSet<string>>? _known;
-
     /// <summary>A page title of any site the extension reported for <paramref name="browserExe"/> (navigate /
     /// tab_activate / title_change). See <see cref="AwaitsTitle"/>.</summary>
     public void NotePage(string browserExe, string title)
     {
         if (string.IsNullOrWhiteSpace(title)) return;
         var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
-        lock (_lock)
-        {
-            if (!_pages.TryGetValue(exe, out var list)) _pages[exe] = list = [];
-            var canonical = Canonical(title);
-            list.RemoveAll(x => x.title == canonical);
-            list.Add((canonical, _clock()));
-            if (list.Count > MaxPagesPerBrowser) list.RemoveAt(0);
-            _known = null;
-        }
+        var canonical = Canonical(title);
+        lock (_lock) Reported(exe).Add(canonical);
+    }
+
+    // Caller holds the lock.
+    private HashSet<string> Reported(string exe)
+    {
+        if (!_reported.TryGetValue(exe, out var titles)) _reported[exe] = titles = new(StringComparer.Ordinal);
+        return titles;
     }
 
     /// <summary>
@@ -96,9 +80,7 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         lock (_lock)
         {
             var now = _clock();
-            var known = Known(exe, now);
-            foreach (var head in HeadsOf(exe, windowTitle))
-                if (known.Contains(head)) return false;
+            if (IsReportedLocked(exe, windowTitle)) return false;
             if (_timedOut.TryGetValue((exe, window), out var last) && now - last < NoWaitAfterTimeout) return false;
             var key = (exe, window, Canonical(Collapse(windowTitle).Trim()));
             if (!_noticed.TryGetValue(key, out var first))
@@ -119,14 +101,11 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     {
         if (browserExe == null || string.IsNullOrWhiteSpace(windowTitle)) return false;
         var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
-        lock (_lock)
-        {
-            var known = Known(exe, _clock());
-            foreach (var head in HeadsOf(exe, windowTitle))
-                if (known.Contains(head)) return true;
-            return false;
-        }
+        lock (_lock) return IsReportedLocked(exe, windowTitle);
     }
+
+    private bool IsReportedLocked(string exe, string windowTitle) =>
+        _reported.TryGetValue(exe, out var titles) && HeadsOf(exe, windowTitle).Any(titles.Contains);
 
     /// <summary>The text is a browser window title: it ends with a browser's name (" - Microsoft Edge", " - Google
     /// Chrome", …).</summary>
@@ -140,31 +119,6 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         if (_heads.Count >= 512) _heads.Clear();
         return _heads[(exe, windowTitle)] = heads;
     }
-
-    /// <summary>Every title reported for a browser, canonical (rebuilt after a change, and once a minute for the
-    /// age limit). Caller holds the lock.</summary>
-    private HashSet<string> Known(string exe, DateTimeOffset now)
-    {
-        if (_known == null || now - _knownAt > TimeSpan.FromMinutes(1))
-        {
-            _known = new(StringComparer.OrdinalIgnoreCase);
-            _knownAt = now;
-            foreach (var (e, pages) in _pages)
-            {
-                pages.RemoveAll(x => now - x.at > MaxAge);
-                if (!_known.TryGetValue(e, out var set)) _known[e] = set = new(StringComparer.Ordinal);
-                foreach (var p in pages) set.Add(p.title);
-            }
-            foreach (var (e, ai) in _byBrowser)
-            {
-                if (!_known.TryGetValue(e, out var set)) _known[e] = set = new(StringComparer.Ordinal);
-                foreach (var x in ai) set.Add(x.title);
-            }
-        }
-        return _known.TryGetValue(exe, out var s) ? s : [];
-    }
-
-    private DateTimeOffset _knownAt;
 
     /// <summary>A browser's profile name ("Profile 1", "Work") learned from direct evidence (a fused click; see
     /// <c>ElementAliases.ProfileLearned</c>): " - &lt;profile&gt; - Microsoft Edge" in a title of that browser is read
@@ -241,13 +195,9 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         var text = Collapse(windowTitle).Trim();
         lock (_lock)
         {
-            if (!_byBrowser.TryGetValue(exe, out var list)) return null;
-            var now = _clock();
-            list.RemoveAll(x => now - x.at > MaxAge);
-            if (list.Count == 0) return null;
-            var candidates = Readings(exe, text).Select(r => Canonical(r.head)).ToList();
-            foreach (var (title, site, _) in list.AsEnumerable().Reverse())
-                if (candidates.Contains(title)) return site;
+            if (!_byBrowser.TryGetValue(exe, out var titles)) return null;
+            foreach (var (head, _) in Readings(exe, text))
+                if (titles.TryGetValue(Canonical(head), out var site)) return site;
         }
         return null;
     }
@@ -277,16 +227,11 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         var text = Collapse(label).Trim();
         lock (_lock)
         {
-            if (!_byBrowser.TryGetValue(exe, out var list)) return label;
-            var now = _clock();
-            list.RemoveAll(x => now - x.at > MaxAge);
-            if (list.Count == 0) return label;
-            var titles = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var (title, site, _) in list) if (title.Length > 0 && title != site) titles[title] = site;
+            if (!_byBrowser.TryGetValue(exe, out var titles)) return label;
             // lenient: any one segment before the browser's name may be a profile ("… - Taro - Microsoft Edge" before a
             // fused click taught "Taro"): replacing a page title that only starts with an AI tab's title is the safer error
             foreach (var (head, tail) in Readings(exe, text, lenient: true))
-                if (titles.TryGetValue(Canonical(head), out var site)) return site + tail;
+                if (Canonical(head) is { Length: > 0 } title && titles.TryGetValue(title, out var site) && title != site) return site + tail;
         }
         return label;
     }

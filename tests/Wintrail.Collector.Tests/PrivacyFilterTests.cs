@@ -426,9 +426,7 @@ public class PrivacyFilterTests
         Assert.True(titles.AwaitsTitle("msedge.exe", "w3", "Loading 2 - Microsoft Edge", wait)); // another window waits
         now = now.AddSeconds(61);
         Assert.True(titles.AwaitsTitle("msedge.exe", "w2", "Loading 3 - Microsoft Edge", wait));
-        // all forgotten when the extension disconnects
-        titles.Clear();
-        Assert.True(titles.AwaitsTitle("msedge.exe", "w1", "Dashboard - Microsoft Edge", wait));
+        Assert.False(titles.AwaitsTitle("msedge.exe", "w1", "Dashboard - Microsoft Edge", wait));
         Assert.False(titles.AwaitsTitle("msedge.exe", "w1", null, wait));
     }
 

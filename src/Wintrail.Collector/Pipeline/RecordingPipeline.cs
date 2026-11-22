@@ -11,7 +11,8 @@ public sealed class PipelineOptions
     public TimeSpan FusionWindow { get; init; } = TimeSpan.FromMilliseconds(300);
     /// <summary>How long fused events are held before they are written, so late reports (a click whose element UI
     /// Automation took a moment to identify, a coalesced burst of typing) are still written before their effects.</summary>
-    public TimeSpan ReorderHold { get; init; } = TimeSpan.FromMilliseconds(1500);
+    internal static readonly TimeSpan DefaultReorderHold = TimeSpan.FromMilliseconds(1500);
+    public TimeSpan ReorderHold { get; init; } = DefaultReorderHold;
     /// <summary>A value typed in the value window is text only when no change of its field follows within this time
     /// (<see cref="ValueSettle"/>).</summary>
     public TimeSpan ValueSettleGap { get; init; } = TimeSpan.FromMilliseconds(1500);
@@ -108,7 +109,9 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
 
         void Emit(FusedEvent f)
         {
-            f = linker.Apply(enabled.Apply(identity.Apply(WithKnownPath(f, options.Elements))));
+            f = WithKnownPath(f, options.Elements);
+            if (f.TitleNeutralized) f = f with { Event = FusionStage.Untitled(f.Event) };
+            f = linker.Apply(enabled.Apply(identity.Apply(f)));
             foreach (var r in identity.TakeChanged()) elements?.Touch(r); // aliases changed: save the entry again
             if (f.Event.Verb == Sources.Browser.BrowserEventMap.TabLeave) return; // internal: the window ↔ tab mapping only
             if (privacy.Apply(f) is not { } ok) return;

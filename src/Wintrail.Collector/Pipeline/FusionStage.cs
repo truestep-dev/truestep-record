@@ -3,7 +3,10 @@ using System.Text.Json.Nodes;
 namespace Wintrail.Collector.Pipeline;
 
 /// <summary>A fused event: one fact, possibly reported by several sources and/or coalesced from repeats.</summary>
-public sealed record FusedEvent(RawEvent Event, IReadOnlyList<string> Sources, int Count);
+public sealed record FusedEvent(RawEvent Event, IReadOnlyList<string> Sources, int Count)
+{
+    internal bool TitleNeutralized { get; init; }
+}
 
 /// <summary>
 /// Fusion and coalescing (single-threaded, deterministic; driven by event time, not wall clock):
@@ -101,7 +104,8 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     public Func<RawEvent, bool>? WaitForTitle { get; init; }
 
     /// <summary>The longest a desktop event waits for its browser window's title (see <see cref="WaitForTitle"/>).</summary>
-    public TimeSpan TitleWait { get; init; } = TimeSpan.FromSeconds(6);
+    internal static readonly TimeSpan DefaultTitleWait = TimeSpan.FromSeconds(6);
+    public TimeSpan TitleWait { get; init; } = DefaultTitleWait;
 
     private bool AwaitsTitle(Pending p) =>
         WaitForTitle != null && !p.Reporters.Contains(SourceNames.Browser) && p.Merged.Source != SourceNames.Browser && WaitForTitle(p.Merged);
@@ -143,7 +147,7 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     private FusedEvent Forced(Pending p)
     {
         var f = ToFused(p);
-        return AwaitsTitle(p) ? f with { Event = Untitled(f.Event) } : f;
+        return AwaitsTitle(p) ? f with { Event = Untitled(f.Event), TitleNeutralized = true } : f;
     }
 
     /// <summary>A browser's name for its windows ("Microsoft Edge"), the executable's name otherwise.</summary>
@@ -280,7 +284,9 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
         {
             Verb = other.Verb, // the hook classifies with the system's double-click time and rectangle
             Time = other.Time,
-            App = page.App is { } a ? a with { Title = a.Title ?? other.App?.Title } : other.App,
+            // The probe's click can omit the page title. Keep the browser name instead of copying an unverified
+            // desktop title into a browser event, which does not go through the desktop title rules.
+            App = page.App is { Title: null } a && other.App?.Title != null ? a with { Title = BrowserName(a.Exe) } : page.App,
             Subject = page.Subject with
             {
                 AncestorRefs = aliases.Where(x => x != page.Subject.Ref).Distinct().ToList(),

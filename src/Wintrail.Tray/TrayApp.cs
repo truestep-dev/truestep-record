@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Win32;
+using Wintrail.Collector.Pipeline;
 using Wintrail.Collector.Recording;
 using Wintrail.Collector.Sources.Desktop.Os;
 using Wintrail.Store;
@@ -337,7 +338,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void RememberContextTarget()
     {
-        try { _contextTarget = ForegroundCapture.FindTarget(Environment.ProcessId); }
+        try { _contextTarget = ForegroundCapture.FindTarget(Environment.ProcessId, privacy: new PrivacyOptions { AiTabTitles = _aiTitles }); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { _contextTarget = null; }
     }
 

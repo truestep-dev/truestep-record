@@ -248,11 +248,11 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
         {
             if (c != null)
             {
-                _connections.TryRemove(c, out _);
                 // what the extension reported stays known for the whole recording (in memory: events still held, and the
                 // element table saved later, are recognised by it); a browser it was connected to counts as connected a
                 // while longer (ConnectedWithin)
                 _dropped[c.Client.Exe] = options.Clock();
+                _connections.TryRemove(c, out _);
             }
             await s.DisposeAsync().ConfigureAwait(false);
             UpdateHealth();
@@ -283,12 +283,12 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
     }
 
     /// <summary>As <see cref="HasConnection(int)"/>, or a connection of a browser <paramref name="exe"/> whose host did not
-    /// tell its pid (0): it may be that process.</summary>
+    /// tell its pid (0). Pass pid 0 to match any connection for the executable.</summary>
     public bool HasConnection(int pid, string exe)
     {
         var name = Path.GetFileName(exe.Replace('\\', '/'));
-        return _connections.Keys.Any(c => pid > 0 && c.Client.Pid == pid
-            || c.Client.Pid == 0 && string.Equals(c.Client.Exe, name, StringComparison.OrdinalIgnoreCase));
+        return _connections.Keys.Any(c => string.Equals(c.Client.Exe, name, StringComparison.OrdinalIgnoreCase)
+            && (pid == 0 || c.Client.Pid == 0 || c.Client.Pid == pid));
     }
 
     private readonly ConcurrentDictionary<int, string> _lastHost = new();

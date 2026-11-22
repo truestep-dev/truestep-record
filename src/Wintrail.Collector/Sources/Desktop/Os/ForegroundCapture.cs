@@ -145,7 +145,7 @@ public static class ForegroundCapture
     /// running the CLI), the shell's taskbar or desktop, a tool window, a cloaked (hidden) or tiny window. Always-on-top
     /// windows (overlays, notifications) are passed over while a normal window exists.
     /// </summary>
-    public static CaptureTarget? FindTarget(int excludePid, long excludeHwnd = 0)
+    public static CaptureTarget? FindTarget(int excludePid, long excludeHwnd = 0, PrivacyOptions? privacy = null)
     {
         if (!OperatingSystem.IsWindows()) return null;
         nint normal = 0, topmost = 0;
@@ -167,7 +167,7 @@ public static class ForegroundCapture
             return false;
         }, 0);
         var found = normal != 0 ? normal : topmost;
-        return found == 0 ? null : FromHandle(found, null);
+        return found == 0 ? null : FromHandle(found, privacy);
     }
 
     /// <summary>The current foreground window (its root), 0 when none or not on Windows.</summary>
@@ -203,12 +203,13 @@ public static class ForegroundCapture
     /// its UI thread (see <see cref="DesktopContext.Observes"/>).</summary>
     public static CaptureResult Capture(CaptureTarget target, CaptureOptions o)
     {
+        var filter = new PrivacyFilter(o.Privacy);
+        if (target.Title is { } title) target = target with { Title = filter.CaptureTitle(target.Exe, title) };
         if (target.Pid == Environment.ProcessId) return CaptureResult.Failed("own-window", target);
         if (!OperatingSystem.IsWindows()) return CaptureResult.Failed("not-windows", target);
         if (Refusal(target.Exe, o.Privacy) is { } refusal) return CaptureResult.Failed(refusal, target);
         if (!Win.IsWindow((nint)target.Hwnd)) return CaptureResult.Failed("no-window", target);
         if (!Win.Ping((nint)target.Hwnd, 300)) return CaptureResult.Failed("not-responding", target);
-        var filter = new PrivacyFilter(o.Privacy);
         var deny = new HashSet<string>(["OUTLOOK.EXE", .. o.ValueDenyApps], StringComparer.OrdinalIgnoreCase);
         // a value-denied application or a web browser: structure only, no values and no content names, even in the
         // value window (a page's content and values come from the browser probe)

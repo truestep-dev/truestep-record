@@ -172,8 +172,8 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
   site's name outside the value window — in the browser probe's events, and in the desktop events of a browser window
   that shows an AI chat tab, in windows under a capture and in the element table (kept inside the window, such rows are
   flagged for the short retention). A browser window is recognised by its title: the recorder keeps, **in memory
-  only**, the raw titles of AI-chat tabs the extension reported (at most 50 per browser, 24 h, all dropped when the
-  extension disconnects); a window title that, without the browser's suffix (" - Microsoft Edge", a profile name,
+  only**, the comparable forms of page titles the extension reported and the site names for AI chat tabs. They stay
+  known for the recording, including across disconnects. A window title that, without the browser's suffix (" - Microsoft Edge", a profile name,
   "and N more pages" / "他 N ページ"), equals one of them is such a tab (both compared redacted, whitespace
   collapsed, at most 200 characters; a title that only starts with one is another page). Beyond the window title,
   the names and titles the desktop sources record of that browser (tab strip items, the root pane "… - Microsoft
@@ -195,18 +195,14 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
   with it: an event is written at most 6 s after its time (the 1.5 s ordering hold and the wait, which together are
   capped at 6 s). A window whose wait ended without the report (a page the extension never reports, such as a site
   that is not allowed or the browser's own pages) does not wait again for 60 s, also not for its next titles. A title
-  the extension has not reported when its event is written — the wait ran out, or the window was in that 60 s
-  cooldown — is written as the browser's name ("Microsoft Edge"), never raw (it may be an AI chat's the extension
-  reports later); a reported title is written as it is. So, while the extension is connected, the windows of pages
-  it does not report (sites that are not allowed, the browser's own pages) are recorded with the browser's name
-  only. When the recording is flushed before the wait ends — the value window starts or ends, a pause, a resume, the stop — such an
-  event is written with the browser's name ("Microsoft Edge") as its window title, never the raw title, and without
-  the name of the browser's root pane in its element path. A report that comes later does not change what was
-  written; a title a page shows for less than the extension's 1 s debounce is never reported (only the title after
-  it), so it is not recognised. Otherwise, a title naming ChatGPT, Claude, Gemini or Copilot is treated the same. **Without the
-  extension, or when the AI chat site is not an allowed domain** (the extension then reports nothing about it), the
-  title of an AI chat tab that names none of these is treated like any other page title — redacted by the title rules
-  only.
+  the extension has not reported when its event is written becomes the browser's name ("Microsoft Edge"). That
+  rule covers window titles, tab-strip names, and root pane or document names, including paths filled from the
+  element catalog after fusion. A forced flush while an event is still waiting removes the root step's name.
+  At disconnect, event filtering continues for 7.5 s and element-table saves use the same title rule for 3 minutes.
+  Reported non-AI titles follow the normal label redaction rules. Reported AI titles still receive the AI title scrub
+  after the grace periods. A later title report does not rewrite events already saved.
+  Outside the connection and grace periods, previously unseen titles follow the normal label redaction rules,
+  including the fallback for titles naming ChatGPT, Claude, Gemini or Copilot.
 * Not seen (to be verified on Windows): the composer text when Electron clears it before the read (a few ms; then the
   kind is `other` and there is no hash), when it is not exposed as a UIA value, or when a Send click moved the focus
   away from the composer (then it is not read and the send is not confirmed); which answer a Copy button belongs to

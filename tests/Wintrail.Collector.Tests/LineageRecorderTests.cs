@@ -717,9 +717,6 @@ public class LineageRecorderTests
         Assert.Equal("ChatGPT", p.Apply(F(Desktop("foreground", "請求書の読み取り and 2 more pages - Microsoft Edge")))!.Event.App!.Title);
         // another page: its title stays (no marker, not a known AI tab)
         Assert.Equal("受注一覧 - Microsoft Edge", p.Apply(F(Desktop("foreground", "受注一覧 - Microsoft Edge")))!.Event.App!.Title);
-        // the extension disconnected: nothing is kept
-        titles.Clear();
-        Assert.Equal("請求書の読み取り - Microsoft Edge", p.Apply(F(Desktop("foreground", "請求書の読み取り - Microsoft Edge")))!.Event.App!.Title);
         // without the extension: a title that names an AI chat
         var q = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["chrome.exe"], StringComparer.OrdinalIgnoreCase), HashKey = Key });
         var chrome = new RawEvent(SourceNames.WinEvent, T0, "foreground", new RawSubject("Window") { Ref = "w2", Name = "請求書の読み取り - Claude - Google Chrome" })
@@ -803,18 +800,21 @@ public class LineageRecorderTests
     }
 
     [Fact]
-    public void AiTabTitlesExpireAndAreBounded()
+    public void AiTabTitlesAndReportedPagesStayKnownForTheRecording()
     {
         var now = T0;
-        var t = new AiTabTitles(() => now);
-        t.Add("msedge.exe", "a", "ChatGPT");
-        Assert.Equal("ChatGPT", t.SiteOf("msedge.exe", "a - Microsoft Edge"));
-        Assert.Null(t.SiteOf("chrome.exe", "a - Google Chrome")); // per browser
-        now = T0 + AiTabTitles.MaxAge + TimeSpan.FromMinutes(1);
-        Assert.Null(t.SiteOf("msedge.exe", "a - Microsoft Edge"));
-        for (int i = 0; i < AiTabTitles.MaxPerBrowser + 5; i++) t.Add("msedge.exe", "t" + i, "Claude");
-        Assert.Null(t.SiteOf("msedge.exe", "t0 - Microsoft Edge")); // the oldest went
-        Assert.Equal("Claude", t.SiteOf("msedge.exe", "t54 - Microsoft Edge"));
+        var titles = new AiTabTitles(() => now);
+        titles.Add("msedge.exe", "Original chat", "ChatGPT");
+        titles.NotePage("msedge.exe", "Original page");
+        now = T0.AddDays(2);
+        for (int i = 0; i < 250; i++)
+        {
+            titles.Add("msedge.exe", "Chat " + i, "Claude");
+            titles.NotePage("msedge.exe", "Page " + i);
+        }
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "Original chat - Microsoft Edge"));
+        Assert.True(titles.IsReported("msedge.exe", "Original page - Microsoft Edge"));
+        Assert.Null(titles.SiteOf("chrome.exe", "Original chat - Google Chrome"));
     }
 
     [Fact]

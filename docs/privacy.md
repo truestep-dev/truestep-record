@@ -310,11 +310,18 @@ records where content came from and went to, not the content ([browser.md](brows
   the page.
 * **Never:** the answer's text, attachment file names, **file contents** (the probe reads a file's name, size and
   modification time only, never its bytes), clipboard contents, conversation ids or titles in clear.
-* **The conversation's title on the desktop side** (outside the value window): once the extension reported an AI chat
-  tab, its title is replaced by the site's name where the desktop sources record it as a whole name or before the
-  browser's suffix — the window title, the tab strip's items, the browser's root pane in element paths, the element
-  table — also while another tab is in front (never inside another page's name) ([lineage.md](lineage.md)). Before the extension's report reaches the recorder (more than
-  1.5 s after the window shows the title), the title can still be recorded.
+* **The conversation's title on the desktop side.** While the extension is connected, unreported browser titles
+  become the browser's name in desktop events and in the element table. This includes tab-strip items and
+  browser root names in paths filled from the element catalog. The rule continues for 7.5 s after disconnect
+  for events and for 3 minutes for the element table, which normally saves every minute. Reported titles
+  stay known in memory for the recording. A reported AI title becomes the site's name outside the value window
+  and in the element table, even when another tab is in front. On-demand capture uses known AI titles from the
+  recording in the same process. The desktop rules and matching details are in [lineage.md](lineage.md).
+* **Known limits.** Desktop names are matched by browser executable and title. If a regular tab and an AI tab
+  share a reported title, events written before the AI tab is reported may retain that title. Later matches can
+  be scrubbed for both tabs. Shell names matching known AI titles are scrubbed across browsers. Windows 11
+  Alt-Tab (`XamlExplorerHostIslandWindow`) still needs a check on a Windows 11 machine to confirm what UI
+  Automation exposes.
 * **Keyed hashes only.** The hash key is a purpose-bound sub-key of the installation key, handed to the extension by
   the recorder; it cannot reproduce the installation's value hashes. Hashes match only within the same installation.
   Without the key the extension sends no hash at all — never an unkeyed hash, which would allow guessing short
@@ -392,8 +399,8 @@ content:**
 * `--folder` is a folder, not a prefix: `--folder D:\Work` records `D:\Work\a.xlsx` but not `D:\Workshop\a.xlsx`.
 * URLs keep scheme, host and path; query strings and fragments (which often carry ids and tokens) are removed — also
   URLs inside any recorded text (element names, window titles, path steps, the element table), with the page URL's
-  rule ([browser.md](browser.md#urls-and-titles)). A host stays: a browser allowed as an application shows the names
-  of the sites in its window titles and tabs, whether or not they are allowed web sites.
+  rule ([browser.md](browser.md#urls-and-titles)). A host stays in a retained label. The browser title rules above
+  govern which window and tab titles are retained.
 
 ## Exports
 

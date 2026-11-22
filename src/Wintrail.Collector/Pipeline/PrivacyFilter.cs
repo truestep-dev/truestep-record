@@ -56,8 +56,8 @@ public sealed class PrivacyOptions
     public Func<string, int, TimeSpan, bool>? BrowserConnected { get; init; }
 
     /// <summary>Events: how long after the extension's last connection dropped it still counts as connected (the
-    /// events held then: ordering hold and title wait, at most 6 s).</summary>
-    public static readonly TimeSpan EventGrace = TimeSpan.FromSeconds(10);
+    /// events held then: ordering hold and title wait).</summary>
+    public static readonly TimeSpan EventGrace = PipelineOptions.DefaultReorderHold + FusionStage.DefaultTitleWait;
 
     /// <summary>The element table: how long after the extension's last connection dropped it still counts as connected
     /// (the table is saved every minute).</summary>
@@ -127,10 +127,10 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         // a desktop event of a browser window while the extension is connected: a title it has not reported is recorded
         // as the browser's name (also a title the catalog filled into the path after fusion)
         if (!browser && app != null && Sources.Desktop.ValuePolicy.IsBrowser(app.Exe)
-            && Options.BrowserConnected?.Invoke(app.Exe, app.Pid, PrivacyOptions.EventGrace) == true)
+            && Options.BrowserConnected?.Invoke(app.Exe, 0, PrivacyOptions.EventGrace) == true)
         {
             e = BrowserTitles(e, app.Exe);
-            app = app with { Title = e.App!.Title };
+            app = app with { Title = Text(e.App!.Title) };
         }
         bool valueApp = app != null && Options.ValueApps.Contains(app.Exe);
         // a browser's values come from the browser probe only: a desktop source's value in a browser window (the
@@ -159,7 +159,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         // replaced by the site's name in every name and title (tab strip, root pane, other windows), not only the window's
         string? aiScrub = browserWindow && !aiWindow && Options.AiTabTitles != null ? app!.Exe
             // the shell names other applications' windows (taskbar buttons, the Alt+Tab switcher): every browser's AI tab titles
-            : !browser && !aiWindow && Options.AiTabTitles != null && IsShell(app?.Exe) ? Sources.Lineage.AiTabTitles.AnyBrowser : null;
+            : !browser && Options.AiTabTitles != null && IsShell(app?.Exe) ? Sources.Lineage.AiTabTitles.AnyBrowser : null;
         if (aiScrub != null && aiTool == null) app = app! with { Title = Text(e.App!.Title, aiScrub) };
         // an item of the browser's address-bar dropdown: history, open tabs and search suggestions (what was typed)
         bool omnibox = !browser && s.Kind == "Element" && IsOmniboxPopup(app?.Exe, s.ClassName);
@@ -213,37 +213,34 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// A desktop event of a browser window (<paramref name="exe"/>) with every window title the browser extension has not
     /// reported replaced by the browser's name: the application's title, a window's or dialog's name, a title change,
     /// tab-strip items (<c>TabItem</c>) and path steps named like a browser window ("… - Microsoft Edge") or like a tab.
-    /// Only texts that look like page titles are touched (a title ending in the browser's name, a tab-strip item): a
-    /// "Save As" dialog keeps its title. A reported title stays (an AI chat's is then replaced by the site's name as
-    /// before). Raw texts are compared (before redaction).
+    /// Window titles, tab-strip names and root pane or document names are checked even without a browser suffix.
+    /// A distinct dialog caption such as "Save As" stays. Raw texts are compared before redaction.
     /// </summary>
     internal RawEvent BrowserTitles(RawEvent e, string exe)
     {
-        if (Options.AiTabTitles is not { } ai) return e;
-        var neutral = FusionStage.BrowserName(exe);
-        bool Unreported(string? t, bool tab) =>
-            !string.IsNullOrWhiteSpace(t) && t != neutral && (tab || Sources.Lineage.AiTabTitles.HasBrowserSuffix(t)) && !ai.IsReported(exe, t);
-        string? N(string? t, bool tab = false) => Unreported(t, tab) ? neutral : t;
+        string? N(string? title, bool isTitle) => NeutralTitle(exe, title, isTitle);
+        bool MatchesWindowTitle(string? name) => name != null && name == e.App?.Title;
         var s = e.Subject;
         bool tabItem = s.ControlType == "TabItem";
-        s = s with { Name = s.Kind is "Window" or "Dialog" || tabItem ? N(s.Name, tabItem) : s.Name };
+        s = s with { Name = N(s.Name, s.Kind == "Window" || tabItem || MatchesWindowTitle(s.Name)) };
         if (s.Path != null && ElementPath.tryParse(s.Path) is { } parsed)
         {
             bool changed = false;
-            var steps = parsed.Value.Select(st =>
+            var steps = parsed.Value.Select((st, index) =>
             {
                 var name = st.name?.Value;
-                var n = N(name, st.controlType == "TabItem");
+                var n = N(name, st.controlType == "TabItem" || IsBrowserRoot(index, st.controlType) || MatchesWindowTitle(name));
                 if (n == name) return st;
                 changed = true;
                 return new PathStep(st.controlType, st.automationId, FSharpOption<string>.Some(n!), st.className, st.index);
             }).ToList();
             if (changed) s = s with { Path = ElementPath.render(ListModule.OfSeq(steps)) };
         }
-        RawValue? V(RawValue? v) => e.Verb == "title_change" && v is RawValue.Label l && Unreported(l.Text, false) ? new RawValue.Label(neutral) : v;
+        bool titleChange = e.Verb == "title_change" || tabItem && e.Verb == "name_change";
+        RawValue? V(RawValue? v) => titleChange && v is RawValue.Label label ? new RawValue.Label(N(label.Text, true)!) : v;
         return e with
         {
-            App = e.App is { } a ? a with { Title = N(a.Title) } : null,
+            App = e.App is { } a ? a with { Title = N(a.Title, true) } : null,
             Subject = s,
             Before = V(e.Before),
             After = V(e.After),
@@ -260,15 +257,16 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         Sources.Desktop.ValuePolicy.IsBrowser(exe) && AiSiteOfTitle(exe, title) is { } site ? site
         : Text(title, Sources.Desktop.ValuePolicy.IsBrowser(exe) ? exe : null)!;
 
-    /// <summary>A browser window title or tab-strip item of the element table (<paramref name="tab"/>): the browser's
+    /// <summary>A browser window title or tab-strip item of the element table: the browser's
     /// name when the extension is (or was a few minutes ago) connected and has not reported it (<see cref="BrowserTitles"/>).</summary>
-    internal string? TableTitle(string exe, string? text, bool tab = false)
-    {
-        if (string.IsNullOrWhiteSpace(text) || Options.AiTabTitles is not { } ai
-            || Options.BrowserConnected?.Invoke(exe, 0, PrivacyOptions.TableGrace) != true) return text;
-        var neutral = FusionStage.BrowserName(exe);
-        return text != neutral && (tab || Sources.Lineage.AiTabTitles.HasBrowserSuffix(text)) && !ai.IsReported(exe, text) ? neutral : text;
-    }
+    internal string? TableTitle(string exe, string? text, bool isTitle) =>
+        Options.BrowserConnected?.Invoke(exe, 0, PrivacyOptions.TableGrace) == true ? NeutralTitle(exe, text, isTitle) : text;
+
+    private string? NeutralTitle(string exe, string? text, bool isTitle) =>
+        !string.IsNullOrWhiteSpace(text) && (isTitle || Sources.Lineage.AiTabTitles.HasBrowserSuffix(text))
+            && Options.AiTabTitles?.IsReported(exe, text) != true ? FusionStage.BrowserName(exe) : text;
+
+    internal static bool IsBrowserRoot(int index, string controlType) => index == 0 && controlType is "Window" or "Pane" or "Document";
 
     /// <summary>The site's name when a browser window title shows an AI chat: a tab title the extension reported
     /// (<see cref="PrivacyOptions.AiTabTitles"/>), else a product named in the title.</summary>

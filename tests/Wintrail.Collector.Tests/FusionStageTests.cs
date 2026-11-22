@@ -78,6 +78,17 @@ public class FusionStageTests
     }
 
     [Fact]
+    public void AProbeClickWithNoTitleDoesNotInheritTheRawDesktopTitle()
+    {
+        var fusion = new FusionStage();
+        var edge = new RawApp(3172, "msedge.exe", "Unreported page - Microsoft Edge");
+        var button = new RawSubject("Element") { Ref = "e6", ControlType = "Button" };
+        fusion.Push(Ev(SourceNames.Input, 0, "click", button) with { App = edge });
+        fusion.Push(Ev(SourceNames.Browser, 100, "click", button) with { App = edge with { Title = null } });
+        Assert.Equal("Microsoft Edge", Assert.Single(fusion.FlushAll()).Event.App!.Title);
+    }
+
+    [Fact]
     public void ComPayloadWinsOverUia()
     {
         var f = new FusionStage();

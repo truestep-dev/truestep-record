@@ -523,6 +523,7 @@ public sealed class BrowserSourcePipeTests
             await Framing.WriteAsync(host!, new JsonObject { ["type"] = "events", ["events"] = new JsonArray(nav) });
             await channel.Reader.ReadAsync(cts.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
             Assert.True(source.ConnectedWithin(4242, "msedge.exe", TimeSpan.Zero));
+            Assert.True(source.ConnectedWithin(0, "msedge.exe", TimeSpan.Zero));
         }
         await Wait.UntilAsync(() => !source.HasConnection(4242));
         // the titles are kept; connected for the grace time after the drop, not after it

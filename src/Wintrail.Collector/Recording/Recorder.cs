@@ -175,7 +175,7 @@ public sealed class Recorder : IDisposable
                 // a desktop event in a browser window waits (up to 3 s) for the page's title: an AI chat's title is
                 // recognised before the event is written (docs/lineage.md#ai-chat-titles)
                 WaitForTitle = e => e.App is { Title: { } title } a && Wintrail.Collector.Sources.Desktop.ValuePolicy.IsBrowser(a.Exe)
-                    && browser.ConnectedWithin(a.Pid, a.Exe, PrivacyOptions.EventGrace)
+                    && browser.ConnectedWithin(0, a.Exe, PrivacyOptions.EventGrace)
                     && aiTitles.AwaitsTitle(a.Exe, e.Subject.Kind is "Window" or "Dialog" ? e.Subject.Ref : e.Subject.TopLevelRef, title, TimeSpan.FromSeconds(3)),
                 // replay facts: where the recording is made, and each application's version (docs/event-schema.md#replay-facts)
                 Environment = OperatingSystem.IsWindows() ? Wintrail.Collector.Sources.Desktop.Os.ReplayOs.Environment : null,

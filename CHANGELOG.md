@@ -19,6 +19,9 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
   older JSONL recordings.
 - Element table: durable element references (paths, aliases) across a recording; one element identity for web content
   seen by both UI Automation and the browser extension.
+- Unreported browser window and tab titles use the browser's name in desktop events, catalog paths and the element
+  table while the extension is connected and briefly after disconnect. Reported titles stay known in memory for
+  the recording so AI chat titles can still be scrubbed from held events, shell names and on-demand captures.
 - Replay facts on inputs and dialogs: locator uniqueness, target state (enabled, off-screen, read-only, patterns),
   dialog icon and default button, environment (OS, DPI, screens, UI language), `app_seen` (application version),
   `busy_start` / `busy_end`.
@@ -27,6 +30,8 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 
 - `wintrail-tray`: notification-area app that records in the background, with a first-run consent dialog, pause,
   marks, settings, start at sign-in, export, delete all data; Japanese and English UI.
+- The Japanese and English consent dialogs show whether value reading is off or on and which configured
+  applications may have values recorded as text.
 - Menu commands run after the click has returned, so a UI Automation Invoke of a menu item (screen readers,
   automation tools) returns at once instead of waiting for the dialog it opens (a posted command runs only if its item
   is still enabled; pause and stopping the value window still act inside the click); the recorder never looks into
