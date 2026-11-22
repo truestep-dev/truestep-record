@@ -123,6 +123,17 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   ("20261201004212345") are one group and checked as a whole: a long order number is masked only if, as a whole, it
   has a valid check digit (about one in ten 13–19-digit numbers does). Numbers of up to 11 digits are never masked. Everything else — titles, labels, dialog texts, paths, and values of `--allow-values` applications —
   keeps the label rule (`[number]` for 7+ digit runs), in and out of the window.
+* **Only the value a field ended with.** While a field is typed in, its value passes through prefixes of the final
+  value ("MyNumber 1234567890" is 10 of a My Number's 12 digits, "sato@e" is the start of an address), which the
+  value rule cannot recognise as what they will become. The changes of one field that come within 1.5 s of each other
+  (at most 10 s) are therefore one `value_change` with the value before and the value after the burst; the states in
+  between are never written. A burst never continues across the window's start or end, nor across a lock, sign-out or
+  sleep, and its final value is text only when the window was on both when the burst started and when that value was
+  seen. A value is still a prefix when you pause typing for longer in the middle of a number, so the value rule also
+  masks the shapes typing goes through: an address begun (`sato@`, `sato@e` → `[email]`), and digits written in groups
+  of four with three groups or more (`4111 1111 1111`, `1234-5678-9` → `[number]`; not when glued to letters or
+  digits, so `INV-2026-0042-0001` stays). A number typed without separators and paused before its 12th digit stays as
+  typed (up to 11 digits are never masked, see above).
 * **Stored like everything else** — encrypted in `wintrail.db` — but kept for **7 days** only
   (`--value-retain-days`). Every event that holds something kept only because of the window — a value as text, page
   text from the browser (alerts, validation and dialog messages), names the browser probe takes from page content —

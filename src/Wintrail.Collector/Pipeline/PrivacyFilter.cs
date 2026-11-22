@@ -99,10 +99,13 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         bool valueApp = app != null && Options.ValueApps.Contains(app.Exe);
         // a browser's values come from the browser probe only: a desktop source's value in a browser window (the
         // address bar, web content seen through UI Automation) is never kept as text, not even in the window
+        // a typing burst (FusionStage) is dated at its start: its final value is text only when the window also covers
+        // the time that value was observed
+        bool inWindow = Options.ValuePermission?.IsActive(e.Time) == true && (e.ValueTime is not { } vt || Options.ValuePermission.IsActive(vt));
         bool window = app != null && !valueApp && !Options.ValueDenyApps.Contains(app.Exe) && !(!browser && Sources.Desktop.ValuePolicy.IsBrowser(app.Exe))
-            && Options.ValuePermission?.IsActive(e.Time) == true;
+            && inWindow;
         var values = valueApp ? ValueMode.Label : window ? ValueMode.Window : ValueMode.Masked;
-        bool pageText = browser && app != null && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
+        bool pageText = browser && app != null && !Options.ValueDenyApps.Contains(app.Exe) && inWindow;
         var s = e.Subject;
         // names the browser probe took from page content while the window was on, but the window is not on at the
         // event's time (it ended in between): the subject without them
@@ -318,11 +321,16 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     public const int MaxScan = 4096;
 
     /// <summary>The pattern part of <see cref="ValueText"/> (no profile rewrite, no cap): e-mail → [email], card-like
-    /// → [card], My Number-like → [my-number]. Public for other value sources (browser page text in the value window).</summary>
+    /// → [card], My Number-like → [my-number]; and the forms a value has while it is being typed: an e-mail address
+    /// begun ("sato@", "sato@e") → [email], a number typed in groups of four that has three or more groups
+    /// ("4111 1111 1111", "1234-5678-9") → [number]. Public for other value sources (browser page text in the value
+    /// window).</summary>
     public static string RedactValue(string s)
     {
         s = Email().Replace(s, "[email]");
-        return DigitRun().Replace(s, m => MaskNumbersIn(m.Value));
+        s = PartialEmail().Replace(s, "[email]");
+        s = DigitRun().Replace(s, m => MaskNumbersIn(m.Value));
+        return GroupedNumber().Replace(s, "[number]");
     }
 
     /// <summary>
@@ -399,6 +407,17 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         int check = r <= 1 ? 0 : 11 - r;
         return check == digits[11] - '0';
     }
+
+    /// <summary>The start of an e-mail address: a local part and "@", with whatever of the domain is there yet (a complete
+    /// address is matched by <see cref="Email"/> first).</summary>
+    [GeneratedRegex(@"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*")]
+    private static partial Regex PartialEmail();
+
+    /// <summary>Digits typed in groups of four, three groups or more (the last may be shorter): how card and My Numbers
+    /// are written, also on their way to the whole number, which <see cref="MaskNumbersIn"/> cannot check yet. Not when
+    /// glued to letters or digits ("INV-2026-0042-0001" stays an invoice number).</summary>
+    [GeneratedRegex(@"(?<![\p{L}\p{N}])(?<![\p{L}\p{N}]-)\d{4}(?:[- ]\d{4})+[- ]\d{1,4}(?![\p{L}\p{N}])(?!-[\p{L}\p{N}])")]
+    private static partial Regex GroupedNumber();
 
     /// <summary>Digit runs, optionally separated by single spaces or hyphens (candidates for card / My Number).</summary>
     [GeneratedRegex(@"(?<![\d])\d(?:[- ]?\d){11,}(?![\d])")]

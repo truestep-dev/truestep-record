@@ -71,7 +71,12 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         var channel = Channel.CreateBounded<RawEvent>(
             new BoundedChannelOptions(options.ChannelCapacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true },
             _ => Interlocked.Increment(ref _channelDropped));
-        var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy };
+        var fusion = new FusionStage(options.FusionWindow, options.ReorderHold)
+        {
+            WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy,
+            ValueWindowAt = options.Privacy.ValuePermission is { } vp ? vp.IsActive : null,
+            CutsBursts = e => EndsValuePermission(e.Verb),
+        };
         var privacy = new PrivacyFilter(options.Privacy);
         var linker = new LineageLinker();
         var identity = new ElementAliases(options.Elements);

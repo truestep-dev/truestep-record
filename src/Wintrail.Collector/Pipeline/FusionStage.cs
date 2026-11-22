@@ -15,6 +15,11 @@ public sealed record FusedEvent(RawEvent Event, IReadOnlyList<string> Sources, i
 /// <item>Repeats (e.g. a burst of value changes while typing) keep the first <c>before</c> and the last <c>after</c>
 /// and count how many raw events were merged.</item>
 /// <item>Input events (<see cref="RawEvent.IsCause"/>) are never merged with each other: every click counts.</item>
+/// <item>A typing burst in one field (<see cref="IsValueBurst"/>: value changes whose value was read) is merged for as
+/// long as its changes keep coming within <see cref="BurstGap"/> of each other (up to <see cref="MaxBurst"/>), so only
+/// the value before the burst and the value it ended with are kept: the states in between are prefixes of what was
+/// being typed ("MyNumber 1234567890" on the way to a 12-digit number, "sato@e" on the way to an e-mail address),
+/// which no masking rule can recognise as what they will become.</item>
 /// </list>
 /// Output order is by first time of each fused event.
 /// </summary>
@@ -31,6 +36,16 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     {
         public RawEvent Merged = first;
         public readonly DateTimeOffset FirstTime = first.Time;
+        /// <summary>Time of the latest report merged (value bursts: a burst ends <see cref="BurstGap"/> after it).</summary>
+        public DateTimeOffset LastTime = first.Time;
+        /// <summary>A value change whose value was read is part of it: a typing burst.</summary>
+        public bool Burst = IsValueBurst(first);
+        /// <summary>No later change may join (an event that ends the value window came).</summary>
+        public bool BurstClosed;
+        /// <summary>Time of the report the <c>after</c> value comes from.</summary>
+        public DateTimeOffset AfterTime = first.Time;
+        /// <summary>The <c>after</c> value was observed after an event that ends the value window: written as not read.</summary>
+        public bool AfterPastCut;
         public readonly List<string> Sources = [first.Source, .. first.AlsoFrom];
         /// <summary>Sources that reported (not just contributed to) a merged event: a repeat is a second report from one of them.</summary>
         public readonly HashSet<string> Reporters = [first.Source];
@@ -40,6 +55,32 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     }
 
     private readonly List<Pending> _pending = [];
+
+    /// <summary>A typing burst ends when no value change of the field came for this long.</summary>
+    public TimeSpan BurstGap { get; init; } = TimeSpan.FromMilliseconds(1500);
+
+    /// <summary>A typing burst is cut after this long (a field that keeps changing on its own is still written).</summary>
+    public TimeSpan MaxBurst { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Whether the value window is on at a time (the privacy filter decides by the event's time): a burst is
+    /// never merged across the window's start or end, so a value typed outside it is never written under the time of a
+    /// change inside it. Null = no value window.</summary>
+    public Func<DateTimeOffset, bool>? ValueWindowAt { get; init; }
+
+    /// <summary>Events that end the value window (a lock, sign-out, sleep): no typing burst continues across one, and a
+    /// value a held burst already took from after it is not kept (the window's end is applied when the event is
+    /// written, after the burst). Null = none.</summary>
+    public Func<RawEvent, bool>? CutsBursts { get; init; }
+
+    /// <summary>A value change whose value was read (text, or emptied): the reports a typing burst is made of.</summary>
+    public static bool IsValueBurst(RawEvent e) =>
+        e.Verb == "value_change" && e.After is RawValue.Plain { IsPassword: false } or RawValue.Empty;
+
+    /// <summary>A later value change of the field continues a burst unless it holds a value that must stay masked (a
+    /// report without the value, from a source that did not read it, joins without replacing the value).</summary>
+    private bool ContinuesBurst(Pending p, RawEvent e) =>
+        p.Burst && !p.BurstClosed && e.Verb == "value_change" && e.After is not (RawValue.Masked or RawValue.Plain { IsPassword: true }) && e.Time - p.LastTime <= BurstGap && e.Time - p.FirstTime <= MaxBurst
+        && (ValueWindowAt == null || ValueWindowAt(p.FirstTime) == ValueWindowAt(e.Time));
 
     private static string KeyOf(RawEvent e) => $"{e.Verb}|{e.App?.Pid}|{e.Subject.Key}";
 
@@ -51,6 +92,12 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     public IReadOnlyList<FusedEvent> Push(RawEvent e)
     {
         var ready = FlushExpired(e.Time);
+        if (CutsBursts?.Invoke(e) == true)
+            foreach (var x in _pending.Where(x => x.Burst))
+            {
+                x.BurstClosed = true;
+                if (x.AfterTime > e.Time) x.AfterPastCut = true;
+            }
         bool focusReturned = false;
         if (e.Verb == "focus" && e.App is { } fa)
         {
@@ -71,7 +118,7 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
         else if (!focusReturned)
         {
             var key = KeyOf(e);
-            var p = _pending.LastOrDefault(x => !x.Merged.IsCause && KeyOf(x.Merged) == key && e.Time - x.FirstTime <= Window);
+            var p = _pending.LastOrDefault(x => !x.Merged.IsCause && KeyOf(x.Merged) == key && (e.Time - x.FirstTime <= Window || ContinuesBurst(x, e)));
             if (p != null)
             {
                 Merge(p, e);
@@ -109,12 +156,18 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
         var done = new List<Pending>();
         foreach (var p in _pending.OrderBy(p => p.FirstTime))
         {
-            if (now - p.FirstTime <= HoldOf(p)) break;
+            if (now - p.FirstTime <= HoldOf(p) || BurstOpen(p, now)) break;
             done.Add(p);
         }
         foreach (var p in done) _pending.Remove(p);
         return done.Select(ToFused).ToList();
     }
+
+    private static bool IsReadValue(RawValue? v) => v is RawValue.Plain or RawValue.Empty;
+
+    /// <summary>A typing burst that a value change coming now could still continue.</summary>
+    private bool BurstOpen(Pending p, DateTimeOffset now) =>
+        p.Burst && now - p.LastTime <= BurstGap && now - p.FirstTime <= MaxBurst;
 
     /// <summary>Emits everything (end of recording).</summary>
     public IReadOnlyList<FusedEvent> FlushAll()
@@ -140,6 +193,8 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     {
         var e = p.Merged;
         if (p.AnyComplete && e.PartialReason != null) e = e with { PartialReason = null };
+        if (p.AfterTime > e.Time) e = e with { ValueTime = p.AfterTime };
+        if (p.AfterPastCut) e = e with { After = RawValue.NotReadValue };
         // primary (richest) source first, then the others in arrival order
         var sources = p.Sources.Distinct().OrderBy(SourceNames.RankOf).ToList();
         return new FusedEvent(e, sources, p.Count);
@@ -151,6 +206,11 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
         bool sameSource = !p.Reporters.Add(e.Source);
         p.Sources.Add(e.Source);
         p.Sources.AddRange(e.AlsoFrom);
+        bool latest = e.Time >= p.LastTime;
+        if (latest) p.LastTime = e.Time;
+        p.Burst |= IsValueBurst(e);
+        bool keepAfter = p.Burst && (!latest || !IsReadValue(e.After)) && IsReadValue(m.After);
+        if (!keepAfter && e.After != null) p.AfterTime = e.Time;
         if (sameSource) p.Count += Math.Max(1, e.Count); // a repeat from the same source = coalesced; another source = fused (same fact)
         p.AnyComplete |= e.PartialReason == null;
 
@@ -179,7 +239,9 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
                 Url = s.Url ?? o.Url,
             },
             Before = m.Before ?? e.Before,
-            After = e.After ?? m.After,
+            // a burst ends with the latest value read: an earlier report arriving late, or a report without the
+            // value, does not replace it
+            After = keepAfter ? m.After : e.After ?? m.After,
             PartialReason = m.PartialReason ?? e.PartialReason,
             Payload = payload,
         };

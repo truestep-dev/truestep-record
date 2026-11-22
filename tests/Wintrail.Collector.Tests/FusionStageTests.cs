@@ -53,6 +53,112 @@ public class FusionStageTests
         Assert.Equal(new RawValue.Plain("v5"), e.Event.After);
     }
 
+    private static RawEvent Typed(int ms, string? before, string after, string source = SourceNames.Uia) =>
+        Ev(source, ms, "value_change", new RawSubject("Element") { Ref = "e18" }) with
+        {
+            Before = before == null ? null : new RawValue.Plain(before), After = after.Length == 0 ? RawValue.EmptyValue : new RawValue.Plain(after),
+        };
+
+    /// <summary>The states a field passes through while it is typed are prefixes of the final value ("MyNumber
+    /// 1234567890" on the way to a 12-digit My Number, "sato@e" on the way to an address) that no masking rule can
+    /// recognise: a typing burst is one event with the value before it and the value it ended with.</summary>
+    [Fact]
+    public void ATypingBurstKeepsOnlyTheValueBeforeAndTheFinalValue()
+    {
+        var f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500));
+        var outp = new List<FusedEvent>();
+        string[] states = ["MyNumber ", "MyNumber 1234567890", "MyNumber 123456789018 sato@e", "MyNumber 123456789018 sato@example.com"];
+        string before = "INV-2026-0042";
+        for (int i = 0; i < states.Length; i++)
+        {
+            outp.AddRange(f.Push(Typed(i * 320, before, states[i])));     // farther apart than the fusion window
+            before = states[i];
+        }
+        outp.AddRange(f.FlushExpired(T0.AddMilliseconds(960 + 1400)));   // the burst may still go on
+        Assert.Empty(outp);
+        outp.AddRange(f.FlushExpired(T0.AddMilliseconds(960 + 1600)));
+        var e = Assert.Single(outp);
+        Assert.Equal(new RawValue.Plain("INV-2026-0042"), e.Event.Before);
+        Assert.Equal(new RawValue.Plain("MyNumber 123456789018 sato@example.com"), e.Event.After);
+        Assert.Equal(T0, e.Event.Time);                                  // dated at its start, like every coalesced event
+        Assert.Equal(4, e.Count);
+        Assert.Equal("MyNumber [my-number] [email]", PrivacyFilter.RedactValue(((RawValue.Plain)e.Event.After!).Text));
+    }
+
+    [Fact]
+    public void ATypingBurstEndsAtAPauseAtItsLimitAndAtTheValueWindowsEdge()
+    {
+        // a pause longer than the gap: two events
+        var f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500));
+        var paused = new List<FusedEvent>();
+        paused.AddRange(f.Push(Typed(0, "", "12")));
+        paused.AddRange(f.Push(Typed(1600, "12", "1234")));
+        paused.AddRange(f.FlushAll());
+        Assert.Equal(["12", "1234"], paused.Select(x => ((RawValue.Plain)x.Event.After!).Text));
+
+        // a field that keeps changing is still written after MaxBurst
+        f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500)) { MaxBurst = TimeSpan.FromSeconds(2) };
+        var outp = new List<FusedEvent>();
+        for (int i = 0; i <= 10; i++) outp.AddRange(f.Push(Typed(i * 500, null, "t" + i)));
+        outp.AddRange(f.FlushAll());
+        Assert.Equal(["t4", "t9", "t10"], outp.Select(x => ((RawValue.Plain)x.Event.After!).Text));
+
+        // never across the value window's end: what was typed after it is not dated inside it
+        var end = T0.AddMilliseconds(500);
+        f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500)) { ValueWindowAt = t => t < end };
+        f.Push(Typed(0, "", "a"));
+        f.Push(Typed(400, "a", "ab"));
+        f.Push(Typed(800, "ab", "abc"));
+        f.Push(Typed(1100, "abc", "abcd"));
+        var parts = f.FlushAll();
+        Assert.Equal(["ab", "abcd"], parts.Select(x => ((RawValue.Plain)x.Event.After!).Text));
+        Assert.Equal(T0.AddMilliseconds(800), parts[1].Event.Time);
+        Assert.Equal(T0.AddMilliseconds(400), parts[0].Event.ValueTime);  // the privacy filter checks the window then too
+
+        // nor across a lock (the window's end is applied only when the lock is written, after the burst): a value the
+        // burst took from after the lock is not kept
+        bool Locks(RawEvent e) => e.Verb == "session_lock";
+        var session = new RawSubject("Session");
+        f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500)) { CutsBursts = Locks };
+        f.Push(Typed(0, "", "a"));
+        f.Push(Typed(400, "a", "ab"));
+        f.Push(Ev(SourceNames.Session, 600, "session_lock", session));
+        f.Push(Typed(800, "ab", "abc"));
+        Assert.Equal(["ab", null, "abc"], f.FlushAll().Select(x => (x.Event.After as RawValue.Plain)?.Text));
+        f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500)) { CutsBursts = Locks };
+        f.Push(Typed(0, "", "a"));
+        f.Push(Typed(800, "a", "ab"));
+        f.Push(Ev(SourceNames.Session, 600, "session_lock", session));  // reported after the change that followed it
+        var cut = f.FlushAll();
+        Assert.Equal(RawValue.NotReadValue, cut[0].Event.After);
+    }
+
+    [Fact]
+    public void ATypingBurstHoldsLaterEventsAndKeepsItsLatestReadValue()
+    {
+        var f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500));
+        var outp = new List<FusedEvent>();
+        outp.AddRange(f.Push(Typed(0, "", "s")));
+        outp.AddRange(f.Push(Ev(SourceNames.Input, 100, "click", new RawSubject("Element") { Ref = "e2" })));
+        outp.AddRange(f.Push(Typed(1000, "s", "sato")));
+        // a report of the same change without the value (a source that did not read it), and a late report of an
+        // earlier state: neither replaces the latest value read
+        outp.AddRange(f.Push(Typed(1100, null, "x", SourceNames.WinEvent) with { After = RawValue.NotReadValue }));
+        outp.AddRange(f.Push(Typed(900, "s", "sat", SourceNames.WinEvent)));
+        outp.AddRange(f.FlushExpired(T0.AddMilliseconds(2000)));
+        Assert.Empty(outp);                                              // the click waits for the burst before it
+        outp.AddRange(f.FlushExpired(T0.AddMilliseconds(2700)));
+        Assert.Equal(["value_change", "click"], outp.Select(x => x.Event.Verb));
+        Assert.Equal(new RawValue.Plain("sato"), outp[0].Event.After);
+
+        // values that were not read keep the fusion window: no burst
+        f = new FusionStage(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(1500));
+        var masked = Ev(SourceNames.Uia, 0, "value_change", new RawSubject("Element") { Ref = "e18" }) with { After = new RawValue.Masked("string", 3) };
+        f.Push(masked);
+        f.Push(masked with { Time = T0.AddMilliseconds(400) });
+        Assert.Equal(2, f.FlushAll().Count);
+    }
+
     [Fact]
     public void EventsOutsideTheWindowOrAboutOtherSubjectsStaySeparate()
     {

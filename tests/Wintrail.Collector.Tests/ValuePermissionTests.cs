@@ -185,6 +185,14 @@ public sealed class ValuePermissionTests : IDisposable
     [InlineData("1234 5678 9018", "[my-number]")]
     [InlineData("123456789012", "123456789012")]                  // wrong check digit
     [InlineData("tel 03-1234-5678 mail a.b@example.co.jp", "tel 03-1234-5678 mail [email]")]
+    // on the way to an address or a card / My Number written in groups of four
+    [InlineData("MyNumber [my-number] sato@e", "MyNumber [my-number] [email]")]
+    [InlineData("mail sato@", "mail [email]")]
+    [InlineData("card 4111 1111 1112", "card [number]")]
+    [InlineData("1234-5678-9", "[number]")]
+    [InlineData("4111 1111 1112 1000", "[number]")]                // no valid check digit: still a card's shape
+    [InlineData("INV-2026-0042-0001", "INV-2026-0042-0001")]        // glued to letters: an invoice number
+    [InlineData("2026 2027", "2026 2027")]                          // two groups only
     public void ValueTextMasksOnlyCardsMyNumbersAndEmails(string input, string expected) =>
         Assert.Equal(expected, PrivacyFilter.RedactValue(input));
 
