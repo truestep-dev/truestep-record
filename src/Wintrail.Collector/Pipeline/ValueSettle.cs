@@ -7,91 +7,113 @@ namespace Wintrail.Collector.Pipeline;
 /// event — the events, their order, causes and lineage are the fusion stage's — it only replaces values that are not
 /// settled with <c>NotRead</c>:
 /// <list type="bullet">
-/// <item>A <c>value_change</c> whose value would be written as text (<see cref="KeepsText"/>: inside the value window)
-/// is held until it is decided: <b>settled</b> when no further <c>value_change</c> of the same field (process + subject)
-/// comes within <see cref="Gap"/> of it, or the focus leaves the field first (a focus on another element of the
-/// process, a foreground change); <b>not settled</b> when the next change of the field comes within the gap, or a cut
-/// (<see cref="Cut"/>: the window's end, a lock, a pause, the stop) comes first.</item>
+/// <item>An event whose value would be written as text (<see cref="Holds"/>: a <c>value_change</c>, <c>name_change</c>
+/// or <c>text_change</c> with a value read as text, inside the value window) is held until it is decided:
+/// <b>settled</b> when the event time has passed its time by more than <see cref="Gap"/> with no further change of the
+/// same field (process + element + verb) in between; <b>not settled</b> when the next change of the field came within
+/// the gap, or a cut (<see cref="Cut"/>: the window's end, a lock, a pause, the stop) came first.</item>
+/// <item>The event time is driven only by what the fusion stage releases (in time order) and by its watermark
+/// (<see cref="Advance"/>: nothing older can still come) — never by the recorder's own events (they carry the wall
+/// clock) or the wall clock itself, so a backlog or a health tick never settles a value early.</item>
+/// <item>A change of the field that comes out of order (not later than one already seen) is never settled.</item>
 /// <item>The value after is text only when settled; the value before only when it is the field's last settled value
-/// (or the field had no value change at all before: its value from before the recording saw it).</item>
+/// (or the field had no change at all before: its value from before the recording saw it).</item>
 /// <item>Everything else passes unchanged and at once — unless a held value is before it: events are released in the
-/// order they came, so a held value holds the events after it too (at most <see cref="Gap"/> of wall time).</item>
+/// order they came, so a held value holds the events after it too.</item>
 /// </list>
 /// Single-threaded (the pipeline's consumer).
 /// </summary>
-public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap = null)
+public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap = null, Func<RawEvent, string>? fieldOf = null)
 {
-    /// <summary>A value is settled when no change of its field follows within this time (event time), and held at most
-    /// this long (wall time) for the decision.</summary>
+    /// <summary>A value is settled when the event time passes it by more than this with no change of its field. Fusion
+    /// dates a coalesced event at its first report (later ones within 300 ms join it), so the gap after the last
+    /// keystroke the event stands for can be as short as about 1.2 s.</summary>
     public TimeSpan Gap { get; } = gap ?? TimeSpan.FromMilliseconds(1500);
 
     /// <summary>Whether the privacy filter would write a value of this event as text (the value window).</summary>
     public Func<FusedEvent, bool> KeepsText { get; } = keepsText;
 
-    private sealed class Item(FusedEvent f, DateTimeOffset arrived, string? field)
+    /// <summary>The verbs whose value is a field's content.</summary>
+    public static readonly IReadOnlySet<string> ValueVerbs = new HashSet<string> { "value_change", "name_change", "text_change" };
+
+    private readonly Func<RawEvent, string> _fieldOf = fieldOf ?? (e => e.Subject.Key);
+
+    private sealed class Item(FusedEvent f, string? field)
     {
-        public FusedEvent Event = f;
-        public readonly DateTimeOffset Arrived = arrived;
-        /// <summary>The field of a held value change; null = passes as it is.</summary>
+        public readonly FusedEvent Event = f;
+        /// <summary>The field of a held value; null = passes as it is.</summary>
         public readonly string? Field = field;
         public bool? Settled = field == null ? true : null;
     }
 
+    /// <summary>Per field: its last settled value (null: none known) and the latest time of a change seen.</summary>
+    private sealed record FieldState(string? Settled, DateTimeOffset Latest);
+
     private readonly Queue<Item> _queue = new();
-    private readonly Dictionary<string, string> _lastSettled = [];
-    private readonly HashSet<string> _seen = [];
+    private readonly LruCache<string, FieldState> _fields = new(10_000);
+    private DateTimeOffset _clock = DateTimeOffset.MinValue;
 
     public int Held => _queue.Count;
 
-    private static string FieldOf(RawEvent e) => $"{e.App?.Pid}|{e.Subject.Key}";
+    /// <summary>The event time the stage has seen up to (from fusion's releases and watermark).</summary>
+    public DateTimeOffset Clock => _clock;
+
+    private string FieldOf(RawEvent e) => $"{e.App?.Pid}|{e.Verb}|{_fieldOf(e)}";
 
     private static bool IsReadText(RawValue? v) => v is RawValue.Plain { IsPassword: false } or RawValue.Empty;
 
-    /// <summary>A value change whose value would be written as text: held until it is decided.</summary>
+    /// <summary>A value that would be written as text: held until it is decided.</summary>
     public bool Holds(FusedEvent f) =>
-        f.Event.Verb == "value_change" && (IsReadText(f.Event.After) || f.Event.Before is RawValue.Plain { IsPassword: false }) && KeepsText(f);
+        ValueVerbs.Contains(f.Event.Verb) && (f.Event.After is RawValue.Plain { IsPassword: false } || f.Event.Before is RawValue.Plain { IsPassword: false })
+        && KeepsText(f);
 
-    /// <summary>Adds a fused event; returns the events that can be written now, in the order they came.</summary>
-    public IReadOnlyList<FusedEvent> Push(FusedEvent f, DateTimeOffset now)
+    /// <summary>Adds an event; returns the events that can be written now, in the order they came.
+    /// <paramref name="fromFusion"/>: released by the fusion stage (its time drives the event time); false for the
+    /// recorder's own events, which only keep their place in the order.</summary>
+    public IReadOnlyList<FusedEvent> Push(FusedEvent f, bool fromFusion = true)
     {
         var e = f.Event;
-        foreach (var x in _queue)
-        {
-            if (x.Settled != null) continue;
-            var held = x.Event.Event;
-            if (e.Verb == "value_change" && FieldOf(e) == x.Field)
-                x.Settled = e.Time - held.Time > Gap;                     // the next change of the field
-            else if (e.Time - held.Time > Gap)
-                x.Settled = true;                                          // later than the gap: nothing came in it
-            else if (e.Verb == "foreground" || e.Verb == "focus" && e.App?.Pid == held.App?.Pid && e.Subject.Key != held.Subject.Key)
-                x.Settled = true;                                          // the focus left the field
-        }
         string? field = null;
-        if (e.Verb == "value_change")
+        bool outOfOrder = false;
+        if (ValueVerbs.Contains(e.Verb) && e.App != null)
         {
-            if (Holds(f)) field = FieldOf(e);
-            else Seen(FieldOf(e), null);
+            var key = FieldOf(e);
+            var state = _fields.GetValueOrDefault(key);
+            outOfOrder = state != null && e.Time <= state.Latest
+                || _queue.Any(x => x.Field == key && x.Event.Event.Time >= e.Time);
+            foreach (var x in _queue)
+                if (x.Settled == null && x.Field == key && e.Time > x.Event.Event.Time)
+                    x.Settled = e.Time - x.Event.Event.Time > Gap;       // the next change of the field
+            if (Holds(f)) field = key;
+            else Note(key, null, e.Time);                                // a value not kept as text: nothing settled
         }
-        _queue.Enqueue(new Item(f, now, field));
-        return Release(now);
+        var item = new Item(f, field);
+        if (field != null && outOfOrder) item.Settled = false;            // a late report of an earlier state
+        _queue.Enqueue(item);
+        if (fromFusion && e.Time > _clock) _clock = e.Time;
+        return Release();
     }
 
-    /// <summary>Decides the values held longer than <see cref="Gap"/> (settled) and returns what can be written.</summary>
-    public IReadOnlyList<FusedEvent> Tick(DateTimeOffset now) => Release(now);
+    /// <summary>Fusion's watermark: nothing older than <paramref name="eventTime"/> can still be released.</summary>
+    public IReadOnlyList<FusedEvent> Advance(DateTimeOffset eventTime)
+    {
+        if (eventTime > _clock) _clock = eventTime;
+        return Release();
+    }
 
     /// <summary>A cut (the value window's end, a lock, a pause, the stop): the values not yet decided are not settled.
     /// Returns everything held.</summary>
     public IReadOnlyList<FusedEvent> Cut()
     {
         foreach (var x in _queue) x.Settled ??= false;
-        return Release(DateTimeOffset.MinValue);
+        return Release();
     }
 
-    private List<FusedEvent> Release(DateTimeOffset now)
+    private List<FusedEvent> Release()
     {
         var outp = new List<FusedEvent>();
         foreach (var x in _queue)
-            if (x.Settled == null && now - x.Arrived > Gap) x.Settled = true;
+            if (x.Settled == null && _clock - x.Event.Event.Time > Gap) x.Settled = true;
         while (_queue.TryPeek(out var head) && head.Settled != null)
         {
             _queue.Dequeue();
@@ -104,26 +126,24 @@ public sealed class ValueSettle(Func<FusedEvent, bool> keepsText, TimeSpan? gap 
     {
         var e = x.Event.Event;
         var field = x.Field!;
+        var state = _fields.GetValueOrDefault(field);
         var before = e.Before;
-        if (before is RawValue.Plain { IsPassword: false } b && _seen.Contains(field)
-            && !(_lastSettled.TryGetValue(field, out var last) && last == b.Text))
+        if (before is RawValue.Plain { IsPassword: false } b && state != null && state.Settled != b.Text)
             before = RawValue.NotReadValue;
         var after = e.After;
-        if (x.Settled == true) Seen(field, after switch { RawValue.Plain p => p.Text, RawValue.Empty => "", _ => null });
+        if (x.Settled == true) Note(field, after switch { RawValue.Plain p => p.Text, RawValue.Empty => "", _ => null }, e.Time);
         else
         {
-            Seen(field, null);
+            Note(field, null, e.Time);
             if (IsReadText(after)) after = RawValue.NotReadValue;
         }
         return ReferenceEquals(before, e.Before) && ReferenceEquals(after, e.After) ? x.Event : x.Event with { Event = e with { Before = before, After = after } };
     }
 
-    /// <summary>Notes a value change of a field and, when settled, its value (null: none known now).</summary>
-    private void Seen(string field, string? settled)
+    /// <summary>Notes a change of a field: its settled value (null: none known now) and its time.</summary>
+    private void Note(string field, string? settled, DateTimeOffset t)
     {
-        if (_seen.Count > 10_000) { _seen.Clear(); _lastSettled.Clear(); }
-        _seen.Add(field);
-        if (settled != null) _lastSettled[field] = settled;
-        else _lastSettled.Remove(field);
+        var old = _fields.GetValueOrDefault(field);
+        _fields.Set(field, new FieldState(settled, old != null && old.Latest > t ? old.Latest : t), out _);
     }
 }

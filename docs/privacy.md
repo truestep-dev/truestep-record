@@ -126,19 +126,25 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
 * **Only settled values.** While a field is typed in, its value passes through prefixes of the final value
   ("MyNumber 1234567890" is 10 of a My Number's 12 digits, "sato@e" is the start of an address), which the value rule
   cannot recognise as what they will become. So inside the window a typed value is written as text only once it is
-  **settled**: no further change of the same field (same application process and element) came within **1.5 s**, or
-  the focus left the field first (another element of the application, or another window, came to the front). The
-  events themselves are not changed — every `value_change` is written, with its time, its cause and its lineage —
-  only a value that is not settled is written as *not read*:
+  **settled**: no further change of the same field (same application process, element and kind of change — a value
+  change, or a name change of an edit / document element whose name is its content) came within **1.5 s** of event
+  time. Moving the focus away does not settle a value (focus moves briefly while typing); the time does. The 1.5 s
+  are counted from the time an event is dated at, its first report: changes within 300 ms are one event, so the gap
+  after the last keystroke it stands for can be about 1.2 s. The events themselves are not changed — every
+  `value_change` is written, with its time, its cause and its lineage — only a value that is not settled is written
+  as *not read*:
   * the value after is text only when settled; the value before is text only when it is the field's last settled
     value (or the field had no change at all before, inside or outside the window: its value from before);
   * a change of the field within 1.5 s (typing, Enter or an IME commit followed by more typing, Delete, Ctrl+Z, a paste
-    followed by typing) makes the value before it *not read*;
+    followed by typing) makes the value before it *not read*; a change reported out of order (not later than one
+    already seen for the field) is never settled;
   * a **cut** settles nothing: when the window ends (expiry, `wintrail values --stop`, a renewal), at a lock, sign-out
     or sleep, at a pause and at the recording's stop, a value whose 1.5 s had not passed is written as *not read*. So
     **the last value typed within 1.5 s before a cut may be unrecorded**.
-  * A value change that would be written as text is held for this decision (at most 1.5 s), and the events after it
-    with it, so the file stays in order; nothing outside the window is held.
+  * A value change that would be written as text is held for this decision, and the events after it with it, so the
+    file stays in order; nothing outside the window is held. The time that decides is the events' own (how far the
+    recorder has written events, or knows that none older can still come), never the clock of the recorder's own
+    events (health reports, marks) — so a value is held about 1.5 s after the fusion stage's own 1.5 s hold.
   * What is **not** covered: a pause of more than 1.5 s in the middle of a value writes the value at the pause. The
     value rule then still masks an e-mail address begun (`sato@`, `sato@e`, `sato@example.` → `[email]`; at least two
     characters before the `@` and only letters after it, so `react@18.3.1` and `3@100円` stay), but **not** a part of

@@ -47,12 +47,12 @@ public class ValueSettleTests
     }
 
     private static async Task<(List<JsonObject> all, List<string> lines)> Record(IEnumerable<RawEvent> events, ValuePermission? window = null,
-        DateTimeOffset? pausedSince = null, bool browser = false)
+        DateTimeOffset? pausedSince = null, bool browser = false, TimeSpan? health = null, DateTimeOffset? clockFrom = null)
     {
         window ??= Window(T0.AddMinutes(-1), TimeSpan.FromMinutes(10));
         var src = new ScriptedSource(events.ToList());
         // a pause noticed once everything is in, while the clock is past its start
-        var now = pausedSince is { } ps ? ps.AddSeconds(1) : T0;
+        var now = clockFrom ?? (pausedSince is { } ps ? ps.AddSeconds(1) : T0);
         var sw = new StringWriter();
         using (var jsonl = new JsonlWriter(sw))
         {
@@ -68,6 +68,7 @@ public class ValueSettleTests
                 IsPaused = () => pausedSince != null && src.Written.IsCompleted,
                 PausedSince = () => pausedSince,
                 Clock = () => now = now.AddMilliseconds(100),
+                HealthInterval = health ?? TimeSpan.FromMinutes(1),
             }, jsonl).RunUntilAsync(src.Written);
         }
         var lines = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList();
@@ -103,6 +104,20 @@ public class ValueSettleTests
         Assert.Equal("NotRead", Kind(changes[^1]["before"]));               // the state before it was not settled
         Assert.Equal("", Text(changes[0]["before"]));                       // the field's value before it was typed in
         Assert.DoesNotContain(lines, l => l.Contains("\"12345678901\"") || l.Contains("\"1234567890\""));
+    }
+
+    /// <summary>Health ticks during typing (the recorder's events, stamped with the wall clock, which runs ahead of the
+    /// held events' time) settle nothing.</summary>
+    [Fact]
+    public async Task HealthTicksDuringTypingSettleNothing()
+    {
+        var events = Typing(0, "", "1234567890");
+        var (all, lines) = await Record([.. events, Later(9)], health: TimeSpan.Zero, clockFrom: T0.AddSeconds(1.6));
+        Assert.Contains(all, o => (string?)o["verb"] == "source_health");
+        var changes = Changes(all);
+        Assert.Equal(events.Count, changes.Count);
+        Assert.All(changes.SkipLast(1), c => Assert.Equal("NotRead", Kind(c["after"])));
+        Assert.Equal("1234567890", Text(changes[^1]["after"]));
     }
 
     [Theory]
@@ -218,35 +233,92 @@ public class ValueSettleTests
 
     private static FusedEvent F(RawEvent e) => new(e, [e.Source], 1);
 
+    private static FusedEvent Health(DateTimeOffset wall) =>
+        new(new RawEvent(SourceNames.Recorder, wall, "source_health", new RawSubject("Source") { Name = "Uia" }) { Payload = new JsonObject { ["kind"] = "SourceHealth" } }, [SourceNames.Recorder], 1);
+
     [Fact]
-    public void HeldValuesHoldTheEventsAfterThemAtMostTheGap()
+    public void HeldValuesHoldTheEventsAfterThemUntilTheEventTimePassesTheGap()
     {
         var s = new ValueSettle(_ => true);
-        Assert.Empty(s.Push(F(Typed(0, "", "a")), T0));
-        Assert.Empty(s.Push(F(Later(0.1)), T0.AddMilliseconds(100)));      // behind the held value: waits
-        Assert.Empty(s.Tick(T0.AddMilliseconds(1400)));
-        var outp = s.Tick(T0.AddMilliseconds(1600));                       // the gap passed: settled, both written
+        Assert.Empty(s.Push(F(Typed(0, "", "a"))));
+        Assert.Empty(s.Push(F(Later(0.1))));                                // behind the held value: waits
+        Assert.Empty(s.Advance(T0.AddMilliseconds(1400)));
+        var outp = s.Advance(T0.AddMilliseconds(1600));                    // fusion's watermark passed the gap: settled
         Assert.Equal(["value_change", "title_change"], outp.Select(f => f.Event.Verb));
         Assert.Equal(new RawValue.Plain("a"), outp[0].Event.After);
         // outside the window: nothing is held
         var off = new ValueSettle(_ => false);
-        Assert.Single(off.Push(F(Typed(0, "", "a")), T0));
+        Assert.Single(off.Push(F(Typed(0, "", "a"))));
     }
 
+    /// <summary>The recorder's own events carry the wall clock, ahead of the event time of what fusion still holds: a
+    /// health tick during typing must not settle a value (the next keystroke is still in fusion).</summary>
     [Fact]
-    public void FocusLeavingTheFieldSettlesItsValueAndACutDoesNot()
+    public void TheRecordersOwnEventsDoNotMoveTheEventTime()
     {
         var s = new ValueSettle(_ => true);
-        s.Push(F(Typed(0, "", "ab")), T0);
+        var outp = new List<FusedEvent>();
+        outp.AddRange(s.Push(F(Typed(0, "", "1234"))));                      // released by fusion at wall 1.6 s
+        outp.AddRange(s.Push(Health(T0.AddSeconds(1.7)), fromFusion: false));
+        outp.AddRange(s.Push(F(Typed(0.4, "1234", "12345"))));               // the next keystroke, released later
+        outp.AddRange(s.Cut());
+        Assert.Equal(["value_change", "source_health", "value_change"], outp.Select(f => f.Event.Verb));
+        Assert.Equal(RawValue.NotReadValue, outp[0].Event.After);
+        Assert.Equal(T0, s.Clock - TimeSpan.FromSeconds(0.4));
+    }
+
+    /// <summary>A focus moving away from the field does not settle its value (focus blips while typing are common):
+    /// only the time rule does; a cut does not.</summary>
+    [Fact]
+    public void OnlyTimeSettlesAValueAndACutDoesNot()
+    {
+        var s = new ValueSettle(_ => true);
+        s.Push(F(Typed(0, "", "ab")));
         var focus = new RawEvent(SourceNames.Uia, T0.AddSeconds(0.3), "focus", new RawSubject("Element") { Ref = "e19" }) { App = App };
-        var outp = s.Push(F(focus), T0.AddMilliseconds(300));
+        Assert.Empty(s.Push(F(focus)));                                     // still held
+        var outp = s.Advance(T0.AddSeconds(1.6));
         Assert.Equal(new RawValue.Plain("ab"), outp[0].Event.After);
         // the next change starts from the settled value: its value before is kept
-        s.Push(F(Typed(2, "ab", "abc")), T0.AddSeconds(2));
+        s.Push(F(Typed(2, "ab", "abc")));
         var cut = s.Cut();
         Assert.Equal((new RawValue.Plain("ab"), RawValue.NotReadValue), (cut[0].Event.Before, cut[0].Event.After));
         // after a value that was not settled, the value before is not read either
-        s.Push(F(Typed(5, "abc", "abcd")), T0.AddSeconds(5));
+        s.Push(F(Typed(5, "abc", "abcd")));
         Assert.Equal(RawValue.NotReadValue, s.Cut()[0].Event.Before);
+    }
+
+    /// <summary>A change that comes out of order (a late report of an earlier state) is never settled and does not
+    /// decide the value held before it.</summary>
+    [Fact]
+    public void ALateEarlierChangeIsNotSettled()
+    {
+        var s = new ValueSettle(_ => true);
+        var outp = new List<FusedEvent>();
+        outp.AddRange(s.Push(F(Typed(1.0, "abc", "abcd"))));
+        outp.AddRange(s.Push(F(Typed(0.5, "ab", "abc"))));                  // reported late
+        outp.AddRange(s.Advance(T0.AddSeconds(3)));
+        Assert.Equal([new RawValue.Plain("abcd"), RawValue.NotReadValue], outp.Select(f => f.Event.After));
+        // also after the later one was written
+        outp.Clear();
+        outp.AddRange(s.Push(F(Typed(0.8, "abc", "abcX"))));
+        outp.AddRange(s.Advance(T0.AddSeconds(5)));
+        Assert.Equal(RawValue.NotReadValue, Assert.Single(outp).Event.After);
+    }
+
+    /// <summary>The name of an edit / document / value element can be its content (a name_change with the value read):
+    /// held and settled like a value change, per field and verb.</summary>
+    [Fact]
+    public void ANameThatIsTheValueIsSettledToo()
+    {
+        RawEvent Named(double t, string name) =>
+            new(SourceNames.WinEvent, T0.AddSeconds(t), "name_change", Field) { App = App, After = new RawValue.Plain(name) };
+        var s = new ValueSettle(_ => true);
+        var outp = new List<FusedEvent>();
+        outp.AddRange(s.Push(F(Named(0, "sato@e"))));
+        outp.AddRange(s.Push(F(Typed(0.2, "", "x"))));                       // another verb: another field
+        outp.AddRange(s.Push(F(Named(0.4, "sato@example.com"))));
+        outp.AddRange(s.Advance(T0.AddSeconds(3)));
+        Assert.Equal([RawValue.NotReadValue, new RawValue.Plain("x"), new RawValue.Plain("sato@example.com")], outp.Select(f => f.Event.After));
+        Assert.False(new ValueSettle(_ => true).Holds(F(Named(0, "x") with { After = new RawValue.Label("x") })));  // a label: not held
     }
 }

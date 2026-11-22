@@ -66,7 +66,7 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
   when the dialog has closed (or a dialog it opened covers the point) by the time the click is looked up; it was
   recorded on the control underneath. Other dialog kinds (WPF, Office, TaskDialog) are not covered.
 - Value window: a typed value is written as text only once it is settled (no further change of the field within
-  1.5 s, or the focus left it); the states in between — prefixes the value rule cannot recognise, e.g. the first
+  1.5 s; also a name that is an edit's content); the states in between — prefixes the value rule cannot recognise, e.g. the first
   digits of a My Number — are written as not read. Events, causes and lineage are unchanged. The last value typed
   within 1.5 s before the window's end, a lock, a pause or the stop may be unrecorded. An e-mail address begun is
   masked too. A part of a number at a pause of more than 1.5 s is still kept (see docs/privacy.md).

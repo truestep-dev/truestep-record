@@ -76,9 +76,10 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             _ => Interlocked.Increment(ref _channelDropped));
         var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy };
         var privacy = new PrivacyFilter(options.Privacy);
-        var settle = new ValueSettle(privacy.KeepsValueText, options.ValueSettleGap);
         var linker = new LineageLinker();
         var identity = new ElementAliases(options.Elements);
+        // a field is its element's canonical ref (a web element seen by UI Automation and by the probe is one field)
+        var settle = new ValueSettle(privacy.KeepsValueText, options.ValueSettleGap, e => e.Subject.Ref is { } r ? identity.CanonicalOf(r) : e.Subject.Key);
         var enabled = new EnabledTracker(identity.AliasesOf);
         var apps = new AppSeenTracker(options.AppVersion);
         var encoder = new EventEncoder(options.RecordingId);
@@ -115,16 +116,14 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { options.Log($"element table: {ex.Message}"); }
         }
         // fused events go through the value settle stage (it holds a value typed in the value window until it is known
-        // to be settled, and the events after it with it); the recorder's own events too, so the order stays
-        void EmitAll(IEnumerable<FusedEvent> fs)
+        // to be settled, and the events after it with it); the recorder's own events too, so the order stays — but only
+        // fusion's events move its event time (the recorder's carry the wall clock)
+        void EmitAll(IEnumerable<FusedEvent> fs, bool fromFusion = true)
         {
-            DateTimeOffset? now = null;
             foreach (var f in fs)
             {
                 if (EndsValuePermission(f.Event.Verb)) foreach (var s in settle.Cut()) Emit(s); // a lock settles nothing
-                if (settle.Held == 0 && f.Event.Verb != "value_change") { Emit(f); continue; } // nothing held: at once
-                now ??= options.Clock();
-                foreach (var s in settle.Push(f, now.Value)) Emit(s);
+                foreach (var s in settle.Push(f, fromFusion)) Emit(s);
             }
         }
         void Cut() { foreach (var s in settle.Cut()) Emit(s); }
@@ -136,7 +135,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             return fusion.Push(raw);
         }
         void Recorder(string verb, JsonObject payload, string kind = "Recording", string? name = null, DateTimeOffset? at = null, string? subjectRef = null) =>
-            EmitAll(new FusedEvent[] { new(new RawEvent(SourceNames.Recorder, at ?? options.Clock(), verb, new RawSubject(kind) { Name = name, Ref = subjectRef }) { Payload = payload }, [SourceNames.Recorder], 1) });
+            EmitAll([new(new RawEvent(SourceNames.Recorder, at ?? options.Clock(), verb, new RawSubject(kind) { Name = name, Ref = subjectRef }) { Payload = payload }, [SourceNames.Recorder], 1)], fromFusion: false);
         void Health()
         {
             foreach (var s in sources)
@@ -236,6 +235,9 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                         Recorder("recording_state", new JsonObject { ["kind"] = "Recording", ["state"] = p ? "Paused" : "Resumed", ["reason"] = "user" });
                     }
                 }
+                // a session event written at the end of the last tick ended the window: its reason first (the poll
+                // below would see the window gone and call it "stopped")
+                if (endValues != null) { ValuesOff(endValues, now); endValues = null; }
                 if (options.Values != null && now - lastValuesPoll >= TimeSpan.FromSeconds(1))
                 {
                     lastValuesPoll = now;
@@ -255,7 +257,14 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
                 while (_marks.TryDequeue(out var label))
                     if (!paused) Recorder("mark", new JsonObject { ["kind"] = "Mark", ["label"] = label });
                 EmitAll(fusion.FlushExpired(now));
-                if (settle.Held > 0) foreach (var s in settle.Tick(options.Clock())) Emit(s);
+                // the channel is drained: fusion's watermark (what it still holds, or what a source can still report
+                // late) is how far the event time has come
+                if (settle.Held > 0)
+                {
+                    var mark = now - options.ReorderHold;
+                    if (fusion.OldestPending is { } oldest && oldest < mark) mark = oldest;
+                    foreach (var s in settle.Advance(mark)) Emit(s);
+                }
                 if (now - lastHealth >= options.HealthInterval) { lastHealth = now; Health(); WriteElements(options.ElementSaveBatch); }
                 else if (elements?.Pending >= options.ElementSaveBatch) WriteElements(options.ElementSaveBatch);
                 writer.Commit();

@@ -136,6 +136,9 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
 
     public int PendingCount => _pending.Count;
 
+    /// <summary>The time of the oldest event still held (null: none): everything older has been released.</summary>
+    public DateTimeOffset? OldestPending => _pending.Count == 0 ? null : _pending.Min(p => p.FirstTime);
+
     private static FusedEvent ToFused(Pending p)
     {
         var e = p.Merged;

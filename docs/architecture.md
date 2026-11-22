@@ -63,15 +63,18 @@ ISource ─┘        many writers                              one consumer tas
   written before the effects it caused.
 * **ValueSettle** (after fusion, before the privacy filter; `Pipeline/ValueSettle.cs`) decides whether a value typed
   in the value window may be written as text ([privacy.md](privacy.md#value-recording-for-a-limited-time)): a `value_change` whose value
-  the privacy filter would keep as text (`PrivacyFilter.KeepsValueText`) is held until it is *settled* (no change of
-  the same field within 1.5 s of event time, or the focus left the field) or not (the next change came within 1.5 s,
-  or a cut: the window's end, a lock, a pause, the stop). A value that is not settled becomes `NotRead`; a value
-  before is kept only when it is the field's last settled value. It never merges, splits, drops or reorders events:
-  a held value holds the events after it too (at most 1.5 s of wall time), so the file stays in fusion's order. The
-  recorder's own events (`source_health`, `mark`, `values_on` / `values_off`, `recording_state`) go through it as
-  well, but not through fusion: events held by fusion at that moment (the reorder hold, a browser click waiting for
-  its page) can follow them in the file with an earlier time. Readers that need time order sort by `t` (the XES
-  export does).
+  the privacy filter would keep as text (`PrivacyFilter.KeepsValueText`; `value_change`, and `name_change` /
+  `text_change` with a value read as text) is held until it is *settled* (no change of the same field — process,
+  canonical element ref, verb — within 1.5 s of event time) or not (the next change came within 1.5 s, it came out of
+  order, or a cut: the window's end, a lock, a pause, the stop). Event time is driven only by what fusion releases
+  and, when the channel is drained, by fusion's watermark (its oldest held event, or the clock minus the reorder
+  hold) — never by the recorder's own events or the wall clock directly. A value that is not settled becomes
+  `NotRead`; a value before is kept only when it is the field's last settled value. It never merges, splits, drops or
+  reorders events: a held value holds the events after it too, so the file stays in fusion's order. The recorder's
+  own events (`source_health`, `mark`, `values_on` / `values_off`, `recording_state`) go through it as well (keeping
+  their place), but not through fusion: events held by fusion at that moment (the reorder hold, a browser click
+  waiting for its page) can follow them in the file with an earlier time. Readers that need time order sort by `t`
+  (the XES export does).
 * **ElementAliases** (between fusion and the privacy filter) gives a web element seen by UI Automation and by the
   browser probe one ref ([browser.md](browser.md#one-element-identity)): it learns the probe's tabs and DOM elements as
   raw events enter the pipeline, maps each browser window to the tab it shows, matches UI Automation elements of web

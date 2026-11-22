@@ -396,7 +396,7 @@ public sealed class ValuePermissionTests : IDisposable
         { Payload = new JsonObject { ["kind"] = "Session" } };
         // stopped once the lock has ended the window (while recording, not by the stop)
         var events = await Run(permission, sink => sink.WhenWritten(WatchedSink.Verb("values_off")),
-            Typed(0.2, "before"), Typed(1.0, "inside"), Typed(2.5, "late"), lockEvent, Typed(4.0, "after"));
+            Typed(0.2, "before"), Typed(0.9, "inside"), Typed(2.5, "late"), lockEvent, Typed(4.0, "after"));
         var verbs = events.Select(e => (string)e["verb"]!).ToList();
         int on = verbs.IndexOf("values_on"), off = verbs.IndexOf("values_off");
         Assert.True(on >= 0 && off > on, string.Join(",", verbs));
