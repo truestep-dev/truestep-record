@@ -3,7 +3,10 @@ using System.Text.Json.Nodes;
 namespace Wintrail.Collector.Pipeline;
 
 /// <summary>A fused event: one fact, possibly reported by several sources and/or coalesced from repeats.</summary>
-public sealed record FusedEvent(RawEvent Event, IReadOnlyList<string> Sources, int Count);
+public sealed record FusedEvent(RawEvent Event, IReadOnlyList<string> Sources, int Count)
+{
+    internal bool TitleNeutralized { get; init; }
+}
 
 /// <summary>
 /// Fusion and coalescing (single-threaded, deterministic; driven by event time, not wall clock):
@@ -95,6 +98,18 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     /// <summary>How long a hook click waits for its page counterpart (see <see cref="WaitForPage"/>).</summary>
     public TimeSpan PageWait { get; init; } = TimeSpan.FromSeconds(3);
 
+    /// <summary>True for a desktop event in a browser window whose title the browser probe has not reported yet (see
+    /// <c>AiTabTitles.AwaitsTitle</c>): re-checked at every flush; such an event (and the ones after it) is held while
+    /// it is true, at most <see cref="TitleWait"/>. Null = no wait.</summary>
+    public Func<RawEvent, bool>? WaitForTitle { get; init; }
+
+    /// <summary>The longest a desktop event waits for its browser window's title (see <see cref="WaitForTitle"/>).</summary>
+    internal static readonly TimeSpan DefaultTitleWait = TimeSpan.FromSeconds(6);
+    public TimeSpan TitleWait { get; init; } = DefaultTitleWait;
+
+    private bool AwaitsTitle(Pending p) =>
+        WaitForTitle != null && !p.Reporters.Contains(SourceNames.Browser) && p.Merged.Source != SourceNames.Browser && WaitForTitle(p.Merged);
+
     private TimeSpan HoldOf(Pending p) =>
         WaitForPage != null && p.Reporters.Count == 1 && !p.Reporters.Contains(SourceNames.Browser)
         && (MouseClicks.Contains(p.Merged.Verb) && WaitForPage(p.Merged) || p.Merged.Verb == "copy" && (WaitForPageCopy ?? WaitForPage)(p.Merged))
@@ -109,7 +124,9 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
         var done = new List<Pending>();
         foreach (var p in _pending.OrderBy(p => p.FirstTime))
         {
-            if (now - p.FirstTime <= HoldOf(p)) break;
+            var age = now - p.FirstTime;
+            if (age <= Hold || age <= HoldOf(p)) break;
+            if (age <= TitleWait && AwaitsTitle(p)) break;
             done.Add(p);
         }
         foreach (var p in done) _pending.Remove(p);
@@ -119,16 +136,66 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     /// <summary>Emits everything (end of recording).</summary>
     public IReadOnlyList<FusedEvent> FlushAll()
     {
-        var all = _pending.OrderBy(p => p.FirstTime).Select(ToFused).ToList();
+        var all = _pending.OrderBy(p => p.FirstTime).Select(Forced).ToList();
         _pending.Clear();
         return all;
+    }
+
+    /// <summary>A forced flush (the value window starts or ends, a pause, a resume, the stop): an event still waiting
+    /// for its browser window's title (<see cref="WaitForTitle"/>) is written with a neutral title — never the raw one,
+    /// which may be an AI chat's conversation title the extension has not reported yet.</summary>
+    private FusedEvent Forced(Pending p)
+    {
+        var f = ToFused(p);
+        return AwaitsTitle(p) ? f with { Event = Untitled(f.Event), TitleNeutralized = true } : f;
+    }
+
+    /// <summary>A browser's name for its windows ("Microsoft Edge"), the executable's name otherwise.</summary>
+    public static string BrowserName(string exe) => Path.GetFileName(exe.Replace('\\', '/')).ToLowerInvariant() switch
+    {
+        "msedge.exe" => "Microsoft Edge",
+        "chrome.exe" => "Google Chrome",
+        "firefox.exe" => "Mozilla Firefox",
+        "brave.exe" => "Brave",
+        "opera.exe" => "Opera",
+        "vivaldi.exe" => "Vivaldi",
+        var other => Path.GetFileNameWithoutExtension(other),
+    };
+
+    /// <summary>An event of a browser window without its window title: the application's title, a window's name and a
+    /// title change's new title become the browser's name, and the name of the path's first step (the browser's root
+    /// pane, named after the page) is dropped.</summary>
+    public static RawEvent Untitled(RawEvent e)
+    {
+        if (e.App is not { } app) return e;
+        var neutral = BrowserName(app.Exe);
+        var s = e.Subject;
+        if (s.Kind is "Window" or "Dialog" && s.Name != null) s = s with { Name = neutral };
+        if (s.Path != null && s.Kind == "Element")
+        {
+            if (Wintrail.Schema.ElementPath.tryParse(s.Path) is { } parsed && parsed.Value is { IsEmpty: false } steps)
+            {
+                var first = steps.Head;
+                var list = Microsoft.FSharp.Collections.ListModule.OfSeq(
+                    new[] { new Wintrail.Schema.PathStep(first.controlType, first.automationId, null, first.className, first.index) }.Concat(steps.Tail));
+                s = s with { Path = Wintrail.Schema.ElementPath.render(list) };
+            }
+            else s = s with { Path = null };
+        }
+        return e with
+        {
+            App = app with { Title = app.Title == null ? null : neutral },
+            Subject = s,
+            After = e.Verb == "title_change" && e.After is RawValue.Label ? new RawValue.Label(neutral) : e.After,
+            Before = e.Verb == "title_change" && e.Before is RawValue.Label ? new RawValue.Label(neutral) : e.Before,
+        };
     }
 
     /// <summary>Pausing: emits what happened before <paramref name="cutoff"/> and discards what is still held from that
     /// moment on (the recorder notices a pause up to a second late). Returns the number discarded in <paramref name="dropped"/>.</summary>
     public IReadOnlyList<FusedEvent> FlushBefore(DateTimeOffset cutoff, out int dropped)
     {
-        var before = _pending.Where(p => p.FirstTime < cutoff).OrderBy(p => p.FirstTime).Select(ToFused).ToList();
+        var before = _pending.Where(p => p.FirstTime < cutoff).OrderBy(p => p.FirstTime).Select(Forced).ToList();
         dropped = _pending.Count - before.Count;
         _pending.Clear();
         return before;
@@ -217,7 +284,9 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
         {
             Verb = other.Verb, // the hook classifies with the system's double-click time and rectangle
             Time = other.Time,
-            App = page.App is { } a ? a with { Title = a.Title ?? other.App?.Title } : other.App,
+            // The probe's click can omit the page title. Keep the browser name instead of copying an unverified
+            // desktop title into a browser event, which does not go through the desktop title rules.
+            App = page.App is { Title: null } a && other.App?.Title != null ? a with { Title = BrowserName(a.Exe) } : page.App,
             Subject = page.Subject with
             {
                 AncestorRefs = aliases.Where(x => x != page.Subject.Ref).Distinct().ToList(),

@@ -57,7 +57,10 @@ internal static class ReplayOs
         return (name, name == null ? 0 : Win.Root(Win.FromPoint(ci.ptScreenPos.X, ci.ptScreenPos.Y)));
     }
 
-    /// <summary>The system icons loaded at a size and drawn as pictures (<see cref="DialogFacts.NearestIcon"/>), per size.</summary>
+    /// <summary>The system icons loaded at a size and drawn as pictures (<see cref="DialogFacts.NearestIcon"/>), per size:
+    /// each icon from every place Windows keeps one, as "&lt;name&gt;@&lt;source&gt;" (a message box does not have to show
+    /// the very icon <c>LoadIcon</c> returns: it may show the shell's stock icon, whose picture differs from the user32
+    /// one, or a copy scaled from another size).</summary>
     private static readonly Dictionary<int, List<(string name, uint[] pixels)>> IconPictures = [];
     private static readonly Lock IconLock = new();
 
@@ -67,25 +70,89 @@ internal static class ReplayOs
         {
             if (IconPictures.TryGetValue(size, out var list)) return list;
             list = [];
+            void Add(string name, string source, nint icon, bool destroy)
+            {
+                if (icon == 0) return;
+                try { list.Add(($"{name}@{source}", Picture(icon, size))); }
+                finally { if (destroy) PInvoke.DestroyIcon((HICON)icon); }
+            }
             unsafe
             {
                 foreach (var (id, name) in DialogFacts.SystemIcons)
                 {
-                    // the OEM icon at this size (a copy of ours, destroyed after drawing); else the shared one, scaled
-                    var h = PInvoke.LoadImage(default, (PCWSTR)(char*)id, GDI_IMAGE_TYPE.IMAGE_ICON, size, size, IMAGE_FLAGS.LR_DEFAULTCOLOR);
-                    if (!h.IsNull)
+                    // the shell's stock icon at this size, from its file, and its own large icon
+                    if (DialogFacts.StockIconId(name) is { } siid)
                     {
-                        try { list.Add((name, Picture((nint)h.Value, size))); }
-                        finally { PInvoke.DestroyIcon((HICON)(nint)h.Value); }
+                        Add(name, "stock", StockIcon(siid, size), destroy: true);
+                        Add(name, "stocklarge", StockIconHandle(siid), destroy: true);
                     }
-                    else if (Icons.Value.FirstOrDefault(kv => kv.Value == name).Key is var shared and not 0)
-                        list.Add((name, Picture(shared, size)));
+                    // the scaled-down system icon (comctl32 6; missing in older versions)
+                    Add(name, "scaledown", ScaledDown(id, size), destroy: true);
+                    // the OEM icon at this size (a copy of ours, destroyed after drawing)
+                    var h = PInvoke.LoadImage(default, (PCWSTR)(char*)id, GDI_IMAGE_TYPE.IMAGE_ICON, size, size, IMAGE_FLAGS.LR_DEFAULTCOLOR);
+                    if (!h.IsNull) Add(name, "oem", (nint)h.Value, destroy: true);
+                    // the shared one, drawn scaled
+                    if (Icons.Value.FirstOrDefault(kv => kv.Value == name).Key is var shared and not 0) Add(name, "shared", shared, destroy: false);
                 }
             }
             list.RemoveAll(p => p.pixels.Length == 0);
             if (IconPictures.Count > 16) IconPictures.Clear();
             return IconPictures[size] = list;
         }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SHSTOCKICONINFO
+    {
+        public uint cbSize;
+        public nint hIcon;
+        public int iSysImageIndex;
+        public int iIcon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szPath;
+    }
+
+    private const uint SHGSI_ICONLOCATION = 0, SHGSI_ICON = 0x100, SHGSI_LARGEICON = 0;
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHGetStockIconInfo(uint siid, uint flags, ref SHSTOCKICONINFO info);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHDefExtractIconW(string iconFile, int index, uint flags, out nint large, out nint small, uint iconSize);
+
+    [DllImport("comctl32.dll", CharSet = CharSet.Unicode)]
+    private static extern int LoadIconWithScaleDown(nint hinst, nint name, int cx, int cy, out nint icon);
+
+    /// <summary>A stock icon (SHGetStockIconInfo) extracted from its file at <paramref name="size"/>; 0 when none. The
+    /// caller destroys it.</summary>
+    private static nint StockIcon(uint siid, int size)
+    {
+        try
+        {
+            var info = new SHSTOCKICONINFO { cbSize = (uint)Marshal.SizeOf<SHSTOCKICONINFO>() };
+            if (SHGetStockIconInfo(siid, SHGSI_ICONLOCATION, ref info) != 0 || string.IsNullOrEmpty(info.szPath)) return 0;
+            if (SHDefExtractIconW(info.szPath, info.iIcon, 0, out var large, out var small, (uint)(size | (size << 16))) != 0) return 0;
+            if (small != 0) PInvoke.DestroyIcon((HICON)small);
+            return large;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return 0; }
+    }
+
+    /// <summary>The stock icon's own large icon handle (SHGSI_ICON); 0 when none. The caller destroys it.</summary>
+    private static nint StockIconHandle(uint siid)
+    {
+        try
+        {
+            var info = new SHSTOCKICONINFO { cbSize = (uint)Marshal.SizeOf<SHSTOCKICONINFO>() };
+            return SHGetStockIconInfo(siid, SHGSI_ICON | SHGSI_LARGEICON, ref info) == 0 ? info.hIcon : 0;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return 0; }
+    }
+
+    /// <summary>LoadIconWithScaleDown of a system icon at <paramref name="size"/>; 0 when none. The caller destroys it.</summary>
+    private static nint ScaledDown(int id, int size)
+    {
+        try { return LoadIconWithScaleDown(0, id, size, size, out var h) == 0 ? h : 0; }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return 0; }
     }
 
     /// <summary>The size (pixels per side) of an icon, from its bitmaps (GetIconInfo); 0 when it cannot be read.</summary>
@@ -183,7 +250,7 @@ internal static class ReplayOs
                     int size = IconSizeOf(h) is var n and >= 16 and <= 256 ? n : DialogFacts.IconSize;
                     var distances = DialogFacts.IconDistances(Picture(h, size), SystemPictures(size));
                     var byPicture = DialogFacts.NearestIcon(distances);
-                    if (IconDiagnostics) log?.Invoke(DialogFacts.IconDiagnostic(size, icon != null, distances, icon ?? byPicture));
+                    if (IconDiagnostics) log?.Invoke(DialogFacts.IconDiagnostic(size, icon != null, distances, icon ?? byPicture, DialogFacts.IconSourceDistances(Picture(h, size), SystemPictures(size))));
                     icon ??= byPicture;
                 }
             }

@@ -172,8 +172,10 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
   site's name outside the value window — in the browser probe's events, and in the desktop events of a browser window
   that shows an AI chat tab, in windows under a capture and in the element table (kept inside the window, such rows are
   flagged for the short retention). A browser window is recognised by its title: the recorder keeps, **in memory
-  only**, the raw titles of AI-chat tabs the extension reported (at most 50 per browser, 24 h, all dropped when the
-  extension disconnects); a window title that, without the browser's suffix (" - Microsoft Edge", a profile name,
+  only**, the comparable forms of page titles the extension reported and the site names for AI chat tabs. Per browser, the recorder
+  retains up to 2,000 reported titles and 200 AI chat titles across disconnects, evicting the least recently seen.
+  An evicted AI title also leaves the reported title cache and is treated as unreported until the extension reports
+  it again. A window title that, without the browser's suffix (" - Microsoft Edge", a profile name,
   "and N more pages" / "他 N ページ"), equals one of them is such a tab (both compared redacted, whitespace
   collapsed, at most 200 characters; a title that only starts with one is another page). Beyond the window title,
   the names and titles the desktop sources record of that browser (tab strip items, the root pane "… - Microsoft
@@ -187,11 +189,26 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
   error. Recognising a window as the AI tab is strict: the segment must be a name Chromium makes itself ("Profile 1",
   "Personal", "Work", "[InPrivate]", …) or one the recorder learned from a click both sides reported (compared
   redacted). Titles longer than 200 characters compare by their first 200. The extension's
-  report may arrive after the window's event: it is taken when the report is received, so an event still held for
-  ordering (1.5 s) is recognised; an event older than that keeps the title. Otherwise, a title naming ChatGPT, Claude, Gemini or Copilot is treated the same. **Without the
-  extension, or when the AI chat site is not an allowed domain** (the extension then reports nothing about it), the
-  title of an AI chat tab that names none of these is treated like any other page title — redacted by the title rules
-  only.
+  report may arrive after the window's event (a title a page sets is reported about 1.3 s later, and a desktop source
+  may read the window title well after the event's time): while the extension is connected, a desktop event whose
+  browser window title shows no page title the extension reported (exactly: a reading of it without the browser's
+  suffix, " and N more pages", tab states or a profile Chromium names itself or the recorder learned — not just any
+  segment) waits for it, up to 3 s from when that title was first seen in that window, and the events after it wait
+  with it: an event is written at most 6 s after its time (the 1.5 s ordering hold and the wait, which together are
+  capped at 6 s). A window whose wait ended without the report (a page the extension never reports, such as a site
+  that is not allowed or the browser's own pages) does not wait again for 60 s, also not for its next titles. A title
+  the extension has not reported when its event is written becomes the browser's name ("Microsoft Edge"). That
+  rule covers window titles, tab-strip names, and root pane or document names, including paths filled from the
+  element catalog after fusion. A forced flush while an event is still waiting removes the root step's name.
+  The event rule uses the event's capture time and applies for 7.5 s after disconnect, even if the event is released
+  later. Element-table saves use a 3-minute grace period. They check captions of browser windows at any depth
+  and preserve dialog and Picture-in-picture captions unless they end in a browser suffix. Disconnect history
+  expires after 3 minutes. Title lookups use the matching browser connection's store when available. Otherwise,
+  Brave, Vivaldi, Opera and other Chrome-identifying Chromium browsers use Chrome's title store.
+  Reported non-AI titles follow the normal label redaction rules. Reported AI titles still receive the AI title scrub
+  after the grace periods. A later title report does not rewrite events already saved.
+  Outside the connection and grace periods, previously unseen titles follow the normal label redaction rules,
+  including the fallback for titles naming ChatGPT, Claude, Gemini or Copilot.
 * Not seen (to be verified on Windows): the composer text when Electron clears it before the read (a few ms; then the
   kind is `other` and there is no hash), when it is not exposed as a UIA value, or when a Send click moved the focus
   away from the composer (then it is not read and the send is not confirmed); which answer a Copy button belongs to

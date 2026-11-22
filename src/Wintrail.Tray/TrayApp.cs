@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Win32;
+using Wintrail.Collector.Pipeline;
 using Wintrail.Collector.Recording;
 using Wintrail.Collector.Sources.Desktop.Os;
 using Wintrail.Store;
@@ -22,6 +23,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly TrayLog _log;
     private readonly StartupRegistration _startup;
     private readonly RecorderController _recorder;
+    private volatile Wintrail.Collector.Sources.Lineage.AiTabTitles? _aiTitles;
 
     private readonly NotifyIcon _icon;
     private readonly ContextMenuStrip _menu;
@@ -90,7 +92,7 @@ internal sealed class TrayApp : ApplicationContext
         _valuesStop = ImmediateItem(_t.ValuesStop, (_, _) => StopValues());
         _values.DropDownItems.Add(new ToolStripSeparator());
         _values.DropDownItems.Add(_valuesStop);
-        _context = new ContextAssistant(_store, () => _settingsStore.Load());
+        _context = new ContextAssistant(_store, () => _settingsStore.Load()) { AiTitles = () => _aiTitles };
         _askAi = Item(_t.AskAi, (_, _) => AskAi());
         _startStop = Item(_t.StopRecording, async (_, _) => await StartOrStop());
         _quality = new ToolStripMenuItem { Visible = false };
@@ -133,7 +135,9 @@ internal sealed class TrayApp : ApplicationContext
     {
         var settings = _settingsStore.Load(); // settings are applied whenever recording (re)starts
         if (!settings.MayRecord) throw new InvalidOperationException("recording was not agreed to");
-        return Recorder.TryOpen(_store, settings.ToRecorderConfig(), _log.Write) is { } r ? new RecorderSession(r) : null;
+        if (Recorder.TryOpen(_store, settings.ToRecorderConfig(), _log.Write) is not { } r) return null;
+        _aiTitles = r.AiTitles; // the capture of "Ask an AI" replaces the AI chat titles this recording knows
+        return new RecorderSession(r);
     }
 
     /// <summary>A menu item whose command runs after the click returned (<see cref="MenuCommands.Deferred"/>: a dialog
@@ -334,7 +338,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void RememberContextTarget()
     {
-        try { _contextTarget = ForegroundCapture.FindTarget(Environment.ProcessId); }
+        try { _contextTarget = ForegroundCapture.FindTarget(Environment.ProcessId, privacy: new PrivacyOptions { AiTabTitles = _aiTitles }); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { _contextTarget = null; }
     }
 

@@ -22,6 +22,7 @@ events so it can help you understand where your time goes.
 | **No screenshots** | wintrail has no screen-capture code. It records events from accessibility and application APIs. |
 | **No keystroke contents** | Input is recorded as a *fact* ("key", "click", "paste", or a shortcut such as Ctrl+S), never as typed text. |
 | **Values are not read by default** | Field and cell values are `NotRead` unless you enable value reading; read values are masked (type, length, keyed hash) unless you allowlist the application. Password fields are always masked. |
+| **Values and documents as text only when you ask** | Typed values and document contents are recorded as text only during a value-recording period you start yourself (`wintrail values --for 15`, tray: *Record typed values*; kept 7 days by default) or in applications you allowlisted for values (`--allow-values`, tray settings). Then only settled values, with card / My Number-like numbers and e-mail addresses masked. |
 | **Allowlist** | Nothing is recorded from an application until you allow it (`--allow EXCEL.EXE,...`). File events only for folders you list. Password managers are always excluded. |
 | **Pause** | `wintrail pause` (or the tray menu) stops recording until `wintrail resume`: nothing from the moment of the pause on is written (the recorder notices the flag within a second and discards what it still holds from that moment; sources stop reading the clipboard, values and UI details). |
 | **Purge** | `wintrail purge --yes` deletes every recording *and* the hash key, so old hashes cannot be linked to new data. |
@@ -145,9 +146,10 @@ events (`[#123]`).
 * CLI: `wintrail context --goal "…" --template howto|error|improve [--lang ja|en] [--exclude ids] [--copy]`.
 * MCP: the `context` tool (it can never read the screen or turn on value recording).
 
-Typed values are not included unless you turn on **value recording for a limited time** (tray: *Record typed values* →
-5 / 15 / 30 minutes; `wintrail values --for 15`): it ends by itself and on pause or screen lock, shows in the tray
-icon, and never covers password fields or Outlook. See [docs/context.md](docs/context.md).
+Typed values and document contents are not included unless you turn on **value recording for a limited time**
+(tray: *Record typed values* → 5 / 15 / 30 minutes; `wintrail values --for 15`): then they are recorded as text (kept
+7 days by default; card numbers, My Numbers and e-mail addresses masked). It ends by itself and on pause or screen lock, shows
+in the tray icon, and never covers password fields or Outlook. See [docs/context.md](docs/context.md).
 
 ## Browser extension (Chrome / Edge)
 

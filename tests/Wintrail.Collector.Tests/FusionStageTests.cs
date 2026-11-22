@@ -78,6 +78,17 @@ public class FusionStageTests
     }
 
     [Fact]
+    public void AProbeClickWithNoTitleDoesNotInheritTheRawDesktopTitle()
+    {
+        var fusion = new FusionStage();
+        var edge = new RawApp(3172, "msedge.exe", "Unreported page - Microsoft Edge");
+        var button = new RawSubject("Element") { Ref = "e6", ControlType = "Button" };
+        fusion.Push(Ev(SourceNames.Input, 0, "click", button) with { App = edge });
+        fusion.Push(Ev(SourceNames.Browser, 100, "click", button) with { App = edge with { Title = null } });
+        Assert.Equal("Microsoft Edge", Assert.Single(fusion.FlushAll()).Event.App!.Title);
+    }
+
+    [Fact]
     public void ComPayloadWinsOverUia()
     {
         var f = new FusionStage();
@@ -97,5 +108,23 @@ public class FusionStageTests
         f.Push(Ev(SourceNames.WinEvent, 10, "foreground", new RawSubject("Window") { Ref = "w1" }));
         f.Push(Ev(SourceNames.Uia, 20, "focus", new RawSubject("Element") { Ref = "e1" }));
         Assert.Equal(["focus", "foreground"], f.FlushAll().Select(e => e.Event.Verb));
+    }
+
+    [Fact]
+    public void ADesktopEventWaitsForItsBrowserWindowsTitleAndTheEventsAfterItWithIt()
+    {
+        bool known = false;
+        var f = new FusionStage(hold: TimeSpan.FromMilliseconds(1500)) { WaitForTitle = e => !known && e.App?.Exe == "msedge.exe" };
+        var edge = new RawApp(11940, "msedge.exe", "請求書の読み取り and 1 more page - Profile 1 - Microsoft\u200b Edge");
+        f.Push(new RawEvent(SourceNames.Uia, T0, "value_change", new RawSubject("Element") { Ref = "e2" }) { App = edge });
+        f.Push(Ev(SourceNames.WinEvent, 100, "foreground", new RawSubject("Window") { Ref = "w1" }));
+        Assert.Empty(f.FlushExpired(T0.AddMilliseconds(2000))); // past the hold, the title is not reported yet
+        known = true;                                           // the extension's report arrived
+        Assert.Equal(["value_change", "foreground"], f.FlushExpired(T0.AddMilliseconds(2100)).Select(x => x.Event.Verb));
+        // never longer than TitleWait
+        known = false;
+        f.Push(new RawEvent(SourceNames.Uia, T0.AddSeconds(10), "focus", new RawSubject("Element") { Ref = "e3" }) { App = edge });
+        Assert.Empty(f.FlushExpired(T0.AddSeconds(15)));
+        Assert.Single(f.FlushExpired(T0.AddSeconds(16.1)));
     }
 }

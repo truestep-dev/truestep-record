@@ -417,6 +417,14 @@ public class DesktopLogicTests
         Assert.False(DialogClicks.Applies(null, topNow: 0x1F70168, dialogStillShown: false));
         // the press opened another dialog (owned by this one) that now covers the point
         Assert.True(DialogClicks.Applies(hit, topNow: 0x3C0200, dialogStillShown: true, topOwnedByDialog: true));
+        // the box is still the window under the point but closing (Information / Warning / Error play a sound):
+        // UI Automation finds the list underneath, or nothing — the hook's button wins; the button itself agrees
+        Assert.True(DialogClicks.Contradicts(hit, topNow: hit.Dialog, new ElementInfo { ControlTypeId = 50008, ControlType = "List", AutomationId = "lstUnder", Name = "under" }));
+        Assert.True(DialogClicks.Contradicts(hit, topNow: hit.Dialog, null));
+        Assert.False(DialogClicks.Contradicts(hit, topNow: hit.Dialog, new ElementInfo { ControlTypeId = UiaIds.ButtonType, ControlType = "Button", AutomationId = "2", Name = "OK" }));
+        Assert.False(DialogClicks.Contradicts(hit, topNow: hit.Dialog, new ElementInfo { ControlTypeId = UiaIds.ButtonType, ControlType = "Button", AutomationId = "2" }));
+        Assert.False(DialogClicks.Contradicts(hit, topNow: 0x1F70168, null));        // another window under the point: Applies decides
+        Assert.False(DialogClicks.Contradicts(hit with { Control = 0, ControlClass = null }, topNow: hit.Dialog, null)); // no button seen
 
         var refs = new RefRegistry();
         var d = refs.TopLevel(0x1B103C2, dialog: true);

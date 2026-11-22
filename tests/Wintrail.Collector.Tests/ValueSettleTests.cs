@@ -214,6 +214,41 @@ public class ValueSettleTests
         Assert.InRange(writtenAt!.Value - T0, TimeSpan.FromSeconds(4.6), TimeSpan.FromSeconds(6.5));
     }
 
+    /// <summary>`wintrail values --stop` 2.6 s after the last change, with a source about 0.8 s late: like a lock, the watermark
+    /// up to the window's end settles the value before the rest is cut (the cut used to be taken from the clock when the
+    /// stop was noticed minus the hold and the lag: a value typed 3 s before the stop was written not read).</summary>
+    [Fact]
+    public async Task AUserStopSettlesWhatTheWatermarkSettlesUpToTheWindowsEnd()
+    {
+        var window = Window(T0.AddMinutes(-1), TimeSpan.FromMinutes(10));
+        var now = T0.AddSeconds(0.5);                                         // the change arrives 0.5 s late
+        bool ended = false;
+        var sw = new StringWriter();
+        using (var jsonl = new JsonlWriter(sw))
+        {
+            var watched = new WatchedSink(jsonl);
+            var off = watched.WhenWritten(o => (string?)o["verb"] == "values_off");
+            var source = new ScriptedSource([Typed(0, "", "ACME-42")]);
+            await new RecordingPipeline([source], new PipelineOptions
+            {
+                RecordingId = "rec-test",
+                Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, ValuePermission = window, HashKey = new byte[32] },
+                Values = window,
+                Clock = () =>
+                {
+                    if (!source.Written.IsCompleted) return now;
+                    now = now.AddMilliseconds(100);
+                    if (!ended && now >= T0.AddSeconds(2.6)) { ended = true; window.End(T0.AddSeconds(2.6)); }
+                    return now;
+                },
+                Tick = FastTick,
+            }, watched).RunUntilAsync(off);
+        }
+        var all = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList();
+        Assert.Equal("stopped", (string?)all.Single(o => (string?)o["verb"] == "values_off")["payload"]!["reason"]);
+        Assert.Equal("ACME-42", Text(Assert.Single(Changes(all))["after"]));
+    }
+
     [Theory]
     [InlineData("key", "Enter")]
     [InlineData("key", "Delete")]

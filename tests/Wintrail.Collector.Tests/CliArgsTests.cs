@@ -74,6 +74,31 @@ public class CliArgsTests
         Assert.DoesNotContain("   at ", captured.ToString(), StringComparison.Ordinal); // no stack trace
     }
 
+    [Theory]
+    [InlineData(".\\whoami.exe", "not a relative path")]
+    [InlineData("no-such-program-wintrail", "was not found on PATH")]
+    public void ARefusedThenProgramPrintsOnlyTheReason(string program, string reason)
+    {
+        var home = Directory.CreateTempSubdirectory("wintrail-cli-");
+        var err = Console.Error;
+        var captured = new StringWriter();
+        try
+        {
+            Console.SetError(captured);
+            Assert.Equal(2, Program.Main(["--home", home.FullName, "report", "quality", "--then", program]));
+        }
+        finally
+        {
+            Console.SetError(err);
+            home.Delete(true);
+        }
+        var text = captured.ToString();
+        Assert.Contains(reason, text, StringComparison.Ordinal);
+        Assert.StartsWith("wintrail: --then", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Usage:", text, StringComparison.Ordinal);
+        Assert.Single(text.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
     [Fact]
     public void ADamagedStoreIsACleanError()
     {

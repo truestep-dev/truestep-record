@@ -474,6 +474,13 @@ public sealed partial class InputSource(DesktopContext context) : ISource
         string? partial = null;
         if (context.Ping.IsSlow(pid, context.Clock())) partial = "target_slow";
         else if (!worker.TryRun(c => Resolve.FromPoint(c, x, y, top, context), out res, out var err)) partial = err;
+        // the dialog is still under the point but closing: UI Automation no longer sees its button (it found the window
+        // underneath, or nothing) — the button seen under the press
+        if (DialogClicks.Contradicts(dialog, top, res?.Info))
+        {
+            res = null;
+            return DialogClick(verb, t, dialog!);
+        }
         var topClass = Win.ClassName(top);
         var topRef = context.Refs.TopLevel(top, topClass);
         RawSubject subject;

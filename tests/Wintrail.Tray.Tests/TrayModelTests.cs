@@ -99,9 +99,24 @@ public class TrayMenuStateTests
         foreach (var t in new[] { TrayText.English, TrayText.Japanese })
             foreach (var p in typeof(TrayText).GetProperties().Where(p => p.PropertyType == typeof(string)))
                 Assert.False(string.IsNullOrWhiteSpace((string?)p.GetValue(t)), $"{t.Language}: {p.Name}");
-        Assert.Contains("EXCEL.EXE", TrayText.Japanese.ConsentBody(["EXCEL.EXE"]));
-        Assert.Contains("スクリーンショット", TrayText.Japanese.ConsentBody([]));
-        Assert.Contains("screenshots", TrayText.English.ConsentBody([]));
+        Assert.Contains("EXCEL.EXE", TrayText.Japanese.ConsentBody(["EXCEL.EXE"], false, []));
+        Assert.Contains("スクリーンショット", TrayText.Japanese.ConsentBody([], false, []));
+        Assert.Contains("screenshots", TrayText.English.ConsentBody([], false, []));
+        // the promise is exact: documents and values are recorded only inside a value window the user starts
+        Assert.Contains("value reading for an application in Settings", TrayText.English.ConsentBody([], false, []));
+        Assert.Contains("kept 7 days by default", TrayText.English.ConsentBody([], false, []));
+        Assert.Contains("設定でアプリの値の", TrayText.Japanese.ConsentBody([], false, []));
+        Assert.Contains("既定で 7 日間保存", TrayText.Japanese.ConsentBody([], false, []));
+        // the value-reading setting as it is
+        Assert.Contains("Now: value reading is off.", TrayText.English.ConsentBody([], false, []));
+        Assert.Contains("values are recorded masked", TrayText.English.ConsentBody([], true, []));
+        Assert.Contains("values in SampleOrderApp.exe are recorded as text", TrayText.English.ConsentBody([], true, ["SampleOrderApp.exe"]));
+        Assert.Contains("値の読み取りはオフです", TrayText.Japanese.ConsentBody([], false, []));
+        Assert.Contains("値は伏せ字", TrayText.Japanese.ConsentBody([], true, []));
+        Assert.Contains("SampleOrderApp.exe の値は文字のまま", TrayText.Japanese.ConsentBody([], true, ["SampleOrderApp.exe"]));
+        Assert.DoesNotContain("off now", TrayText.English.ConsentBody([], true, []));
+        Assert.Contains("document contents", TrayText.English.ValuesStarted);
+        Assert.Contains("文書の中身", TrayText.Japanese.ValuesStarted);
     }
 
     [Theory]

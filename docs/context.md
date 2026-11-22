@@ -96,6 +96,8 @@ out. The pack says how many items you left out, never which.
 `--budget` (tokens, estimated like the other text views: about 4 characters per token, one per CJK character;
 default 4000 in the CLI and the tray, 3000 for MCP, 0 = unlimited). Items are dropped lightest first — by the
 template's section weights, older recent actions before newer ones — and each section says how many were left out.
+The application in front and the keyboard focus (one line each) go last whatever the template; the application in
+front is named by its window's latest title (File Explorer: the folder's name, as in a capture).
 A foreground capture you asked for ([below](#the-window-in-front)) is never dropped: once the items of lighter
 sections are gone, it is shortened instead — the outer levels of the window first (its panes, toolbars and groups
 before what is nested in them), at least 15 elements, and a line says how many elements were left out — and only
@@ -132,6 +134,11 @@ UI structure of one window **at that moment**: control types, labels and automat
   of edits and documents and everything inside a document (web page or document text) are content and are not
   shown; runs of such rows become one line (`ListItem ×42`) and are not walked into. While value recording is on
   (and the application is not value-denied), content names are shown too, by the value rule.
+* **Documents.** Outside value recording a document's contents are not recorded as text (unless you allowlisted the
+  application for values), so no pack can show them. Inside a value window you started, a document's text
+  (Notepad's, a document or multi-line edit control's) is a value: it is recorded as text (settled, by the value
+  rule, kept 7 days by default), and packs made later — also after the window — can
+  quote it as a recorded value. Leave such items out with `--exclude` (or uncheck them) when you do not want them sent.
 * **Values.** Typed values are included **only while value recording is on** ([below](#value-recording)), under the
   value policy: never password fields, never applications on the value deny list (Outlook by default), never combo
   boxes or fields whose dropdown is open. Labels are redacted like recorded labels (`~` for the profile, `[email]`,

@@ -311,8 +311,23 @@ public static class DialogFacts
     public const double InfoQuestionMargin = 8;
 
     /// <summary>The distance of a picture to each system icon of the same size (<see cref="Distance"/>), in the order
-    /// given. For <see cref="NearestIcon"/> and the diagnostics log.</summary>
+    /// first given: a name may come with several pictures ("Warning@stock", "Warning@oem": the places Windows keeps an
+    /// icon, which draw differently), the nearest of them counts. For <see cref="NearestIcon"/> and the diagnostics log.</summary>
     public static List<(string name, double distance)> IconDistances(ReadOnlySpan<uint> picture, IReadOnlyList<(string name, uint[] pixels)> systemIcons)
+    {
+        var list = new List<(string name, double distance)>();
+        foreach (var (source, d) in IconSourceDistances(picture, systemIcons))
+        {
+            var name = IconBaseName(source);
+            int i = list.FindIndex(x => x.name == name);
+            if (i < 0) list.Add((name, d));
+            else if (d < list[i].distance) list[i] = (name, d);
+        }
+        return list;
+    }
+
+    /// <summary>The distance of a picture to each system icon picture as given ("Warning@stock"), for the diagnostics log.</summary>
+    public static List<(string name, double distance)> IconSourceDistances(ReadOnlySpan<uint> picture, IReadOnlyList<(string name, uint[] pixels)> systemIcons)
     {
         var list = new List<(string, double)>();
         if (picture.IsEmpty) return list;
@@ -320,6 +335,16 @@ public static class DialogFacts
             if (pixels.Length == picture.Length) list.Add((name, Distance(picture, pixels)));
         return list;
     }
+
+    /// <summary>"Warning@stock" -> "Warning".</summary>
+    public static string IconBaseName(string name) => name.IndexOf('@') is var at and >= 0 ? name[..at] : name;
+
+    /// <summary>The shell's stock icon id (SHGetStockIconInfo) of a system icon: SIID_ERROR, SIID_HELP, SIID_WARNING,
+    /// SIID_INFO.</summary>
+    public static uint? StockIconId(string name) => name switch
+    {
+        "Error" => 80, "Question" => 23, "Warning" => 78, "Information" => 79, _ => null,
+    };
 
     /// <summary>
     /// The system icon a picture shows, when it shows one: a message box does not have to show the very icon handle
@@ -345,10 +370,12 @@ public static class DialogFacts
     }
 
     /// <summary>A diagnostics line (no content: the icon size and the distances) for calibrating the thresholds.</summary>
-    public static string IconDiagnostic(int size, bool byHandle, IReadOnlyList<(string name, double distance)> distances, string? result) =>
+    public static string IconDiagnostic(int size, bool byHandle, IReadOnlyList<(string name, double distance)> distances, string? result,
+        IReadOnlyList<(string name, double distance)>? bySource = null) =>
         $"dialog icon: size={size} byHandle={byHandle} " +
         string.Join(" ", distances.Select(d => $"{d.name}={d.distance.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)}")) +
-        $" -> {result ?? "none"}";
+        $" -> {result ?? "none"}" +
+        (bySource is { Count: > 0 } ? " [" + string.Join(" ", bySource.Select(d => $"{d.name}={d.distance.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)}")) + "]" : "");
 
     /// <summary>Mean absolute difference per colour channel (R, G, B) of two pictures of the same size.</summary>
     public static double Distance(ReadOnlySpan<uint> a, ReadOnlySpan<uint> b)

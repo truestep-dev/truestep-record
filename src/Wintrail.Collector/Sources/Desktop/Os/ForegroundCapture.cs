@@ -145,7 +145,7 @@ public static class ForegroundCapture
     /// running the CLI), the shell's taskbar or desktop, a tool window, a cloaked (hidden) or tiny window. Always-on-top
     /// windows (overlays, notifications) are passed over while a normal window exists.
     /// </summary>
-    public static CaptureTarget? FindTarget(int excludePid, long excludeHwnd = 0)
+    public static CaptureTarget? FindTarget(int excludePid, long excludeHwnd = 0, PrivacyOptions? privacy = null)
     {
         if (!OperatingSystem.IsWindows()) return null;
         nint normal = 0, topmost = 0;
@@ -167,7 +167,7 @@ public static class ForegroundCapture
             return false;
         }, 0);
         var found = normal != 0 ? normal : topmost;
-        return found == 0 ? null : FromHandle(found, null);
+        return found == 0 ? null : FromHandle(found, privacy);
     }
 
     /// <summary>The current foreground window (its root), 0 when none or not on Windows.</summary>
@@ -185,7 +185,7 @@ public static class ForegroundCapture
         var file = Path.GetFileName(exe.Replace('\\', '/'));
         var filter = new PrivacyFilter(privacy ?? new PrivacyOptions());
         var title = filter.Options.DeniedApps.Contains(file) ? "" : Win.Text((nint)hwnd);
-        return new CaptureTarget(hwnd, pid, file, title.Length == 0 ? null : filter.Text(title));
+        return new CaptureTarget(hwnd, pid, file, title.Length == 0 ? null : filter.CaptureTitle(file, title, pid));
     }
 
     private static unsafe bool IsCloaked(nint hwnd)
@@ -203,12 +203,13 @@ public static class ForegroundCapture
     /// its UI thread (see <see cref="DesktopContext.Observes"/>).</summary>
     public static CaptureResult Capture(CaptureTarget target, CaptureOptions o)
     {
+        var filter = new PrivacyFilter(o.Privacy);
+        if (target.Title is { } title) target = target with { Title = filter.CaptureTitle(target.Exe, title, target.Pid) };
         if (target.Pid == Environment.ProcessId) return CaptureResult.Failed("own-window", target);
         if (!OperatingSystem.IsWindows()) return CaptureResult.Failed("not-windows", target);
         if (Refusal(target.Exe, o.Privacy) is { } refusal) return CaptureResult.Failed(refusal, target);
         if (!Win.IsWindow((nint)target.Hwnd)) return CaptureResult.Failed("no-window", target);
         if (!Win.Ping((nint)target.Hwnd, 300)) return CaptureResult.Failed("not-responding", target);
-        var filter = new PrivacyFilter(o.Privacy);
         var deny = new HashSet<string>(["OUTLOOK.EXE", .. o.ValueDenyApps], StringComparer.OrdinalIgnoreCase);
         // a value-denied application or a web browser: structure only, no values and no content names, even in the
         // value window (a page's content and values come from the browser probe)
@@ -230,12 +231,14 @@ public static class ForegroundCapture
         var all = c.Auto.CreateTrueCondition();
         bool Out() => nodes.Count >= o.MaxNodes || clock.Elapsed > o.Budget;
 
+        // a browser: AI chat tab titles the recorder knows (tray: the running recording's) are the site's name
+        var aiScrub = ValuePolicy.IsBrowser(target.Exe) ? target.Exe : null;
         string? Name(ElementInfo info, bool insideDocument, bool inputLabel) =>
             // the browser's address-bar dropdown: history, open tabs and suggestions (PrivacyFilter.IsOmniboxPopup)
             PrivacyFilter.IsOmniboxPopup(target.Exe, info.ClassName) ? null :
             NameRule(info.ControlTypeId, info.HasValue, insideDocument, inputLabel, info.Name, values && !info.IsPassword) switch
             {
-                NameShown.Label => filter.Text(info.Name),
+                NameShown.Label => filter.Text(info.Name, aiScrub),
                 NameShown.Value => filter.ValueText(info.Name),
                 _ => null,
             };

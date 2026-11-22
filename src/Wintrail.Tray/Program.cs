@@ -40,7 +40,7 @@ internal static class Program
         // Nothing is recorded until the user agreed (asked once; the answer is kept in tray-settings.json).
         if (!settings.MayRecord)
         {
-            using var consent = new ConsentForm(text, settings.AllowedApps);
+            using var consent = new ConsentForm(text, settings.AllowedApps, settings.ReadValues, settings.ValueApps);
             bool agreed = consent.ShowDialog() == DialogResult.Yes;
             settings = settings with { Consent = agreed ? Consent.Accepted : Consent.Declined, ConsentAt = DateTimeOffset.Now };
             TrySave(settingsStore, settings, log);

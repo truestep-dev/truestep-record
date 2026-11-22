@@ -565,6 +565,10 @@ let private weight (tpl: Template) (section: string) =
 
 let private prio (c: Ctx) section local = weight c.tpl section * 1000 + max 0 (min 999 local)
 
+/// The application in front and the keyboard focus: one line each, what the user is looking at — under a size limit
+/// they go last whatever the template (the user can still leave them out).
+let private keptPrio local = 100 * 1000 + max 0 (min 899 local)
+
 let private appOf (e: Event) = e.app |> Option.map (fun a -> a.exe)
 
 let private isErrorish (e: Event) =
@@ -672,10 +676,20 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
     match snap.foreground |> Option.filter (fun _ -> page.IsNone) with
     | Some f ->
         let exe = f.app |> Option.map (fun a -> a.exe) |> Option.defaultValue "?"
-        let title = f.subject.name |> Option.orElse (f.app |> Option.bind (fun a -> a.title))
+        // the window's title now: its latest title change after it came to the front (File Explorer shows
+        // "File Explorer" first, then the folder's name)
+        let retitled =
+            c.all
+            |> List.filter (fun e -> e.seq > f.seq && e.verb = "title_change" && e.subject.ref.IsSome && e.subject.ref = f.subject.ref)
+            |> List.tryLast
+        let title =
+            match retitled |> Option.bind (fun e -> e.after) with
+            | Some (ValueRepr.Text x) when x <> "" -> Some x
+            | _ -> f.subject.name |> Option.orElse (f.app |> Option.bind (fun a -> a.title))
         let t = title |> Option.map (fun x -> " " + Text.quote x) |> Option.defaultValue ""
         let at = c.bySeq.TryFind f.seq |> Option.map (fun e -> hms e.t) |> Option.defaultValue ""
-        items.Add(item "now.fg" Basis.Observed (tr c.lang $"前面のアプリ: {exe}{t}（{at} から）" $"Foreground application: {exe}{t} (since {at})") [ f.seq ] (prio c "now" 900))
+        let cites = [ f.seq ] @ (retitled |> Option.map (fun e -> e.seq) |> Option.toList)
+        items.Add(item "now.fg" Basis.Observed (tr c.lang $"前面のアプリ: {exe}{t}（{at} から）" $"Foreground application: {exe}{t} (since {at})") cites (keptPrio 900))
     | None -> ()
     // the keyboard focus belongs to the window in front: a focus in another window (the shell's tray overflow — also
     // while an Explorer window is in front, the same process —, a menu that took no foreground event, a stale focus
@@ -716,7 +730,7 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
         let exe = f.app |> Option.map (fun a -> " (" + a.exe + ")") |> Option.defaultValue ""
         let el = elementPhrase c.els f.subject
         if el <> "" then
-            items.Add(item "now.focus" Basis.Observed (tr c.lang $"入力フォーカス: {el}{exe}" $"Keyboard focus: {el}{exe}") [ f.seq ] (prio c "now" 850))
+            items.Add(item "now.focus" Basis.Observed (tr c.lang $"入力フォーカス: {el}{exe}" $"Keyboard focus: {el}{exe}") [ f.seq ] (keptPrio 850))
     | _ -> ()
     for d in snap.dialogs do
         let title = d.title |> Option.map Text.quote |> Option.defaultValue (tr c.lang "（無題）" "(untitled)")

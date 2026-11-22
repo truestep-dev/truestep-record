@@ -41,7 +41,9 @@ public sealed record TrayText
     // dialogs
     public required string AppTitle { get; init; }
     public required string ConsentTitle { get; init; }
-    public required Func<IReadOnlyList<string>, string> ConsentBody { get; init; } // allowed apps
+    /// <summary>The consent text: the allowed applications, whether value reading is on in the settings, and the
+    /// applications whose values are kept as text.</summary>
+    public required Func<IReadOnlyList<string>, bool, IReadOnlyList<string>, string> ConsentBody { get; init; }
     public required string ConsentAgree { get; init; }
     public required string ConsentDecline { get; init; }
     public required string MarkPrompt { get; init; }
@@ -141,7 +143,7 @@ public sealed record TrayText
         QualityMenu = n => $"Observation quality: {n} to check — open",
         AppTitle = "wintrail",
         ConsentTitle = "wintrail — before recording starts",
-        ConsentBody = apps => string.Join("\r\n", [
+        ConsentBody = (apps, readValues, valueApps) => string.Join("\r\n", [
             "wintrail records how you work on this PC, for your own review, and keeps it on this PC only.",
             "",
             "Recorded (only in the applications listed below):",
@@ -150,8 +152,15 @@ public sealed record TrayText
             "",
             "Never recorded:",
             "  • screenshots or screen images",
-            "  • keystroke contents, passwords, e-mail bodies, document or clipboard contents",
-            "  • field and cell values (value reading is off; you can turn it on in Settings)",
+            "  • passwords, e-mail bodies, clipboard contents",
+            "  • what you type, field and cell values, document contents — unless you turn on",
+            "    value reading for an application in Settings, or start a \"Record typed values\"",
+            "    period yourself: then values and document contents are recorded (as text in a",
+            "    period, kept 7 days by default; card numbers, My Numbers and e-mail addresses",
+            "    still masked)",
+            "    Now: " + (!readValues ? "value reading is off."
+                : valueApps.Count == 0 ? "value reading is on: values are recorded masked (type, length, a keyed hash)."
+                : "value reading is on: values in " + string.Join(", ", valueApps) + " are recorded as text, others masked."),
             "  • anything from other applications, and password managers ever",
             "",
             "Applications recorded: " + (apps.Count == 0 ? "(none)" : string.Join(", ", apps)),
@@ -189,7 +198,7 @@ public sealed record TrayText
         ValuesFor = m => $"for {m} minutes",
         ValuesStop = "Stop recording values",
         ValuesActive = m => $"Recording typed values ({m} min left)",
-        ValuesStarted = "Typed values in the allowed applications are recorded as text until the time is up (never passwords). Pausing, locking the screen or stopping ends it.",
+        ValuesStarted = "Typed values and document contents in the allowed applications are recorded as text until the time is up (kept 7 days by default; never passwords; card numbers, My Numbers and e-mail addresses masked). Pausing, locking the screen or stopping ends it.",
         AskAi = "Ask an AI…",
         ContextTitle = "wintrail — ask an AI",
         ContextGoal = "What do you want to do? (e.g. \"fix this error\")",
@@ -240,7 +249,7 @@ public sealed record TrayText
         QualityMenu = n => $"観測品質: {n} 件の要確認 — 開く",
         AppTitle = "wintrail",
         ConsentTitle = "wintrail — 記録を始める前に",
-        ConsentBody = apps => string.Join("\r\n", [
+        ConsentBody = (apps, readValues, valueApps) => string.Join("\r\n", [
             "wintrail は、この PC でのあなたの作業の流れを、あなた自身が振り返るために記録します。データはこの PC の中だけに保存されます。",
             "",
             "記録するもの（下に挙げたアプリの中だけ）:",
@@ -249,8 +258,14 @@ public sealed record TrayText
             "",
             "記録しないもの:",
             "  • スクリーンショットや画面の画像",
-            "  • 打った文字の内容、パスワード、メール本文、文書やクリップボードの中身",
-            "  • 入力欄やセルの値（値の読み取りはオフです。設定で変更できます）",
+            "  • パスワード、メール本文、クリップボードの中身",
+            "  • 打った文字の内容、入力欄やセルの値、文書の中身 —— ただし、設定でアプリの値の",
+            "    読み取りをオンにしたときや、あなたが自分で始めた「入力値を記録する」の期間中は、",
+            "    値と文書の中身も記録します（期間中は文字のまま、既定で 7 日間保存。",
+            "    カード番号・マイナンバー・メールアドレスは伏せ字のまま）",
+            "    現在の設定: " + (!readValues ? "値の読み取りはオフです。"
+                : valueApps.Count == 0 ? "値の読み取りはオンです（値は伏せ字: 種類・長さ・鍵付きハッシュ）。"
+                : "値の読み取りはオンです（" + string.Join(", ", valueApps) + " の値は文字のまま、ほかは伏せ字）。"),
             "  • 下に挙げていないアプリの操作。パスワード管理ソフトは常に記録しません",
             "",
             "記録するアプリ: " + (apps.Count == 0 ? "（なし）" : string.Join(", ", apps)),
@@ -288,7 +303,7 @@ public sealed record TrayText
         ValuesFor = m => $"{m} 分間",
         ValuesStop = "入力値の記録を止める",
         ValuesActive = m => $"入力値を記録中（残り {m} 分）",
-        ValuesStarted = "時間が来るまで、記録するアプリで入力した値を文字のまま記録します（パスワードは記録しません）。一時停止・画面ロック・記録の停止でも終わります。",
+        ValuesStarted = "時間が来るまで、記録するアプリで入力した値と文書の中身を文字のまま記録します（既定で 7 日間保存。パスワードは記録せず、カード番号・マイナンバー・メールアドレスは伏せ字）。一時停止・画面ロック・記録の停止でも終わります。",
         AskAi = "AIに相談…",
         ContextTitle = "wintrail — AIに相談",
         ContextGoal = "何をしたいですか？（例:「このエラーを解決したい」）",

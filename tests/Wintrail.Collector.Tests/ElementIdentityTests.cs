@@ -178,14 +178,13 @@ public class ElementIdentityTests
         var other = Uia("invoke", "e4", "請求書発行", "issue", IssuePath);
         other = other with { Event = other.Event with { App = EdgeWindow with { Title = "受注 1234567 - 受注管理 - 印刷 - Microsoft Edge" } } };
         Assert.Equal(("e4", "w9"), (b.Apply(other).Event.Subject.Ref, b.Apply(other).Event.Subject.TopLevelRef));
-        Assert.Null(b.TabOfWindow("w9"));
     }
 
     [Fact]
     public void ALearnedProfileIsReportedAndForgottenWithTheBrowsersLastWindow()
     {
         var learned = new List<(string, string)>();
-        var a = new ElementAliases(new Catalog().Web("e4", root: "Orders")) { ProfileLearned = (exe, p) => learned.Add((exe, p)) };
+        var a = new ElementAliases(new Catalog().Web("e4", root: "Orders")) { ProfileLearned = (app, p) => learned.Add((app.Exe, p)) };
         a.Learn(TitledTab("t1", "Orders"));
         a.Apply(Foreground(title: "Orders - Profile 1 - Microsoft Edge"));
         var click = FusedClick("t1", "Orders");
@@ -434,13 +433,81 @@ public class ElementIdentityTests
     }
 
     [Fact]
-    public void AWindowWhoseTitleNoLongerShowsTheTabLosesTheMapping()
+    public void AWindowWhoseTitleDoesNotShowTheTabIsNotLinkedUntilItDoesAgain()
     {
         var a = Learned(new Catalog().Web("e4"), Dom("click"));
         var other = Uia("invoke", "e4", "請求書発行", "issue", IssuePath);
         other = other with { Event = other.Event with { App = EdgeWindow with { Title = "Settings - Microsoft Edge" } } };
         Assert.Equal(("e4", "w9"), (a.Apply(other).Event.Subject.Ref, a.Apply(other).Event.Subject.TopLevelRef));
+        // a page change: the window's title and the probe's report arrive in either order; the link is only suspended
+        Assert.Equal(("e5", "t1"), (a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref, a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.TopLevelRef));
+        // a tab_leave ends it
+        a.Apply(Fused(TabLeave(1)));
         Assert.Null(a.TabOfWindow("w9"));
+        Assert.Equal("w9", a.Apply(Uia("invoke", "e7", "x", "x", "/Group/Button[@AutomationId='x']")).Event.Subject.TopLevelRef);
+    }
+
+    /// <summary>The extension was paused (or its service worker restarted) while the user switched the window to another
+    /// tab: its tab_leave never came. The link is suspended only for a few seconds of mismatching titles, then dropped —
+    /// a tab with the same title shown later is not taken for the linked one.</summary>
+    [Fact]
+    public void ASuspendedLinkIsDroppedAfterAFewSecondsSoAMissedTabLeaveDoesNotResurrectIt()
+    {
+        var a = Learned(new Catalog().Web("e4"), Dom("click"));
+        FusedEvent At(int ms, string title)
+        {
+            var u = Uia("invoke", "e4", "請求書発行", "issue", IssuePath, ms: ms);
+            return u with { Event = u.Event with { App = EdgeWindow with { Title = title } } };
+        }
+        Assert.Equal("t1", a.Apply(At(0, EdgeWindow.Title!)).Event.Subject.TopLevelRef);
+        // another tab in front (no tab_leave): mismatching titles for longer than the suspension
+        Assert.Equal("w9", a.Apply(At(1_000, "Settings - Microsoft Edge")).Event.Subject.TopLevelRef);
+        Assert.Equal("t1", a.TabOfWindow("w9"));                                     // still suspended
+        Assert.Equal("w9", a.Apply(At(1_000 + (int)ElementAliases.SuspendFor.TotalMilliseconds + 100, "Settings - Microsoft Edge")).Event.Subject.TopLevelRef);
+        Assert.Null(a.TabOfWindow("w9"));                                            // dropped
+        // later a tab with the linked tab's title is in front: no link without new evidence
+        Assert.Equal("w9", a.Apply(At(9_000, EdgeWindow.Title!)).Event.Subject.TopLevelRef);
+        // within the suspension the link comes back (a page change reported late)
+        var b = Learned(new Catalog().Web("e4"), Dom("click"));
+        FusedEvent Bt(int ms, string title)
+        {
+            var u = Uia("invoke", "e4", "請求書発行", "issue", IssuePath, ms: ms);
+            return u with { Event = u.Event with { App = EdgeWindow with { Title = title } } };
+        }
+        b.Apply(Bt(1_000, "Settings - Microsoft Edge"));
+        Assert.Equal("t1", b.Apply(Bt(3_000, EdgeWindow.Title!)).Event.Subject.TopLevelRef);
+        // and a later mismatch starts a new suspension
+        b.Apply(Bt(10_000, "Settings - Microsoft Edge"));
+        Assert.Equal("t1", b.TabOfWindow("w9"));
+    }
+
+    [Fact]
+    public void AnEdgeWindowWithMorePagesStaysLinkedThroughANavigationAndAnAiTabRecordedAsTheSitesName()
+    {
+        // Edge 158 with two tabs and a profile: "<tab> and 1 more page - Profile 1 - Microsoft\u200b Edge"
+        const string chat = "請求書の読み取り and 1 more page - Profile 1 - Microsoft\u200b Edge";
+        var titles = new Wintrail.Collector.Sources.Lineage.AiTabTitles();
+        titles.Add("msedge.exe", "請求書の読み取り", "ChatGPT");
+        var a = new ElementAliases(new Catalog().Web("e4", root: "受注 48213 - テスト受注").Web("e8", root: "請求書の読み取り")) { TitleForTabs = (app, title) => titles.Scrub(app.Exe, title) };
+        // the AI chat tab, recorded with the site's name (outside the value window)
+        a.Learn(TitledTab("t1", "ChatGPT"));
+        a.Apply(Foreground(title: chat));
+        var click = FusedClick("t1", "ChatGPT");
+        a.Learn(click.Event);
+        a.Apply(click);
+        Assert.Equal("t1", a.TabOfWindow("w9"));
+        var inChat = Uia("focus", "e8", "Message ChatGPT", "prompt-textarea", "/Group/Edit[@AutomationId='prompt-textarea']");
+        inChat = inChat with { Event = inChat.Event with { App = EdgeWindow with { Title = chat } } };
+        Assert.Equal("t1", a.Apply(inChat).Event.Subject.TopLevelRef);
+        // the tab navigates to an order page: the window title may change before the probe reports the new page
+        const string order = "受注 48213 - テスト受注 and 1 more page - Profile 1 - Microsoft\u200b Edge";
+        var early = Uia("value_change", "e4", null, "customer", "/Group/Edit[@AutomationId='customer']");
+        early = early with { Event = early.Event with { App = EdgeWindow with { Title = order } } };
+        Assert.Equal("w9", a.Apply(early).Event.Subject.TopLevelRef);
+        a.Learn(TitledTab("t1", "受注 48213 - テスト受注", at: 0.2));
+        var later = Uia("value_change", "e4", null, "customer", "/Group/Edit[@AutomationId='customer']", ms: 400);
+        later = later with { Event = later.Event with { App = EdgeWindow with { Title = order } } };
+        Assert.Equal("t1", a.Apply(later).Event.Subject.TopLevelRef);
     }
 
     [Fact]

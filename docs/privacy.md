@@ -11,8 +11,15 @@ possible, and that you stay in control of it.
 * **Keystroke contents.** Input is recorded as the *fact* of a click, key press, paste or shortcut. For shortcuts the key
   combination is kept (`Ctrl+S`); typed characters are not (see [Keyboard](#keyboard)).
 * **Mouse movement.** Only button presses (the release too, only while a screen-capture tool's overlay is in front).
-* **E-mail bodies, document contents, clipboard contents.** The clipboard is recorded as its formats; only with
-  `--clipboard-text` also the text's length and a keyed hash (see [Clipboard](#clipboard)).
+* **E-mail bodies and clipboard contents.** The clipboard is recorded as its formats; only with `--clipboard-text`
+  also the text's length and a keyed hash (see [Clipboard](#clipboard)).
+* **Typed values and document contents — unless you ask for them.** Only during
+  [value recording for a limited time](#value-recording-for-a-limited-time), which you turn on yourself each time,
+  or in applications you allowlisted for values (`--allow-values`; tray: value reading in *Settings*) are values
+  recorded as text, and then a document's contents too (the text of Notepad, of a document or multi-line edit
+  control: it is that control's value). With `--read-values` alone they are masked (type, length, keyed hash). In a
+  value window they go through the same rules as any value — written only once settled, card / My Number-like
+  numbers and e-mail addresses masked — and are kept for 7 days by default (`--value-retain-days`).
 * **Anything from applications you did not allow.**
 
 ## Defaults
@@ -116,7 +123,11 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   holds values.
 * **Same limits as `--read-values`.** Only applications allowed for recording; never password fields (masked, never
   hashed), applications on the value deny list (Outlook by default), combo boxes or fields with an open dropdown;
-  never-recorded applications stay unrecorded. The clipboard is not affected: it is never recorded as text (and
+  never-recorded applications stay unrecorded.
+* **Document contents too.** A document's text is the value of its control (Notepad's edit, a document or
+  multi-line edit control, a document whose name is its text): inside the window it is recorded as text like any
+  value — whole, line breaks included, once settled, by the value rule, kept 7 days by default — and context packs made later
+  can quote it. Outside the window it is not recorded as text (unless the application is allowlisted for values). The clipboard is not affected: it is never recorded as text (and
   never read from Office).
 * **Values keep their numbers.** Order, invoice and customer numbers are why you record values, so the 7-digit rule
   for labels does not apply to them. A value recorded in the window (and a value in a capture of the window in front)
@@ -149,8 +160,10 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   * a **cut** settles nothing: when the window ends (expiry, `wintrail values --stop`, a renewal), at a lock, sign-out
     or sleep, at a pause, at the recording's stop, when the clock steps (it moved more than 0.2 s differently from the
     time that passed, either way), and when a source has been stuck for **15 s** (it is then reported *Degraded* in
-    `source_health` and no longer waited for), a value whose 1.5 s had not passed is written as *not read*. So **the
-    last value typed within 1.5 s (plus how late the sources were) before a cut may be unrecorded**.
+    `source_health` and no longer waited for), a value whose 1.5 s had not passed is written as *not read*. At the
+    window's end (also `wintrail values --stop`), a lock, sign-out, sleep and a pause, what the watermark settles up to
+    that moment (the moment minus how late the sources were, never later than it) is decided first, then the rest is
+    cut. So **the last value typed within 1.5 s (plus how late the sources were) before a cut may be unrecorded**.
   * The time that decides is a **watermark**: the time before which no event can still come — the clock minus the
     reorder hold (1.5 s) and the largest delay of a source in the last minute, and no later than the oldest event the
     fusion stage still holds or a source has stamped but not written yet (UI Automation calls can take seconds; only
@@ -297,11 +310,21 @@ records where content came from and went to, not the content ([browser.md](brows
   the page.
 * **Never:** the answer's text, attachment file names, **file contents** (the probe reads a file's name, size and
   modification time only, never its bytes), clipboard contents, conversation ids or titles in clear.
-* **The conversation's title on the desktop side** (outside the value window): once the extension reported an AI chat
-  tab, its title is replaced by the site's name where the desktop sources record it as a whole name or before the
-  browser's suffix — the window title, the tab strip's items, the browser's root pane in element paths, the element
-  table — also while another tab is in front (never inside another page's name) ([lineage.md](lineage.md)). Before the extension's report reaches the recorder (more than
-  1.5 s after the window shows the title), the title can still be recorded.
+* **The conversation's title on the desktop side.** While the extension is connected, unreported browser titles
+  become the browser's name in desktop events and in the element table. This includes tab-strip items and
+  browser root names in paths filled from the element catalog. Events use a 7.5 s grace period measured at
+  capture time. The element table uses a 3-minute grace period at save time and checks nested browser window
+  captions as well. Dialog and Picture-in-picture captions without browser suffixes are preserved. The recorder
+  keeps up to 2,000 reported titles and 200 AI chat titles per browser in memory across disconnects, evicting
+  the least recently seen. An evicted AI title is treated as unreported until the next report. A reported AI title becomes the site's name outside the value window
+  and in the element table, even when another tab is in front. On-demand capture uses known AI titles from the
+  recording in the same process. The desktop rules and matching details are in [lineage.md](lineage.md).
+* **Known limits.** Desktop titles are looked up in the browser client's title store. Process IDs link windows to
+  clients when available. Chromium browsers that identify as Chrome fall back to Chrome's store. If a regular tab and an AI tab
+  share a reported title, events written before the AI tab is reported may retain that title. Later matches can
+  be scrubbed for both tabs. Shell names matching known AI titles are scrubbed across browsers. Windows 11
+  Alt-Tab (`XamlExplorerHostIslandWindow`) still needs a check on a Windows 11 machine to confirm what UI
+  Automation exposes.
 * **Keyed hashes only.** The hash key is a purpose-bound sub-key of the installation key, handed to the extension by
   the recorder; it cannot reproduce the installation's value hashes. Hashes match only within the same installation.
   Without the key the extension sends no hash at all — never an unkeyed hash, which would allow guessing short
@@ -379,8 +402,8 @@ content:**
 * `--folder` is a folder, not a prefix: `--folder D:\Work` records `D:\Work\a.xlsx` but not `D:\Workshop\a.xlsx`.
 * URLs keep scheme, host and path; query strings and fragments (which often carry ids and tokens) are removed — also
   URLs inside any recorded text (element names, window titles, path steps, the element table), with the page URL's
-  rule ([browser.md](browser.md#urls-and-titles)). A host stays: a browser allowed as an application shows the names
-  of the sites in its window titles and tabs, whether or not they are allowed web sites.
+  rule ([browser.md](browser.md#urls-and-titles)). A host stays in a retained label. The browser title rules above
+  govern which window and tab titles are retained.
 
 ## Exports
 

@@ -53,6 +53,10 @@ public sealed class ContextAssistant(RecordingStore store, Func<TraySettings> se
     public static IReadOnlyList<(string Id, string Title)> Templates(string lang) =>
         Context.ContextPack.TemplateIds.Select(id => (id, Context.ContextPack.TemplateTitle(id, lang))).ToList();
 
+    /// <summary>The running recording's AI chat tab titles (in memory): a capture of a browser window replaces them with
+    /// the site's name. Null = only titles naming an AI product.</summary>
+    public Func<Wintrail.Collector.Sources.Lineage.AiTabTitles?>? AiTitles { get; init; }
+
     /// <summary>Whether a foreground capture now would include typed values (the value permission is on).</summary>
     public bool ValuesOn(DateTimeOffset now) => store.ValuesOnForCapture(now);
 
@@ -62,7 +66,7 @@ public sealed class ContextAssistant(RecordingStore store, Func<TraySettings> se
     {
         if (target == null) return CaptureResult.Failed("no-window");
         var s = settings();
-        var privacy = new PrivacyOptions { AllowedApps = new(s.AllowedApps, StringComparer.OrdinalIgnoreCase) };
+        var privacy = new PrivacyOptions { AllowedApps = new(s.AllowedApps, StringComparer.OrdinalIgnoreCase), AiTabTitles = AiTitles?.Invoke() };
         return ForegroundCapture.Capture(target, new CaptureOptions
         {
             Privacy = privacy,

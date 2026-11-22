@@ -293,6 +293,22 @@ public static class DialogClicks
     public static bool Applies(DialogHit? hit, long topNow, bool dialogStillShown, bool topOwnedByDialog = false) =>
         hit != null && hit.Dialog != 0 && topNow != hit.Dialog && (!dialogStillShown || topOwnedByDialog);
 
+    /// <summary>
+    /// The dialog is still the window under the point, but what UI Automation found there is not the button the hook
+    /// saw under the press (<paramref name="found"/> null, another control type, or neither its name nor its id): the
+    /// dialog was closing. A message box that plays a sound when it closes (Information, Warning, Error) is still a
+    /// window under the point for a moment after its elements are gone, and the element lookup then reaches the window
+    /// underneath. The hook's button wins. False when the hook saw no button (nothing to compare with).
+    /// </summary>
+    public static bool Contradicts(DialogHit? hit, long topNow, ElementInfo? found)
+    {
+        if (hit == null || hit.Dialog == 0 || topNow != hit.Dialog || Element(hit) is not { } button) return false;
+        if (found == null || found.ControlTypeId != button.ControlTypeId) return true;
+        bool sameName = !string.IsNullOrEmpty(button.Name) && found.Name == button.Name;
+        bool sameId = !string.IsNullOrEmpty(button.AutomationId) && found.AutomationId == button.AutomationId;
+        return !sameName && !sameId;
+    }
+
     private const int BS_TYPEMASK = 0x0F;
 
     /// <summary>The control under the press as an element, when it is a button (push button, check box or radio

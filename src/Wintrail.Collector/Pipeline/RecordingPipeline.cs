@@ -11,7 +11,8 @@ public sealed class PipelineOptions
     public TimeSpan FusionWindow { get; init; } = TimeSpan.FromMilliseconds(300);
     /// <summary>How long fused events are held before they are written, so late reports (a click whose element UI
     /// Automation took a moment to identify, a coalesced burst of typing) are still written before their effects.</summary>
-    public TimeSpan ReorderHold { get; init; } = TimeSpan.FromMilliseconds(1500);
+    internal static readonly TimeSpan DefaultReorderHold = TimeSpan.FromMilliseconds(1500);
+    public TimeSpan ReorderHold { get; init; } = DefaultReorderHold;
     /// <summary>A value typed in the value window is text only when no change of its field follows within this time
     /// (<see cref="ValueSettle"/>).</summary>
     public TimeSpan ValueSettleGap { get; init; } = TimeSpan.FromMilliseconds(1500);
@@ -28,6 +29,8 @@ public sealed class PipelineOptions
     public Func<RawEvent, bool>? WaitForPage { get; init; }
     /// <summary>Hook copies for which the page may still report its copy (an AI chat page; <see cref="FusionStage.WaitForPageCopy"/>).</summary>
     public Func<RawEvent, bool>? WaitForPageCopy { get; init; }
+    /// <summary>Desktop events whose browser window title the browser probe has not reported yet (see <see cref="FusionStage.WaitForTitle"/>).</summary>
+    public Func<RawEvent, bool>? WaitForTitle { get; init; }
     /// <summary>Element descriptors for the element table (null = no element table).</summary>
     public IElementCatalog? Elements { get; init; }
     /// <summary>Saves element-table entries that changed since the last save (every health interval, early when
@@ -83,11 +86,15 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         var channel = Channel.CreateBounded<RawEvent>(
             new BoundedChannelOptions(options.ChannelCapacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true },
             _ => Interlocked.Increment(ref _channelDropped));
-        var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy };
+        var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy, WaitForTitle = options.WaitForTitle };
         var privacy = new PrivacyFilter(options.Privacy);
         var linker = new LineageLinker();
         // a browser profile learned from a fused click: AI tab titles read " - <profile> - Microsoft Edge" as a profile
-        var identity = new ElementAliases(options.Elements) { ProfileLearned = (exe, profile) => options.Privacy.AiTabTitles?.NoteProfile(exe, profile) };
+        var identity = new ElementAliases(options.Elements)
+        {
+            ProfileLearned = (app, profile) => options.Privacy.AiTabTitles?.NoteProfile(app.Exe, profile, app.Pid),
+            TitleForTabs = options.Privacy.AiTabTitles is { } aiTitles ? (app, title) => aiTitles.Scrub(aiTitles.StoreKey(app.Exe, app.Pid), title) : null,
+        };
         // a field is its element's canonical ref (a web element seen by UI Automation and by the probe is one field)
         var settle = new ValueSettle(privacy.KeepsValueText, options.ValueSettleGap, e => e.Subject.Ref is { } r ? identity.CanonicalOf(r) : e.Subject.Key, options.Monotonic);
         var lag = new LagTracker();
@@ -102,7 +109,9 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
 
         void Emit(FusedEvent f)
         {
-            f = linker.Apply(enabled.Apply(identity.Apply(WithKnownPath(f, options.Elements))));
+            f = WithKnownPath(f, options.Elements);
+            if (f.TitleNeutralized) f = f with { Event = FusionStage.Untitled(f.Event) };
+            f = linker.Apply(enabled.Apply(identity.Apply(f)));
             foreach (var r in identity.TakeChanged()) elements?.Touch(r); // aliases changed: save the entry again
             if (f.Event.Verb == Sources.Browser.BrowserEventMap.TabLeave) return; // internal: the window ↔ tab mapping only
             if (privacy.Apply(f) is not { } ok) return;
@@ -188,8 +197,11 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             // what was observed inside the window (also what is still in the channel) is written before its end
             if (drain) Drain(_ => true);
             EmitAll(fusion.FlushAll());
-            Cut();                      // a value typed within the last 1.5 s is not known to be settled: not read
             var end = new[] { at, w.Until, options.Values?.ExpiresAt ?? at }.Min();
+            // like a lock: what the watermark settles up to the window's end (everything observed is drained and
+            // flushed above), then the rest is cut — a value typed within the last 1.5 s (plus how late the sources
+            // were) before the end is not known to be settled: not read
+            Cut(upTo: end < w.StartedAt ? w.StartedAt : end);
             // `since` = the window's start, so the window is known even if its values_on is pruned first
             Recorder("values_off", new JsonObject
             {
