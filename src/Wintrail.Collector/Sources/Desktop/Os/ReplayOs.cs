@@ -195,7 +195,9 @@ internal static class ReplayOs
                 if (button != 0) dflt = DialogFacts.ButtonName(Win.Text(button));
             }
         }
-        bool messageBox = iconStatic != 0 || PInvoke.GetDlgItem((HWND)dialog, 1) != 0 || PInvoke.GetDlgItem((HWND)dialog, 2) != 0;
+        // a message box: its icon static, or an OK / Cancel control and no input controls (a form dialog has those)
+        bool okCancel = PInvoke.GetDlgItem((HWND)dialog, 1) != 0 || PInvoke.GetDlgItem((HWND)dialog, 2) != 0;
+        bool messageBox = iconStatic != 0 || okCancel && !DialogFacts.InputControlClasses.Any(c => PInvoke.FindWindowEx((HWND)dialog, default, c, null) != 0);
         return new DialogQuery(icon, dflt, answered, messageBox);
     }
 

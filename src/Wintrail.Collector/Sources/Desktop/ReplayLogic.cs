@@ -364,19 +364,22 @@ public static class DialogFacts
         return a.Length == 0 ? 0 : sum / (3.0 * a.Length);
     }
 
+    /// <summary>Child window classes that make a standard dialog a form rather than a message box.</summary>
+    public static readonly IReadOnlyList<string> InputControlClasses = ["Edit", "ListBox", "ComboBox", "SysListView32", "SysTreeView32", "RichEdit20W", "RICHEDIT50W"];
+
     /// <summary>
     /// The default button of a standard dialog: the one <c>DM_GETDEFID</c> named; else, for a message box (it has the
-    /// icon static, or an OK / Cancel control) whose <c>DM_GETDEFID</c> answered without naming a control (an OK-only
-    /// box: its OK button is IDCANCEL), its single button — which Enter presses. Not when the children were cut at
-    /// <see cref="DesktopEvents.MaxDialogItems"/> or a button has no name (the one named button might not be the only
-    /// one).
+    /// icon static, or an OK / Cancel control and no input controls, <see cref="InputControlClasses"/>) whose
+    /// <c>DM_GETDEFID</c> answered without naming a control (an OK-only box: its OK button is IDCANCEL), its single
+    /// button — which Enter presses. Not when the children were cut at <see cref="DesktopEvents.MaxDialogItems"/>, a
+    /// button has no name (the one named button might not be the only one), or there are more than 3 buttons.
     /// </summary>
     public static string? DefaultButton(DialogQuery q, IReadOnlyCollection<DialogChild> children)
     {
         if (!string.IsNullOrWhiteSpace(q.DefaultButton)) return q.DefaultButton;
         if (!q.DefIdAnswered || !q.MessageBox || children.Count > DesktopEvents.MaxDialogItems) return null;
         var buttons = children.Where(c => c.ControlTypeId == UiaIds.ButtonType).ToList();
-        if (buttons.Exists(b => string.IsNullOrWhiteSpace(b.Name))) return null;
+        if (buttons.Count > 3 || buttons.Exists(b => string.IsNullOrWhiteSpace(b.Name))) return null;
         return buttons.Count == 1 ? buttons[0].Name : null;
     }
 }
