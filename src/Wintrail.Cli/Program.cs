@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
@@ -50,6 +51,7 @@ public static class Program
 
         Options:
           --home <dir>                data directory (default: $WINTRAIL_HOME or %LOCALAPPDATA%\wintrail)
+          --version, -V               print the version and exit
         """;
 
     public static int Main(string[] args)
@@ -78,6 +80,7 @@ public static class Program
                 "feedback" => Feedback(store),
                 "browser" => BrowserCommand.Run(store, a),
                 null or "help" or "-h" or "--help" => Help(),
+                "--version" or "-V" => PrintVersion(),
                 _ => throw new ArgumentException($"unknown command: {a.Command}"),
             };
         }
@@ -110,6 +113,14 @@ public static class Program
     }
 
     private static int Help() { Console.WriteLine(Usage); return 0; }
+
+    private static int PrintVersion() { Console.WriteLine($"wintrail {Version}"); return 0; }
+
+    /// <summary>The assembly's informational version (the release version, with the source revision when the build
+    /// added one), else its assembly version.</summary>
+    internal static string Version =>
+        typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        ?? typeof(Program).Assembly.GetName().Version?.ToString() ?? "unknown";
 
     private static int Feedback(RecordingStore store)
     {
@@ -385,7 +396,7 @@ internal sealed class Args
         for (int i = 0; i < argv.Length; i++)
         {
             var s = argv[i];
-            if (s.StartsWith("--", StringComparison.Ordinal) && s != "--help")
+            if (s.StartsWith("--", StringComparison.Ordinal) && s is not ("--help" or "--version"))
             {
                 if (Flags.Contains(s)) { a._opts.Add((s, null)); continue; }
                 if (i + 1 >= argv.Length) throw new ArgumentException($"missing value for {s}");

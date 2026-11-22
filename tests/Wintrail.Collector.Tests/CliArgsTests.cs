@@ -24,6 +24,16 @@ public class CliArgsTests
         Assert.Equal(["--home", "/tmp/x", "--channels"], a.Rest);
     }
 
+    [Theory]
+    [InlineData("--version")]
+    [InlineData("-V")]
+    public void VersionIsACommandNotAnOptionWithAValue(string flag)
+    {
+        Assert.Equal(flag, Args.Parse([flag]).Command);
+        Assert.Equal(flag, Args.Parse(["--home", "/tmp/x", flag]).Command);
+        Assert.False(string.IsNullOrWhiteSpace(Program.Version));
+    }
+
     [Fact]
     public void PositionalsAndMissingValues()
     {
