@@ -138,7 +138,6 @@ public sealed class Recorder : IDisposable
                 Log = log,
             });
             sources.Add(browser);
-            desktop.PageReports = pid => browser.HasConnection(pid); // the page counts uniqueness for web content itself
 
             store.Log ??= log;
             // the lists captures for context packs follow (docs/context.md): the same as this recording's

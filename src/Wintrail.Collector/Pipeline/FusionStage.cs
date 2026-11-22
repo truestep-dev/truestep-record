@@ -218,7 +218,7 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
             Subject = page.Subject with
             {
                 AncestorRefs = aliases.Where(x => x != page.Subject.Ref).Distinct().ToList(),
-                AliasRefs = other.Subject.Kind == "Element" && other.Subject.Ref is { } same && same != page.Subject.Ref ? [same] : [],
+                FusedWith = other.Subject.Kind == "Element" ? other.Subject : null,
             },
             Payload = MergePayload(page.Payload, other.Payload),
             PartialReason = page.PartialReason ?? other.PartialReason,

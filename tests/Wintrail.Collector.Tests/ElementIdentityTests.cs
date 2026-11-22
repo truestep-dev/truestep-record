@@ -6,44 +6,56 @@ using Xunit;
 namespace Wintrail.Collector.Tests;
 
 /// <summary>One element identity for web content seen by UI Automation and by the browser probe
-/// (docs/browser.md#one-element-identity): page-relative UIA paths, tab mapping, aliasing.</summary>
+/// (docs/browser.md#one-element-identity): page-relative UIA paths, tab mapping, conservative aliasing.</summary>
 public class ElementIdentityTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 12, 1, 11, 0, 0, TimeSpan.FromHours(9));
-    private static readonly RawApp Edge = new(6120, "msedge.exe", "受注 [number] - 受注管理", "Chromium");
+    private const string PageTitle = "受注 [number] - 受注管理";
+    private static readonly RawApp Edge = new(6120, "msedge.exe", PageTitle, "Chromium");
     private static readonly RawApp EdgeWindow = new(6120, "msedge.exe", "受注 1234567 - 受注管理 - Microsoft Edge", "Chromium");
     private const int Button = UiaIds.ButtonType, Group = 50026, Doc = UiaIds.DocumentType, Pane = UiaIds.PaneType, Edit = UiaIds.EditType, ToolBar = 50021;
+    private const string Rwhh = PathBuilder.RenderWidgetHostClass;
+    private const string IssuePath = "/Group[@AutomationId='invoiceForm']/Button[@AutomationId='issue']";
 
-    // ---- paths: web content is Document-relative ----
+    // ---- paths: web content is relative to the tab's top-level document ----
 
     private static List<AncestorFact> WebButtonChain() =>
     [
         new(Button, "issue", "請求書発行", null, 0),
         new(Group, "invoiceForm", null, null, 0),
-        new(Doc, null, "受注 [number] - 受注管理", "", 0, HasValue: true),
-        new(Pane, null, null, "Chrome_RenderWidgetHostHWND", 0x20),
+        new(Doc, null, "受注 1234567 - 受注管理", "", 0, HasValue: true),
+        new(Pane, null, null, Rwhh, 0x20),
         new(Pane, null, "Microsoft Edge", "BrowserRootView", 0),
         new(UiaIds.WindowType, null, "受注 - Microsoft Edge", "Chrome_WidgetWin_1", 0x10),
     ];
 
     [Fact]
-    public void WebContentPathsAreRebasedOntoTheDocumentInBrowsersOnly()
+    public void WebContentPathsAreRebasedOntoTheDocumentUnderTheRenderWidgetHost()
     {
-        var web = PathBuilder.Build(WebButtonChain(), 0x10, browser: true, out bool isWeb)!;
-        Assert.True(isWeb);
-        Assert.Equal("/Group[@AutomationId='invoiceForm']/Button[@AutomationId='issue']", PathStepInfo.Render(web));
+        var web = PathBuilder.Build(WebButtonChain(), 0x10, browser: true, out var root)!;
+        Assert.Equal(new WebRoot(false, "受注 1234567 - 受注管理"), root);
+        Assert.Equal(IssuePath, PathStepInfo.Render(web));
 
         // the same chain outside a browser: window-relative as before
-        var full = PathBuilder.Build(WebButtonChain(), 0x10, browser: false, out bool notWeb)!;
-        Assert.False(notWeb);
+        var full = PathBuilder.Build(WebButtonChain(), 0x10, browser: false, out var none)!;
+        Assert.Null(none);
         Assert.StartsWith("/Pane[@Name='Microsoft Edge']/Pane/Document/Group", PathStepInfo.Render(full));
-        Assert.Equal(PathStepInfo.Render(full), PathStepInfo.Render(PathBuilder.Build(WebButtonChain(), 0x10)!));
     }
 
     [Fact]
-    public void BrowserUiStaysWindowRelativeAndTheDocumentItselfIsThePage()
+    public void ADocumentNotDirectlyUnderTheRenderWidgetHostIsNotAPage()
     {
-        // the address bar: no Document above it
+        // a role=document region, or a Document without Chromium's render widget host window above it: not certain
+        List<AncestorFact> region =
+        [
+            new(Button, "ok", "OK", null, 0),
+            new(Doc, null, "Help", null, 0),
+            new(Pane, null, null, "SomeOtherHost", 0x20),
+            new(UiaIds.WindowType, null, "x - Microsoft Edge", "Chrome_WidgetWin_1", 0x10),
+        ];
+        Assert.NotNull(PathBuilder.Build(region, 0x10, true, out var root));
+        Assert.Null(root);                                            // window-relative, never aliased
+        // the address bar: no Document at all
         List<AncestorFact> omnibox =
         [
             new(Edit, "view_1012", "Address and search bar", null, 0, HasValue: true),
@@ -51,176 +63,254 @@ public class ElementIdentityTests
             new(Pane, null, "Microsoft Edge", "BrowserRootView", 0),
             new(UiaIds.WindowType, null, "x - Microsoft Edge", "Chrome_WidgetWin_1", 0x10),
         ];
-        var bar = PathBuilder.Build(omnibox, 0x10, browser: true, out bool web)!;
-        Assert.False(web);
-        Assert.EndsWith("/Edit[@AutomationId='view_1012']", PathStepInfo.Render(bar));
-
-        // the page itself (a click on the page's background)
-        var page = PathBuilder.Build(WebButtonChain().Skip(2).ToList(), 0x10, browser: true, out bool pageWeb)!;
-        Assert.True(pageWeb);
-        Assert.Empty(page);
-
-        // an iframe's content: the innermost Document is its root, like the probe's per-frame paths
-        var frame = new List<AncestorFact> { new(Button, null, "OK", null, 0), new(Doc, null, null, null, 0), new(Group, "frameHost", null, null, 0) };
-        frame.AddRange(WebButtonChain().Skip(2));
-        Assert.Equal("/Button[@Name='OK']", PathStepInfo.Render(PathBuilder.Build(frame, 0x10, browser: true, out _)!));
+        Assert.EndsWith("/Edit[@AutomationId='view_1012']", PathStepInfo.Render(PathBuilder.Build(omnibox, 0x10, true, out var bar)!));
+        Assert.Null(bar);
     }
 
     [Fact]
-    public void RegistryRemembersThatAPathIsPageRelative()
+    public void NestedDocumentsKeepTheTopDocumentAsRootAndMarkTheFrame()
+    {
+        // an iframe: the inner Document is a step of the path, and the element is marked as inside a frame
+        var frame = new List<AncestorFact> { new(Button, null, "OK", null, 0), new(Doc, null, "Frame", null, 0), new(Group, "frameHost", null, null, 0) };
+        frame.AddRange(WebButtonChain().Skip(2));
+        var path = PathBuilder.Build(frame, 0x10, browser: true, out var root)!;
+        Assert.Equal("/Group[@AutomationId='frameHost']/Document/Button[@Name='OK']", PathStepInfo.Render(path));
+        Assert.True(root!.InFrame);
+        // the page itself (a click on its background)
+        Assert.Empty(PathBuilder.Build(WebButtonChain().Skip(2).ToList(), 0x10, true, out var page)!);
+        Assert.False(page!.InFrame);
+    }
+
+    [Fact]
+    public void RegistryRemembersThePageOfAPath()
     {
         var refs = new RefRegistry();
         var info = new ElementInfo { Pid = 6120, RuntimeId = "42.7", ControlTypeId = Button, Name = "請求書発行", AutomationId = "issue" };
         var s0 = DesktopEvents.ElementSubject(info, refs, "w1", "msedge.exe");
         Assert.False(s0.WebContent);
-        refs.SetPath(s0.Ref!, PathBuilder.Build(WebButtonChain(), 0x10, true, out bool web)!, web);
-        // a later description without a path (a UIA subscription event) keeps the path and the flag
+        refs.SetPath(s0.Ref!, PathBuilder.Build(WebButtonChain(), 0x10, true, out var root)!, root);
+        // a later description without a path (a UIA subscription event) keeps the path and the page
         var s1 = DesktopEvents.ElementSubject(info, refs, "w1", "msedge.exe");
         Assert.True(s1.WebContent);
-        Assert.True(refs.IsWebContent(s1.Ref!));
-        Assert.Equal("/Group[@AutomationId='invoiceForm']/Button[@AutomationId='issue']", s1.Path);
+        Assert.Equal(root, refs.WebRootOf(s1.Ref!));
+        Assert.Equal(IssuePath, s1.Path);
     }
 
     // ---- which tab a browser window shows ----
 
-    [Fact]
-    public void WindowsAreMappedToTabsByTitleThenByRecency()
+    [Theory]
+    [InlineData("受注一覧 - 受注管理", "t1")]
+    [InlineData("受注一覧 - 受注管理 - Microsoft Edge", "t1")]
+    [InlineData("受注一覧 - 受注管理 - Profile 1 - Microsoft Edge", "t1")]
+    [InlineData("受注一覧 - 受注管理 and 2 more pages - Microsoft Edge", "t1")]
+    [InlineData("受注一覧 - 受注管理、他 2 ページ - Microsoft Edge", "t1")]
+    [InlineData("受注 1234567 - 受注管理 - Google Chrome", "t2")]  // compared redacted, like the recorded title
+    [InlineData("受注一覧 - 受注管理X - Microsoft Edge", null)]   // a prefix is not a match
+    [InlineData("Orders - Microsoft Edge", null)]                 // two tabs have that title: ambiguous
+    [InlineData("Settings - Microsoft Edge", null)]
+    [InlineData(null, null)]                                      // no window title: no guess
+    [InlineData("", null)]
+    public void WindowsAreMappedToExactlyOneTabByTitle(string? windowTitle, string? tab)
     {
         var tabs = new BrowserTabs();
-        tabs.Note(6120, "t1", "受注一覧 - 受注管理", T0);
-        tabs.Note(6120, "t2", "受注 [number] - 受注管理", T0.AddSeconds(5));
-        tabs.Note(7000, "t3", "Other", T0.AddSeconds(9));
-        Assert.Equal("t1", tabs.TabFor(6120, "受注一覧 - 受注管理 - Microsoft Edge"));
-        // the window title is raw; the tab's title was redacted like every title (7+ digits): compared redacted
-        Assert.Equal("t2", tabs.TabFor(6120, "受注 1234567 - 受注管理 - Microsoft Edge"));
-        Assert.Null(tabs.TabFor(6120, "Settings - Microsoft Edge"));      // a title that matches no tab: unknown
-        Assert.Equal("t2", tabs.TabFor(6120, null));                       // no title: the tab acted in last
-        Assert.Null(tabs.TabFor(1234, "x"));
+        tabs.Note(6120, "t1", "受注一覧 - 受注管理", T0, activated: true);
+        tabs.Note(6120, "t2", PageTitle, T0.AddSeconds(5));
+        tabs.Note(6120, "t3", "Orders", T0.AddSeconds(6));
+        tabs.Note(6120, "t4", "Orders", T0.AddSeconds(7));
+        tabs.Note(7000, "t5", "Settings", T0.AddSeconds(9));
+        Assert.Equal(tab, tabs.TabFor(6120, windowTitle));
     }
 
     // ---- aliasing ----
 
-    private static RawEvent DomClick(string elementRef = "e5", string? name = "請求書発行", string? id = "issue",
-        string path = "/Group[@AutomationId='invoiceForm']/Button[@AutomationId='issue']") =>
-        new(SourceNames.Browser, T0, "click", new RawSubject("Element")
+    private static RawEvent Dom(string verb, string elementRef = "e5", string? name = "請求書発行", string? id = "issue", string path = IssuePath,
+        string controlType = "Button", string doc = "d1", long frame = 0, JsonObject? payload = null) =>
+        new(SourceNames.Browser, T0, verb, new RawSubject("Element")
         {
-            Ref = elementRef, TopLevelRef = "t1", ControlType = "Button", Name = name, AutomationId = id, Path = path,
-            Url = "https://orders.example.com/orders/:id",
+            Ref = elementRef, TopLevelRef = "t1", ControlType = controlType, Name = name, AutomationId = id, Path = path,
+            Url = "https://orders.example.com/orders/:id", Frame = frame, Document = doc,
         })
-        { App = Edge, Payload = new JsonObject { ["kind"] = "Input" } };
+        { App = Edge, Payload = payload ?? new JsonObject { ["kind"] = verb == "click" ? "Input" : "Element" } };
 
-    private static FusedEvent Uia(string verb, string elementRef, string? name, string? id, string? path, bool web = true, int ms = 50) =>
-        new(new RawEvent(SourceNames.Uia, T0.AddMilliseconds(ms), verb, new RawSubject("Element")
+    private static RawEvent Tab(string verb = "tab_activate", string doc = "", string title = PageTitle) =>
+        new(SourceNames.Browser, T0.AddSeconds(-5), verb, new RawSubject("Window") { Ref = "t1", Name = title, Frame = 0, Document = doc }) { App = Edge with { Title = title } };
+
+    private static JsonObject ClickWith(int? id = null, int? name = null, int? path = null) =>
+        ReplayFacts.WithFacts(null, ReplayFacts.Uniqueness(id, name, path, "page"), null);
+
+    private static FusedEvent Uia(string verb, string elementRef, string? name, string? id, string? path, int ms = 50, string controlType = "Button", JsonObject? payload = null) =>
+        new(new RawEvent(verb is "click" ? SourceNames.Input : SourceNames.Uia, T0.AddMilliseconds(ms), verb, new RawSubject("Element")
         {
-            Ref = elementRef, TopLevelRef = "w9", ControlType = "Button", Name = name, AutomationId = id, Path = path, WebContent = web,
+            Ref = elementRef, TopLevelRef = "w9", ControlType = controlType, Name = name, AutomationId = id, Path = path,
         })
-        { App = EdgeWindow }, [SourceNames.Uia], 1);
+        { App = EdgeWindow, Payload = payload }, [SourceNames.Uia], 1);
+
+    /// <summary>UI Automation descriptions of web elements (as the registry has them after their paths were computed).</summary>
+    private sealed class Catalog : IElementCatalog
+    {
+        public Dictionary<string, ElementDescription> Map { get; } = [];
+        public Catalog Web(string r, string? root = "受注 1234567 - 受注管理", bool inFrame = false)
+        {
+            Map[r] = new ElementDescription("issue", "請求書発行", "Button", null, "Chrome", null, "msedge.exe", WebContent: true, InFrame: inFrame, WebRootName: root);
+            return this;
+        }
+        public Catalog Dom(string r)
+        {
+            Map[r] = new ElementDescription("issue", "請求書発行", "Button", null, "DOM", null, "msedge.exe");
+            return this;
+        }
+        public ElementDescription? Describe(string localRef) => Map.GetValueOrDefault(localRef);
+    }
+
+    private static ElementAliases Learned(Catalog catalog, params RawEvent[] dom)
+    {
+        var a = new ElementAliases(catalog);
+        a.Learn(Tab());
+        foreach (var e in dom) a.Learn(e);
+        return a;
+    }
 
     [Fact]
-    public void AUiaElementOfWebContentTakesTheDomRefAndTheTab()
+    public void AUiaElementOfThePageTakesTheDomRefAndTheTabByAutomationId()
     {
-        var a = new ElementAliases();
-        a.Learn(new RawEvent(SourceNames.Browser, T0.AddSeconds(-5), "tab_activate", new RawSubject("Window") { Ref = "t1", Name = Edge.Title }) { App = Edge });
-        a.Learn(DomClick());
-        var invoke = a.Apply(Uia("invoke", "e4", "請求書発行", "issue", "/Group[@AutomationId='invoiceForm']/Button[@AutomationId='issue']"));
-        Assert.Equal("e5", invoke.Event.Subject.Ref);
-        Assert.Equal("t1", invoke.Event.Subject.TopLevelRef);
+        var a = Learned(new Catalog().Web("e4"), Dom("click"));
+        var invoke = a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath));
+        Assert.Equal(("e5", "t1"), (invoke.Event.Subject.Ref, invoke.Event.Subject.TopLevelRef));
         Assert.Contains("e4", invoke.Event.Subject.AncestorRefs);
         Assert.Equal(["e4"], a.AliasesOf("e5"));
-        Assert.Equal("e5", a.CanonicalOf("e4"));
-        // from now on, events of the UIA element use the DOM ref, also when they do not say they are web content
-        var focus = a.Apply(Uia("focus", "e4", null, null, null, web: false, ms: 900));
-        Assert.Equal("e5", focus.Event.Subject.Ref);
-        Assert.Equal(1, a.Matched);
+        Assert.Equal(ElementAliases.Rule.AutomationId, a.RuleOf("e4"));
+        Assert.Equal(["e5"], a.TakeChanged());
+        // from now on, events of the UIA element use the DOM ref
+        Assert.Equal("e5", a.Apply(Uia("focus", "e4", null, null, null, ms: 900)).Event.Subject.Ref);
+    }
+
+    [Fact]
+    public void ADocumentThatIsNotTheTabsPageIsNeverMatched()
+    {
+        // DevTools, a side panel: another document name than the tab's title
+        var devtools = Learned(new Catalog().Web("e4", root: "DevTools - orders.example.com/orders/48213"), Dom("click"));
+        Assert.Equal("e4", devtools.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
+        // inside an iframe
+        var framed = Learned(new Catalog().Web("e4", inFrame: true), Dom("click"));
+        Assert.Equal("e4", framed.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
+        // not known as web content (browser UI, or not certain)
+        var ui = Learned(new Catalog(), Dom("click"));
+        Assert.Equal("e4", ui.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
+    }
+
+    [Fact]
+    public void ANavigationOrAnotherDocumentForgetsTheElementsOfThePageBefore()
+    {
+        var a = Learned(new Catalog().Web("e4").Web("e8"), Dom("click", doc: "d1"));
+        a.Learn(Tab("navigate", doc: "d2"));                          // the tab shows another page now
+        Assert.Equal("e4", a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
+        // an element event of a new document replaces the old document too
+        var b = Learned(new Catalog().Web("e4"), Dom("click", doc: "d1"), Dom("focus", "e9", "Other", "other", "/Button[@AutomationId='other']", doc: "d3"));
+        Assert.Equal("e4", b.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
+        // elements of iframes are not learned
+        var c = Learned(new Catalog().Web("e4"), Dom("click", frame: 3));
+        Assert.Equal("e4", c.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
+    }
+
+    [Fact]
+    public void AnIdThePageCountedTwiceIsNotAnIdentity()
+    {
+        var a = Learned(new Catalog().Web("e4"), Dom("click", payload: ClickWith(id: 2, name: 1, path: 1)));
+        Assert.Equal("e4", a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
+    }
+
+    [Fact]
+    public void NameAndPathMatchOnlyWhenBothSidesCountedThemUnique()
+    {
+        var withoutId = Dom("click", id: null, path: "/Group[@AutomationId='invoiceForm']/Button[@Name='請求書発行']", payload: ClickWith(name: 1, path: 1));
+        var uiaPath = "/Group[@AutomationId='invoiceForm']/Button[@Name='請求書発行']";
+        // UI Automation did not count (browsers are not counted on the desktop): no alias by name or path
+        var a = Learned(new Catalog().Web("e4"), withoutId);
+        Assert.Equal("e4", a.Apply(Uia("focus", "e4", "請求書発行", null, uiaPath)).Event.Subject.Ref);
+        // both sides unique by path
+        var b = Learned(new Catalog().Web("e4"), withoutId);
+        var click = Uia("click", "e4", "請求書発行", null, uiaPath, payload: ReplayFacts.WithFacts(null, ReplayFacts.Uniqueness(null, 2, 1, "window"), null));
+        Assert.Equal("e5", b.Apply(click).Event.Subject.Ref);
+        Assert.Equal(ElementAliases.Rule.Path, b.RuleOf("e4"));
+        // the page did not count it (never clicked): no alias
+        var c = Learned(new Catalog().Web("e4"), Dom("focus", id: null, path: uiaPath));
+        Assert.Equal("e4", c.Apply(click).Event.Subject.Ref);
     }
 
     [Theory]
-    [InlineData("/Group[@AutomationId='invoiceForm']/Button[@AutomationId='issue']", null, null, "path")]
-    [InlineData("/Pane/Group/Button", "issue", null, "automationId")]
-    [InlineData(null, null, "請求書発行", "name")]
-    public void MatchRulesInOrder(string? path, string? id, string? name, string rule)
+    [InlineData("Button", "請求書発行", "Button", "請求書発行", true)]
+    [InlineData("Button", "請求書発行", "Hyperlink", "請求書発行", false)]   // another control type
+    [InlineData("Button", "請求書発行", "Button", "削除", false)]           // another name
+    [InlineData("Custom", null, "Document", null, false)]                 // the page itself
+    [InlineData("Custom", null, "Pane", null, false)]
+    [InlineData("Group", null, "Group", null, false)]                     // an unnamed group
+    [InlineData("Button", null, "Button", null, true)]                    // both unnamed, same type
+    public void AFusedClickIsAMatchOnlyWhenBothDescriptionsAgree(string pageType, string? pageName, string hookType, string? hookName, bool alias)
     {
-        var s = new RawSubject("Element") { Ref = "e4", ControlType = "Button", Path = path, AutomationId = id, Name = name };
-        var m = ElementAliases.Match(s, [("e5", "Button", "issue", "請求書発行", "/Group[@AutomationId='invoiceForm']/Button[@AutomationId='issue']"),
-                                         ("e6", "Button", null, "削除", "/Group[@AutomationId='invoiceForm']/Button[@Name='削除']")]);
-        Assert.Equal(new DomMatch("e5", rule), m);
+        var fusion = new FusionStage();
+        fusion.Push(new RawEvent(SourceNames.Input, T0, "click", new RawSubject("Element") { Ref = "e4", ControlType = hookType, Name = hookName }) { App = EdgeWindow, Payload = new JsonObject { ["kind"] = "Input" } });
+        fusion.Push(Dom("click", controlType: pageType, name: pageName) with { Time = T0.AddMilliseconds(5) });
+        var click = Assert.Single(fusion.FlushAll());
+        Assert.Equal("e4", click.Event.Subject.FusedWith!.Ref);
+        var a = new ElementAliases();
+        Assert.Equal("e5", a.Apply(click).Event.Subject.Ref);
+        Assert.Equal(alias ? ["e4"] : [], a.AliasesOf("e5"));
     }
 
     [Fact]
-    public void AmbiguousOrOtherTypedCandidatesAreNotMatched()
+    public void AFusedClickOverridesAWeakerAliasAndEqualConflictsDropTheAlias()
     {
-        var dom = new List<(string, string?, string?, string?, string?)>
-        {
-            ("e5", "Button", null, "削除", "/Table/DataItem/Button[@Name='削除']"),
-            ("e6", "Button", null, "削除", "/Table/DataItem/Button[@Name='削除']"),
-            ("e7", "Hyperlink", "help", "Help", "/Hyperlink[@AutomationId='help']"),
-        };
-        Assert.Null(ElementAliases.Match(new RawSubject("Element") { ControlType = "Button", Name = "削除", Path = "/Table/DataItem/Button[@Name='削除']" }, dom));
-        Assert.Null(ElementAliases.Match(new RawSubject("Element") { ControlType = "Button", AutomationId = "help" }, dom));
-        Assert.Null(ElementAliases.Match(new RawSubject("Element") { ControlType = "Button" }, dom));
+        var a = Learned(new Catalog().Web("e4"), Dom("click", "e6", payload: ClickWith(id: 1)));
+        Assert.Equal("e6", a.Apply(Uia("focus", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref); // by id: e4 = e6
+        // the hook and the page say e4 is e5: the stronger evidence wins
+        var fused = new FusedEvent(Dom("click").Event() with { Subject = Dom("click").Subject with { FusedWith = new RawSubject("Element") { Ref = "e4", ControlType = "Button", Name = "請求書発行" } } },
+            [SourceNames.Browser, SourceNames.Input], 1);
+        a.Apply(fused);
+        Assert.Equal(ElementAliases.Rule.FusedClick, a.RuleOf("e4"));
+        Assert.Equal("e5", a.CanonicalOf("e4"));
+        Assert.Empty(a.AliasesOf("e6"));
+        // another fused click says e4 is e7: two equally strong answers — neither is kept, and e4 is never aliased again
+        var other = new FusedEvent(Dom("click", "e7").Event() with { Subject = Dom("click", "e7").Subject with { FusedWith = new RawSubject("Element") { Ref = "e4", ControlType = "Button", Name = "請求書発行" } } },
+            [SourceNames.Browser, SourceNames.Input], 1);
+        a.Apply(other);
+        Assert.Equal("e4", a.CanonicalOf("e4"));
+        Assert.Equal(1, a.Conflicts);
+        Assert.Equal("e4", a.Apply(Uia("focus", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
+    }
+
+    [Fact]
+    public void TwoUiaElementsMatchedToOneDomElementAreBothDropped()
+    {
+        var a = Learned(new Catalog().Web("e4").Web("e8"), Dom("click", payload: ClickWith(id: 1)));
+        Assert.Equal("e5", a.Apply(Uia("focus", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
+        Assert.Equal("e8", a.Apply(Uia("focus", "e8", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
+        Assert.Empty(a.AliasesOf("e5"));
+        Assert.Equal("e4", a.CanonicalOf("e4"));
     }
 
     [Fact]
     public void ContentNamesAreNeverUsedToMatch()
     {
         // a link named by its text inside the value window: outside it the name is page data
-        var a = new ElementAliases();
-        a.Learn(DomClick("e5", name: "佐藤 太郎", id: null, path: "/Table/Hyperlink[@Name='佐藤 太郎']") with
-        {
-            Subject = DomClick().Subject with
-            {
-                Ref = "e5", ControlType = "Hyperlink", Name = "佐藤 太郎", AutomationId = null, Path = "/Table/Hyperlink[@Name='佐藤 太郎']",
-                HasContentNames = true, LabelOnlyName = null, LabelOnlyPath = "/Table/Hyperlink",
-            },
-        });
-        var uia = Uia("focus", "e4", "佐藤 太郎", null, "/Table/Hyperlink[@Name='佐藤 太郎']") is var f
-            ? f with { Event = f.Event with { Subject = f.Event.Subject with { ControlType = "Hyperlink" } } } : null!;
+        var link = Dom("click", name: "佐藤 太郎", id: null, path: "/Table/Hyperlink[@Name='佐藤 太郎']", controlType: "Hyperlink", payload: ClickWith(name: 1, path: 1));
+        var a = Learned(new Catalog().Web("e4"), link with { Subject = link.Subject with { HasContentNames = true, LabelOnlyName = null, LabelOnlyPath = "/Table/Hyperlink" } });
+        var uia = Uia("click", "e4", "佐藤 太郎", null, "/Table/Hyperlink[@Name='佐藤 太郎']", controlType: "Hyperlink",
+            payload: ReplayFacts.WithFacts(null, ReplayFacts.Uniqueness(null, 1, 1, "window"), null));
         Assert.Equal("e4", a.Apply(uia).Event.Subject.Ref);
+        // and a fused click compares the page's label-only name
+        Assert.False(ElementAliases.FusedAgree(link.Subject with { HasContentNames = true, LabelOnlyName = null }, new RawSubject("Element") { ControlType = "Hyperlink", Name = "佐藤 太郎" }));
     }
 
     [Fact]
-    public void NonWebElementsAndOtherApplicationsAreLeftAlone()
+    public void EnabledAtFollowsAliases()
     {
-        var a = new ElementAliases();
-        a.Learn(DomClick());
-        var bar = Uia("focus", "e8", "請求書発行", "issue", "/Group[@AutomationId='invoiceForm']/Button[@AutomationId='issue']", web: false);
-        Assert.Same(bar, a.Apply(bar));                                  // browser UI: not web content
-        var other = new FusedEvent(new RawEvent(SourceNames.Uia, T0, "invoke", new RawSubject("Element") { Ref = "e9", ControlType = "Button", AutomationId = "issue", WebContent = true })
-            { App = new RawApp(3172, "SampleOrderApp.exe") }, [SourceNames.Uia], 1);
-        Assert.Equal("e9", a.Apply(other).Event.Subject.Ref);           // no tab of that process
-    }
-
-    [Fact]
-    public void AFusedClickMakesTheHookRefAnAliasAndTheUiaInvokeIsTheSamePress()
-    {
-        var fusion = new FusionStage();
-        fusion.Push(new RawEvent(SourceNames.Input, T0, "click", new RawSubject("Element") { Ref = "e4", TopLevelRef = "w9", ControlType = "Button", WebContent = true })
-            { App = EdgeWindow, AlsoFrom = [SourceNames.Uia], Payload = new JsonObject { ["kind"] = "Input" } });
-        fusion.Push(DomClick() with { Time = T0.AddMilliseconds(5) });
-        var click = Assert.Single(fusion.FlushAll());
-        Assert.Equal(["e4"], click.Event.Subject.AliasRefs);
-
-        var a = new ElementAliases();
-        var enc = new EventEncoder("rec-x");
-        var c = enc.Encode(a.Apply(click));
-        Assert.Equal("e5", (string?)c["subject"]!["ref"]);
-        Assert.Equal(["e4"], a.AliasesOf("e5"));
-        // UI Automation's invoke of the same button (not web content as far as the registry knows yet)
-        var invoke = enc.Encode(a.Apply(Uia("invoke", "e4", "請求書発行", null, null, web: false)));
-        Assert.Equal("e5", (string?)invoke["subject"]!["ref"]);
-        Assert.Equal("sameElement", (string?)invoke["causeConfidence"]);
-    }
-
-    private sealed class Catalog : IElementCatalog
-    {
-        public ElementDescription? Describe(string localRef) => localRef switch
-        {
-            "e5" => new ElementDescription("issue", "請求書発行", "Button", null, "DOM",
-                [new PathStepInfo("Group", AutomationId: "invoiceForm"), new PathStepInfo("Button", AutomationId: "issue")], "msedge.exe"),
-            "e4" => new ElementDescription("issue", "請求書発行", "Button", null, "Chrome",
-                [new PathStepInfo("Group", AutomationId: "invoiceForm"), new PathStepInfo("Button", AutomationId: "issue")], "msedge.exe", WebContent: true),
-            _ => null,
-        };
+        var a = Learned(new Catalog().Web("e4"), Dom("click", payload: ClickWith(id: 1)));
+        var tracker = new EnabledTracker(a.AliasesOf);
+        // the enabled_change was written under the UIA ref before the match was known
+        tracker.Apply(new FusedEvent(new RawEvent(SourceNames.Uia, T0.AddSeconds(-2), "enabled_change", new RawSubject("Element") { Ref = "e4" }) { After = new RawValue.Label("enabled") }, [SourceNames.Uia], 1));
+        a.Apply(Uia("focus", "e4", "請求書発行", "issue", IssuePath));
+        var click = new FusedEvent(Dom("click").Event() with { Payload = ReplayFacts.WithFacts(null, null, ReplayFacts.Target(true, false, null, ["Invoke"])) }, [SourceNames.Browser], 1);
+        Assert.NotNull(tracker.Apply(click).Event.Payload!["target"]!["enabledAt"]);
     }
 
     [Fact]
@@ -229,9 +319,9 @@ public class ElementIdentityTests
         var saved = new List<Wintrail.Schema.ElementEntry>();
         var events = new List<RawEvent>
         {
-            new(SourceNames.Browser, T0.AddSeconds(-1), "tab_activate", new RawSubject("Window") { Ref = "t1", Name = Edge.Title, Url = "https://orders.example.com/orders/:id" }) { App = Edge },
-            DomClick(),
-            // the catalog knows e4 is web content; the event itself does not say so (a UIA subscription event)
+            Tab() with { Subject = Tab().Subject with { Url = "https://orders.example.com/orders/:id" } },
+            Dom("click", payload: ClickWith(id: 1, name: 1, path: 1)),
+            // the catalog knows e4 is the page's content; the event itself does not say so (a UIA subscription event)
             new(SourceNames.Uia, T0.AddMilliseconds(40), "invoke", new RawSubject("Element") { Ref = "e4", TopLevelRef = "w9", ControlType = "Button", AutomationId = "issue" }) { App = EdgeWindow },
         };
         var sw = new StringWriter();
@@ -241,7 +331,7 @@ public class ElementIdentityTests
             {
                 RecordingId = "rec-x",
                 Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, AllowedDomains = new Wintrail.Browser.DomainList(["orders.example.com"]) },
-                Elements = new Catalog(),
+                Elements = new Catalog().Web("e4").Dom("e5"),
                 SaveElements = t => saved.AddRange(t.elements),
             }, writer).RunUntilAsync(src.Written); // the stop flushes what is held and saves the element table
         var lines = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).ToList();
@@ -252,8 +342,29 @@ public class ElementIdentityTests
         Assert.Equal((long)click["seq"]!, (long)invoke["causedBy"]!);
         Assert.Equal("sameElement", (string?)invoke["causeConfidence"]);
         foreach (var l in lines) Assert.Empty(Repo.SchemaErrors(l));
-        var e5 = Assert.Single(saved, e => e.@ref == "e5");
-        Assert.Equal(["e4"], e5.aliases.Value);
+        Assert.Contains(saved, e => e.@ref == "e5" && e.aliases != null && e.aliases.Value.Contains("e4"));
         Assert.DoesNotContain(saved, e => e.@ref == "e4");     // never written under its own ref
     }
+
+    [Fact]
+    public void AnEntryWhoseAliasesChangedIsSavedAgain()
+    {
+        var privacy = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" } });
+        var catalog = new Catalog();
+        catalog.Map["e5"] = new ElementDescription("issue", "請求書発行", "Button", null, "DOM", null, "msedge.exe");
+        var w = new ElementTableWriter("rec-x", catalog, privacy);
+        w.Touch("e5");                                                 // never saved: nothing to save again
+        Assert.Equal(0, w.Pending);
+        w.Observe(new JsonObject { ["seq"] = 3, ["subject"] = new JsonObject { ["kind"] = "Element", ["ref"] = "e5" } });
+        Assert.Single(w.TakeChanges().elements);
+        w.Touch("e5");
+        var again = Assert.Single(w.TakeChanges().elements);
+        Assert.Equal((long.MaxValue, long.MinValue), (again.firstSeq, again.lastSeq)); // the store keeps its own range
+    }
+}
+
+internal static class RawEventTestExtensions
+{
+    /// <summary>The event itself (readability in tests building fused events from a raw one).</summary>
+    public static RawEvent Event(this RawEvent e) => e;
 }

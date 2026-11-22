@@ -271,22 +271,29 @@
     },
     "uniqueness": {
       "type": "object",
-      "description": "W1 replay fact: how many elements in the input's scope (top-level window, dialog, or for web content the page) have the same control type and the same locator value. 1 = unique, 2 = two or more (counting stops at 2).",
+      "description": "W1 replay fact: how many elements in the input's scope have the same control type and the same locator value. 1 = unique, 2 = two or more (counting stops at 2). scope: window (whole top-level window / dialog), container (a bounded ancestor subtree), page (the browser probe).",
       "properties": {
         "automationId": {
           "type": "integer",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 2
         },
         "name": {
           "type": "integer",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 2
         },
         "path": {
           "type": "integer",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 2
+        },
+        "scope": {
+          "enum": [
+            "window",
+            "container",
+            "page"
+          ]
         }
       },
       "additionalProperties": false
@@ -325,7 +332,6 @@
       },
       "required": [
         "enabled",
-        "offscreen",
         "patterns"
       ],
       "additionalProperties": false

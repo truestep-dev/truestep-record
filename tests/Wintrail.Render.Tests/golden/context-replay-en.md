@@ -29,7 +29,6 @@
 - [observed] 11:00:10 (SampleOrderApp.exe) busy (wait cursor) [#6]
   - [inferred: an input in the same application within 2 s] triggered by the click #5 [#5]
 - [observed] 11:00:11 (SampleOrderApp.exe) no longer busy (1.3s) [#7]
-  - [inferred: an input in the same application within 2 s] triggered by the click #5 [#5]
 - [observed] 11:00:11 (SampleOrderApp.exe) dialog opened (question) "Confirm" text "Save this order?" buttons ["Yes", "No"] default "Yes" [#8]
   - [inferred: an input in the same application within 2 s] triggered by the click #5 [#5]
 - [observed] 11:00:13 (SampleOrderApp.exe) clicked Button "Yes" #6 (target was disabled) [#9]

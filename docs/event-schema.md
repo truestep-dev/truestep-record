@@ -194,12 +194,13 @@ Keyed hashes (`promptHash`, `conversationHash`, `nameHash`) are 32 lowercase hex
 * The path is relative to the **top-level window** (or top-level dialog), which is **not** a step. An empty path is
   the window itself.
 * **Web content paths are Document-relative.** In a web browser (`chrome.exe`, `msedge.exe`, …), an element of a page
-  seen through UI Automation has a path relative to the page: the steps start below the innermost `Document` element
-  above it (Chromium's web content root; an iframe's content is relative to the iframe's document), not at the window,
-  and do not include Chromium's `Pane` / `Document` wrappers — the same form as the browser probe's paths
-  (`/Group[@AutomationId='invoiceForm']/Button[@AutomationId='issue']`). The `Document` itself has the empty path. Browser
-  UI (address bar, tab strip, menus) has no `Document` above it and stays window-relative. Such elements' `topLevelRef`
-  is the tab (`t…`) once known.
+  seen through UI Automation has a path relative to its page: the steps start below the page's `Document` — the
+  `Document` whose parent is Chromium's render widget host window (`Chrome_RenderWidgetHostHWND`) — not at the window,
+  and do not include Chromium's `Pane` / `Document` wrappers: the same form as the browser probe's paths
+  (`/Group[@AutomationId='invoiceForm']/Button[@AutomationId='issue']`). The `Document` itself has the empty path. An
+  iframe's `Document` (or an embedded viewer's) below it stays a step of the path. Browser UI (address bar, tab strip,
+  menus), and anything whose page root is not recognised this way, stays window-relative. Such elements' `topLevelRef`
+  is the tab (`t…`) when the window maps to exactly one tab ([browser.md](browser.md#one-element-identity)).
 * Each step is the UIA ControlType name with at most one predicate, by preference: `[@AutomationId='…']`, else
   `[@Name='…']`, else the **1-based** index among siblings of the same ControlType (`[2]` = the second), else none.
   Empty AutomationId / Name count as absent.
@@ -217,22 +218,29 @@ safe to replay is the consumer's job. All are optional and additive within 0.2.
 
 | Field | On | Meaning |
 |---|---|---|
-| `uniqueness` | `Input` of `click` / `double_click` / `right_click` | `{automationId?, name?, path?}`: how many elements in the input's scope have the same control type and the same value of that locator (the subject's `automationId`, `name`, `path`). Scope: the top-level window, or the dialog of `topLevelRef`; for web content, the page. `1` = unique, `2` = **two or more** (counting stops at 2). A locator the element does not have, or that was not counted, is absent; `uniqueness` is absent when nothing was counted. `path` counts the elements the path's steps match by their predicates (AutomationId, else Name) **ignoring sibling indexes**: it says whether the path is ambiguous without positions. Counts only: no name or value beyond what the subject already carries. |
-| `target` | `Input` of clicks | `{enabled, offscreen, readOnly?, patterns, enabledAt?}`: the target's state when it was clicked. Desktop: cached UI Automation properties `IsEnabled`, `IsOffscreen`, `Value.IsReadOnly` (value elements), and the `Is…PatternAvailable` properties as names: `Invoke` `Value` `Toggle` `SelectionItem` `ExpandCollapse` `ScrollItem` (patterns are never acquired). Web pages: `disabled` / `aria-disabled` (also a disabled fieldset), hidden or outside the viewport, `readonly` / `aria-readonly`, and the patterns Chromium exposes for the role. `enabledAt` = the time of the latest `enabled_change` from disabled to enabled of the same element earlier in the recording (desktop windows with UI Automation subscriptions: WPF, XAML; not Chromium, not Win32 / WinForms). Whether the application reacted through Invoke is already in the recording: a `click` followed by an `invoke` with `causeConfidence` `sameElement`. |
+| `uniqueness` | `Input` of `click` / `double_click` / `right_click` | `{automationId?, name?, path?, scope?}`: how many elements in the input's scope have the same control type and the same value of that locator (the subject's `automationId`, `name`, `path`). `1` = unique, `2` = **two or more** (counting stops at 2); never 0 (a locator whose own element was not found is left out). `scope`: `window` (the whole top-level window or dialog), `container` (the largest ancestor whose subtree was small enough to read; duplicates outside it are not seen), `page` (the browser probe, in the page). A locator the element does not have, or that was not counted, is absent; `uniqueness` is absent when nothing was counted. `path` counts the elements the path's steps match by their predicates (AutomationId, else Name) **ignoring sibling indexes** (only with scope `window` or `page`): it says whether the path is ambiguous without positions. Counts only: no name or value beyond what the subject already carries. |
+| `target` | `Input` of clicks | `{enabled, offscreen?, readOnly?, patterns, enabledAt?}`: the target's state when it was clicked. Desktop: cached UI Automation properties `IsEnabled`, `IsOffscreen` (absent when the provider did not report it), `Value.IsReadOnly` (value elements), and the `Is…PatternAvailable` properties as names: `Invoke` `Value` `Toggle` `SelectionItem` `ExpandCollapse` `ScrollItem` (patterns are never acquired). Web pages: `disabled` / `aria-disabled` (also a disabled fieldset), hidden or outside the viewport, `readonly` / `aria-readonly`, and the patterns Chromium exposes for the role. `enabledAt` = the time of the latest `enabled_change` from disabled to enabled of the same element (under any of its refs) earlier in the recording (desktop windows with UI Automation subscriptions: WPF, XAML; not Chromium, not Win32 / WinForms). Whether the application reacted through Invoke is already in the recording: a `click` followed by an `invoke` with `causeConfidence` `sameElement`. |
 | `icon` | `Dialog` | `Error` \| `Warning` \| `Question` \| `Information`: a standard dialog's (`#32770`, MessageBox) icon, from its icon static control (`STM_GETICON`, a query) compared with the system's shared icons; absent when it cannot be told (TaskDialog, WPF / Office dialogs, custom icons). JS dialogs have none. |
 | `defaultButton` | `Dialog` | The name of the button Enter presses: `#32770` dialogs through `DM_GETDEFID` (a query that changes nothing) → the control's text, mnemonic `&` removed. A UI label (redacted like `buttons`). Absent when unknown. |
 | `env` | `Recording` of `recording_state` `Started` | `{os, dpi?, screens[], uiLanguage?}`: the OS version string (`Microsoft Windows 10.0.26100`), the system DPI, each screen's size in pixels (`{width, height}`, rounded to 8), the UI language (`ja-JP`). No user, machine, domain or path names. |
-| `app_seen` | event, before an application's first event | Payload `AppSeen`: `exe`, `fileVersion?`, `productVersion?` (from the executable's version resource), `bitness?` (32 / 64), `tech?`. Once per executable name per recording; only for applications whose events are recorded; never a path (a version string that looks like a path is dropped). `actor` `system`; never a `causedBy`. Exports leave it out with the other recorder bookkeeping unless asked. |
-| `busy_start` / `busy_end` | event (subject: the foreground window) | The foreground application showed the wait cursor (`cursor: "wait"`) or the app-starting cursor (`"appstarting"`) for at least 300 ms. `busy_start` is dated at the first busy observation, `busy_end` at the first observation that is not busy (or when another window comes to the front), with `durationMs`. The cursor is polled every 100 ms (`GetCursorInfo`; no message to any application) and must be over a window of the foreground application. `actor` `app` (also when an input caused it; `causedBy` is kept). `app_responsiveness` is unchanged. |
+| `app_seen` | event, before an application's first event | Payload `AppSeen`: `exe`, `fileVersion?`, `productVersion?` (from the executable's version resource, read off the pipeline's thread when the application's first event arrives; written without them when they are not there in time), `bitness?` (32 / 64), `tech?`. Once per executable name per recording; only for applications whose events are recorded; never a path (a version string that looks like a path is dropped). `actor` `system`; never a `causedBy`. Exports leave it out with the other recorder bookkeeping unless asked. |
+| `busy_start` / `busy_end` | event (subject: the foreground window) | The foreground application showed the wait cursor (`cursor: "wait"`) or the app-starting cursor (`"appstarting"`) for at least 300 ms. `busy_start` is dated at the first busy observation, `busy_end` at the first observation that is not busy (or when another window comes to the front), with `durationMs`. The cursor is polled every 100 ms (`GetCursorInfo`; no message to any application) and must be over a window of the foreground application. Not recorded for browsers (pages set the wait cursor themselves), nor Explorer's app-starting cursor (it shows it while starting other programs); off when the responsiveness ping is off. `actor` `app`; `busy_start` keeps the `causedBy` of the input that made the application busy, `busy_end` never has one. `app_responsiveness` is unchanged. |
 
-Desktop counting is done on the click's UI Automation worker after the element is identified: one `FindAll`
-(descendants, an AutomationId or Name condition with the control type, an id-only cache) per locator under the scope's
-root, and children-only queries along the path, within 150 ms; on a timeout the click carries no `uniqueness`, its
-`partialReason` is `uniqueness_timeout`, and that application is not counted again for a minute. Slow applications
-(responsiveness ping) are not counted. Web content of a browser whose page reports its clicks is counted by the browser
-probe in the page (with the same rules as its element descriptions; at most 2000 elements of the clicked role and 20
-ms, else left out); a click fused from both keeps the page's facts. Keys and shortcuts carry no `uniqueness` / `target`
-yet (their element comes from the focus history, without a live element to count from).
+Desktop counting never searches a whole window. After the click's element is identified, a worker of its own walks
+around it: it climbs the element's ancestors and reads each ancestor's children (children-only queries, control view,
+one per element read) until 120 elements were read (40 in applications with heavy providers: Word, PowerPoint,
+Outlook, Visual Studio). The **scope** is the highest ancestor whose subtree was read completely — `window` when that is
+the top-level window or dialog, else `container` (a duplicate outside the container is not seen); the counts are made
+in memory over it, and `path` only with scope `window`. No scope at all (the parent's subtree is already too big): no
+`uniqueness`. The walk has 150 ms; on a timeout the click carries no `uniqueness`, its `partialReason` is
+`uniqueness_timeout`, and that application is not counted again for a minute; while an abandoned walk is still stuck in
+a provider, clicks are not counted (threads never pile up). Slow applications (responsiveness ping) are not counted.
+The name is counted only when it is the name the record keeps (one the label redaction would change is not counted).
+**Browsers are never counted on the desktop** (neither web content nor browser UI): the browser probe counts web
+content in the page (scope `page`, with the same rules as its element descriptions; at most 2000 elements of the
+clicked role and 20 ms for the whole scan, else left out; the name count only for a label name the record keeps); a
+click fused from both keeps the page's facts. Keys and shortcuts carry no `uniqueness` / `target` yet (their element
+comes from the focus history, without a live element to count from).
 
 ### Causality and actor
 
@@ -511,7 +519,9 @@ last responsiveness. The fold is pure and deterministic: the same events always 
   the `Input` payload, `icon` and `defaultButton` on `Dialog`, `env` on `Recording`; new verbs `app_seen` (payload
   `AppSeen`) and `busy_start` / `busy_end` (payload `Busy`); the element table's optional `aliases` and the convention
   that web content paths are Document-relative ([Element paths](#element-paths)) with the tab as `topLevelRef`.
-  `Verbs.appStates` (busy) are `app`, `Verbs.recorderFacts` (`app_seen`) are `system` and never get a `causedBy`. For F#
+  `Verbs.appStates` (busy) are `app`, `Verbs.recorderFacts` (`app_seen`) are `system`, and `Verbs.uncaused` (`app_seen`,
+  `busy_end`) never get a `causedBy`. Exports and context packs name an aliased element by its canonical ref
+  (`ElementTable.canonicalize`); the timeline shows refs as written. For F#
   consumers the `Input`, `Dialog` and `Recording` cases gained fields at the end (match them by name) and
   `ElementEntry` gained `aliases`.
 

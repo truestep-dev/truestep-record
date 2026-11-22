@@ -78,7 +78,7 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         title = AiChatTitle(url, title, values?.IsActive(time) == true && valueDenyApps?.Contains(client.Exe) != true);
         var app = new RawApp(client.Pid, client.Exe, title, "Chromium");
 
-        RawEvent E(RawSubject subject) => new(SourceNames.Browser, time, verb, subject)
+        RawEvent E(RawSubject subject) => new(SourceNames.Browser, time, verb, subject with { Frame = frame, Document = doc })
         {
             App = app,
             PartialReason = late ? "browser_clock" : null,
@@ -117,7 +117,7 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         JsonObject Payload(string? property) => new JsonObject { ["kind"] = "Element", ["property"] = property, ["frameworkId"] = "DOM" }.WithoutNulls();
         return verb switch
         {
-            "click" or "double_click" => ev0 with { Payload = ReplayFacts.WithFacts(new JsonObject { ["kind"] = "Input" }, Uniqueness(ev["uniq"]), Target(ev["target"])) },
+            "click" or "double_click" => ev0 with { Payload = ReplayFacts.WithFacts(new JsonObject { ["kind"] = "Input" }, PageUniqueness(ev["uniq"], element), Target(ev["target"])) },
             "invoke" or "submit" or "focus" => ev0 with { Payload = Payload(null) },
             "value_change" => ev0 with
             {
@@ -264,15 +264,29 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
     internal static JsonObject? Uniqueness(JsonNode? n)
     {
         if (n is not JsonObject o) return null;
-        int? Count(string key) => Num(o[key]) is { } v && v >= 0 ? (int)Math.Min(v, ReplayFacts.Cap) : null;
+        int? Count(string key) => Num(o[key]) is { } v && v >= 1 ? (int)Math.Min(v, ReplayFacts.Cap) : null;
         return ReplayFacts.Uniqueness(Count("automationId"), Count("name"), Count("path"));
+    }
+
+    /// <summary>The page's counts as recorded: the name count only when the name it counted is the one the record keeps
+    /// whatever the value window does (a label name; a content name may be dropped by the privacy filter); scope
+    /// <c>page</c>.</summary>
+    private static JsonObject? PageUniqueness(JsonNode? n, RawSubject element)
+    {
+        var u = Uniqueness(n);
+        if (u == null) return null;
+        if (element.Name == null || element.HasContentNames) u.Remove("name");
+        if (u.Count == 0) return null;
+        u["scope"] = "page";
+        return u;
     }
 
     /// <summary>W2 <c>target</c> as the content script read it from the DOM (<c>{enabled, offscreen, readOnly?,
     /// patterns}</c>); malformed = dropped, unknown pattern names are left out.</summary>
     internal static JsonObject? Target(JsonNode? n)
     {
-        if (n is not JsonObject o || Bool(o["enabled"]) is not { } enabled || Bool(o["offscreen"]) is not { } offscreen) return null;
+        if (n is not JsonObject o || Bool(o["enabled"]) is not { } enabled) return null;
+        var offscreen = Bool(o["offscreen"]);
         var patterns = o["patterns"] is JsonArray a
             ? a.Take(10).Select(p => Str(p, 20)).OfType<string>().Where(ReplayFacts.PatternNames.Contains)
             : [];

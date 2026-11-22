@@ -61,7 +61,8 @@ events since #25 "invoice 1 done"  (#26..#33, 8 events, 0 coalesced)  t0=2026-12
 | *verb* | any other verb is shown as-is |
 
 Replay facts ([event-schema.md](event-schema.md#replay-facts)) are shown compactly after an input's other details:
-`uniq(id=1 name=2+ path=1)` (2+ = two or more elements share the value), `[disabled]` `[offscreen]` `[readonly]`
+`uniq(id=1 name=2+ path=1)` (2+ = two or more elements share the value; `in-container` when only a container around
+the element was counted), `[disabled]` `[offscreen]` `[readonly]`
 when the target was so, its patterns `{Invoke,Value}`, and `enabled 2.2s before` when it became enabled shortly
 before; a dialog shows its icon `(Question)` before the buttons and `default "Yes"` after them.
 

@@ -79,7 +79,7 @@ let ``every problem kind is found in the fixture, and only where expected`` () =
 
 [<Fact>]
 let ``fields of a later minor version are ignored`` () =
-    // #8 carries a top-level `uniqueness` and `subject.enabled`, which 0.2 does not define (its `payload.target` is the 0.2 replay fact)
+    // #8 carries `uniqueness`, `subject.enabled` and `payload.target`, which 0.2 does not define
     let line = File.ReadAllLines(Path.Combine(fixtures, "quality.jsonl")).[7]
     Assert.Contains("\"uniqueness\"", line)
     let events, skipped = Quality.parseLines [ line ]

@@ -80,6 +80,8 @@ public sealed class DesktopOptions
     /// <see cref="UniquenessTimeout"/>. On by default.</summary>
     public bool CountUniqueness { get; init; } = true;
     public TimeSpan UniquenessTimeout { get; init; } = TimeSpan.FromMilliseconds(150);
+    /// <summary>Elements the bounded uniqueness walk reads at most (a third of it in applications with heavy providers).</summary>
+    public int UniquenessMaxNodes { get; init; } = 120;
     /// <summary>After a counting timeout, the application is not counted again for this long.</summary>
     public TimeSpan UniquenessBackoff { get; init; } = TimeSpan.FromSeconds(60);
 

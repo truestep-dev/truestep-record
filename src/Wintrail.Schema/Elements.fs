@@ -76,3 +76,19 @@ module ElementTable =
         | None ->
             table.elements
             |> List.tryFind (fun e -> e.aliases |> Option.exists (List.contains localRef))
+
+    /// Events with element refs as the table names them: a ref that is only an alias of another entry is replaced by
+    /// the canonical ref (`tryFindCanonical`), so one element reads as one ref (exports, context packs).
+    let canonicalize (table: ElementTable option) (events: Event list) =
+        match table with
+        | Some t when t.elements |> List.exists (fun x -> x.aliases.IsSome) ->
+            let canonical (r: string) =
+                match tryFind r t with
+                | Some _ -> r
+                | None -> tryFindCanonical r t |> Option.map (fun x -> x.ref) |> Option.defaultValue r
+            events
+            |> List.map (fun e ->
+                match e.subject.ref with
+                | Some r when r.StartsWith "e" && canonical r <> r -> { e with subject = { e.subject with ref = Some(canonical r) } }
+                | _ -> e)
+        | _ -> events

@@ -78,8 +78,8 @@ let everyPayload: Payload list =
       Payload.SourceHealth(Source.Com, HealthState.Degraded, 3L, 1L, Some "RPC_E_CALL_REJECTED")
       // replay facts (docs/event-schema.md#replay-facts)
       Payload.Input(None, None, None, None, None,
-                    Some { automationId = Some 1; name = Some 2; path = None },
-                    Some { enabled = true; offscreen = false; readOnly = Some false; patterns = [ "Invoke"; "ScrollItem" ]
+                    Some { automationId = Some 1; name = Some 2; path = None; scope = Some "container" },
+                    Some { enabled = true; offscreen = Some false; readOnly = Some false; patterns = [ "Invoke"; "ScrollItem" ]
                            enabledAt = Some(DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours 9.)) })
       Payload.Recording(RecordingState.Started, None, None,
                         Some { os = "Microsoft Windows 10.0.26100"; dpi = Some 144; screens = [ { width = 1920; height = 1080 } ]; uiLanguage = Some "ja-JP" })

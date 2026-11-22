@@ -44,6 +44,8 @@ export function uniquenessOf(el: Element, content = false, now: () => number = (
   let scanned = 0;
   const all = doc.getElementsByTagName('*');
   for (let i = 0; i < all.length; i++) {
+    // the time budget covers the whole loop (every element is looked at for its role), the count only that role
+    if (i % 256 === 255 && now() - start > MAX_MS) return undefined;
     const other = all[i];
     if (roleOf(other) !== role) continue;
     if (++scanned > MAX_SCAN || (scanned % 100 === 0 && now() - start > MAX_MS)) return undefined;

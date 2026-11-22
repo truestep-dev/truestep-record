@@ -22,24 +22,39 @@ public static class PathBuilder
     /// </summary>
     public static IReadOnlyList<PathStepInfo>? Build(IReadOnlyList<AncestorFact> chainUp, long topLevelHwnd) => Build(chainUp, topLevelHwnd, false, out _);
 
+    /// <summary>The window class of Chromium's render widget host: the native window that holds a page's web content.</summary>
+    public const string RenderWidgetHostClass = "Chrome_RenderWidgetHostHWND";
+
     /// <summary>
     /// As <see cref="Build(IReadOnlyList{AncestorFact}, long)"/>; in a web browser (<paramref name="browser"/>) the path of
-    /// web content is rebased onto the page: when the chain passes a Document element (Chromium's web content root, the
-    /// page) below the top-level window, the steps start below the innermost such Document (<paramref name="webContent"/>
-    /// = true), so they read like the browser probe's page-relative paths. An element that is the Document itself has
-    /// the empty path. Browser UI (address bar, tab strip) has no Document above it and stays window-relative.
+    /// web content is rebased onto its page. The page's root is recognised precisely: a Document element whose parent is
+    /// Chromium's render widget host window (<see cref="RenderWidgetHostClass"/>, with a window handle) — the top-level
+    /// document of what that widget shows. The steps start below it (<paramref name="web"/> set), so they read like the
+    /// browser probe's page-relative paths; the Document itself has the empty path. Another Document between the
+    /// element and that root (an iframe, an embedded PDF viewer) stays a step of the path and marks the element
+    /// <see cref="WebRoot.InFrame"/>. Without such a root (browser UI: address bar, tab strip, menus; anything not
+    /// certain) the path stays window-relative and <paramref name="web"/> is null. Which tab, DevTools or side panel the
+    /// widget belongs to is decided later by the document's name (<see cref="WebRoot.Name"/>, the page title).
     /// </summary>
-    public static IReadOnlyList<PathStepInfo>? Build(IReadOnlyList<AncestorFact> chainUp, long topLevelHwnd, bool browser, out bool webContent)
+    public static IReadOnlyList<PathStepInfo>? Build(IReadOnlyList<AncestorFact> chainUp, long topLevelHwnd, bool browser, out WebRoot? web)
     {
-        webContent = false;
+        web = null;
         int top = -1;
         for (int i = 0; i < chainUp.Count; i++)
             if (chainUp[i].NativeHwnd == topLevelHwnd && topLevelHwnd != 0) { top = i; break; }
         if (top < 0) return null;
         int root = top;
         if (browser)
-            for (int i = 0; i < top; i++)
-                if (chainUp[i].ControlTypeId == UiaIds.DocumentType) { root = i; webContent = true; break; }
+            for (int i = 0; i + 1 <= top; i++)
+                if (chainUp[i].ControlTypeId == UiaIds.DocumentType && chainUp[i + 1].NativeHwnd != 0
+                    && chainUp[i + 1].ClassName == RenderWidgetHostClass)
+                {
+                    root = i;
+                    bool inFrame = false;
+                    for (int k = 0; k < i; k++) inFrame |= chainUp[k].ControlTypeId == UiaIds.DocumentType;
+                    web = new WebRoot(inFrame, Blank(chainUp[i].Name));
+                    break;
+                }
         var steps = new List<PathStepInfo>(root);
         for (int i = root - 1; i >= 0; i--)
         {
@@ -57,6 +72,10 @@ public static class PathBuilder
 
     private static string? Blank(string? s) => string.IsNullOrEmpty(s) ? null : s;
 }
+
+/// <summary>The page an element of web content lives in: inside an iframe of it or not, and the page's name (its title;
+/// compared with the browser tab's title, never written).</summary>
+public sealed record WebRoot(bool InFrame, string? Name);
 
 /// <summary>
 /// The element a click is about. ElementFromPoint returns the innermost element (the Text inside a Button), but the

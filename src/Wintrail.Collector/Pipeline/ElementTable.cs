@@ -19,11 +19,12 @@ public sealed record PathStepInfo(string ControlType, string? AutomationId = nul
 
 /// <summary>What a source knows about an element ref (schema <c>ElementDescriptor</c>, before the privacy filter).
 /// <see cref="WebContent"/>: a UI Automation element of web content in a browser, whose <see cref="Path"/> is relative to
-/// the page (the Document element), like the browser probe's paths.</summary>
+/// the tab's top-level document, like the browser probe's paths; <see cref="InFrame"/>: inside an iframe of it (the path
+/// passes the iframe's Document); <see cref="WebRootName"/>: the name of that top-level document (the page title).</summary>
 public sealed record ElementDescription(
     string? AutomationId, string? Name, string? ControlType, string? ClassName, string? FrameworkId,
     IReadOnlyList<PathStepInfo>? Path, string TopLevelExe, string? TopLevelClassName = null, string? TopLevelTitle = null,
-    bool WebContent = false);
+    bool WebContent = false, bool InFrame = false, string? WebRootName = null);
 
 /// <summary>Other refs of the same element (<see cref="ElementAliases"/>).</summary>
 public interface IElementAliases
@@ -48,6 +49,7 @@ public interface IElementCatalog
 public sealed class ElementTableWriter(string recordingId, IElementCatalog catalog, PrivacyFilter privacy, IElementAliases? aliases = null)
 {
     private readonly Dictionary<string, (long first, long last)> _dirty = [];
+    private readonly HashSet<string> _saved = [];
     private readonly List<string> _order = [];
     private int _head; // _order[.._head] were taken already
 
@@ -77,11 +79,21 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
             var (first, last) = _dirty[r];
             _dirty.Remove(r);
             taken++;
+            if (_saved.Count < 200_000) _saved.Add(r);
             if (Entry(r, first, last) is { } e) entries.Add(e);
         }
         if (_head == _order.Count) { _order.Clear(); _head = 0; }
         else if (_head > 4096 && _head > _order.Count / 2) { _order.RemoveRange(0, _head); _head = 0; }
         return new ElementTable(SchemaVersion.Current, recordingId, ListModule.OfSeq(entries));
+    }
+
+    /// <summary>Saves an already saved entry again (its aliases changed). The store keeps the seq range it has (the
+    /// range given here never widens it).</summary>
+    public void Touch(string r)
+    {
+        if (!_saved.Contains(r) || _dirty.ContainsKey(r)) return;
+        _dirty[r] = (long.MaxValue, long.MinValue);
+        _order.Add(r);
     }
 
     private ElementEntry? Entry(string r, long first, long last)

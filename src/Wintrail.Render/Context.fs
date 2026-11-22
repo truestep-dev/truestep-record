@@ -416,7 +416,7 @@ let private secs (ms: int) = sprintf "%.1f" (float ms / 1000.0)
 let private targetNote (lang: Lang) (e: Event) =
     match e.payload with
     | Some(Payload.Input(target = Some t)) when not t.enabled -> tr lang "（無効な状態）" " (target was disabled)"
-    | Some(Payload.Input(target = Some t)) when t.offscreen -> tr lang "（画面外）" " (target was off screen)"
+    | Some(Payload.Input(target = Some t)) when t.offscreen = Some true -> tr lang "（画面外）" " (target was off screen)"
     | _ -> ""
 
 /// One event as a short phrase (without time, app and refs).
@@ -1242,7 +1242,7 @@ let private renderAll (lang: Lang) (header: string list) (sections: Section list
 
 /// Builds the pack. Pure and deterministic.
 let build (input: Input) : Pack =
-    let events = input.events |> List.sortBy (fun e -> e.seq)
+    let events = input.events |> ElementTable.canonicalize input.elements |> List.sortBy (fun e -> e.seq) // aliases of web elements: one ref
     let lang = input.lang
     let tpl = input.template
     let endT = match events with [] -> defaultArg input.now DateTimeOffset.MinValue | _ -> events |> List.map (fun e -> e.t) |> List.max

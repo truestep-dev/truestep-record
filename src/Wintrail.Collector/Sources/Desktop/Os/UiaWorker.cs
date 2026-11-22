@@ -21,8 +21,8 @@ internal sealed class UiaWorker : IDisposable
         public required IUIAutomationCacheRequest NamesOnly;
         /// <summary>Name + control type with a live reference (dialog containers are queried further).</summary>
         public required IUIAutomationCacheRequest NamesLive;
-        /// <summary>RuntimeId only, with a live reference (uniqueness counting walks into the matches).</summary>
-        public required IUIAutomationCacheRequest Ids;
+        /// <summary>What the bounded uniqueness walk reads of each element (<see cref="Uia.WalkCache"/>).</summary>
+        public required IUIAutomationCacheRequest Walk;
     }
 
     private sealed class Item(Func<Ctx, object?> work)
@@ -35,6 +35,24 @@ internal sealed class UiaWorker : IDisposable
     {
         public readonly BlockingCollection<Item> Queue = [];
         public volatile bool Abandoned;
+        /// <summary>A call is running on this instance's thread.</summary>
+        public volatile bool Busy;
+    }
+
+    private readonly List<Instance> _abandoned = [];
+
+    /// <summary>An abandoned thread of this worker is still inside a call (a provider that has not returned). Callers
+    /// that may skip their work (uniqueness counting) do, so stuck threads never pile up.</summary>
+    public bool Stuck
+    {
+        get
+        {
+            lock (_lock)
+            {
+                _abandoned.RemoveAll(i => !i.Busy);
+                return _abandoned.Count > 0;
+            }
+        }
     }
 
     private readonly string _name;
@@ -74,7 +92,7 @@ internal sealed class UiaWorker : IDisposable
             lock (Uia.InitLock)
             {
                 var auto = Uia.Automation();
-                ctx = new Ctx { Auto = auto, Cache = Uia.ElementCache(auto, live: true), NamesOnly = Uia.NamesCache(auto), NamesLive = Uia.NamesCache(auto, live: true), Ids = Uia.IdsCache(auto) };
+                ctx = new Ctx { Auto = auto, Cache = Uia.ElementCache(auto, live: true), NamesOnly = Uia.NamesCache(auto), NamesLive = Uia.NamesCache(auto, live: true), Walk = Uia.WalkCache(auto) };
             }
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
@@ -84,8 +102,10 @@ internal sealed class UiaWorker : IDisposable
         foreach (var item in inst.Queue.GetConsumingEnumerable())
         {
             if (inst.Abandoned || ctx == null) { item.Tcs.TrySetCanceled(); continue; }
+            inst.Busy = true;
             try { item.Tcs.TrySetResult(item.Work(ctx)); }
             catch (Exception ex) { item.Tcs.TrySetException(ex); }
+            finally { inst.Busy = false; }
         }
     }
 
@@ -127,6 +147,7 @@ internal sealed class UiaWorker : IDisposable
                 {
                     inst.Abandoned = true;
                     inst.Queue.CompleteAdding();
+                    if (inst.Busy) _abandoned.Add(inst);
                     _cur = StartInstance();
                     Interlocked.Increment(ref _restarts);
                 }
@@ -204,78 +225,52 @@ internal static class Uia
         return c;
     }
 
-    public static IUIAutomationCacheRequest IdsCache(IUIAutomation auto)
+    /// <summary>Name + control type + AutomationId + RuntimeId, with a live reference: what the bounded uniqueness walk
+    /// reads of each element (<see cref="ScopeCounter"/>).</summary>
+    public static IUIAutomationCacheRequest WalkCache(IUIAutomation auto)
     {
         var c = auto.CreateCacheRequest();
-        c.AddProperty(UiaIds.RuntimeId);
+        foreach (var p in new[] { UiaIds.RuntimeId, UiaIds.ControlType, UiaIds.AutomationId, UiaIds.Name, UiaIds.NativeWindowHandle }) c.AddProperty(p);
         c.TreeScope = TreeScope.TreeScope_Element;
         c.AutomationElementMode = AutomationElementMode.AutomationElementMode_Full;
         return c;
     }
 
-    /// <summary>Counts of <c>uniqueness</c> and, when siblings were enumerated, the path with sibling indexes.</summary>
-    public sealed record UniquenessCounts(int? AutomationId, int? Name, int? Path, IReadOnlyList<Pipeline.PathStepInfo>? IndexedPath);
-
     /// <summary>
-    /// W1 <c>uniqueness</c> of a clicked element (docs/event-schema.md#replay-facts): within its scope — the top-level
-    /// window, or for web content the page (the innermost Document above it) — the elements with the same control type
-    /// and the same AutomationId, the same Name (one <c>FindAll</c> over descendants each, with an id-only cache), and
-    /// those its path matches (<see cref="UniquenessCounter.CountPath"/>, children-only queries). Reads only; the caller
-    /// bounds it with a short timeout.
+    /// W1 <c>uniqueness</c> of a clicked element on the desktop (docs/event-schema.md#replay-facts): the element's
+    /// ancestors up to the top-level window (parent navigation), then <see cref="ScopeCounter"/> with children-only
+    /// queries (control view), at most <paramref name="maxNodes"/> elements. Never a descendants search. Reads only; the
+    /// caller bounds it with a short timeout.
     /// </summary>
-    public static UniquenessCounts Uniqueness(UiaWorker.Ctx c, IUIAutomationElement target, ElementInfo info, string? name,
-        long topLevelHwnd, bool webContent, IReadOnlyList<Pipeline.PathStepInfo>? path)
+    public static ScopeCount? Uniqueness(UiaWorker.Ctx c, IUIAutomationElement target, ElementInfo info, string? name,
+        long topLevelHwnd, IReadOnlyList<Pipeline.PathStepInfo>? path, int maxNodes)
     {
         var walker = c.Auto.ControlViewWalker;
-        var chain = new List<(IUIAutomationElement el, string? id)>();
-        IUIAutomationElement? root = null;
-        var cur = walker.GetParentElementBuildCache(target, c.Cache);
-        chain.Add((target, info.RuntimeId));
+        var ancestors = new List<IUIAutomationElement>();
+        var cur = walker.GetParentElementBuildCache(target, c.Walk);
+        bool reachedTop = false;
         for (int i = 0; cur != null && i < 24; i++)
         {
-            var ci = Extract(cur);
-            chain.Add((cur, ci.RuntimeId));
-            if ((webContent && ci.ControlTypeId == UiaIds.DocumentType) || (!webContent && ci.NativeHwnd == topLevelHwnd)) { root = cur; break; }
-            cur = walker.GetParentElementBuildCache(cur, c.Cache);
+            ancestors.Add(cur);
+            if (cur.GetCachedPropertyValue(UiaIds.NativeWindowHandle) is int h && h == topLevelHwnd) { reachedTop = true; break; }
+            cur = walker.GetParentElementBuildCache(cur, c.Walk);
         }
-        if (root == null)
-        {
-            if (webContent || topLevelHwnd == 0) return new UniquenessCounts(null, null, null, null);
-            root = c.Auto.ElementFromHandle((nint)topLevelHwnd);
-            chain.Clear();
-            if (root == null) return new UniquenessCounts(null, null, null, null);
-        }
-        var type = c.Auto.CreatePropertyCondition(UiaIds.ControlType, info.ControlTypeId);
-        int? Count(int property, string? value)
-        {
-            if (string.IsNullOrEmpty(value) || info.ControlTypeId == 0) return null;
-            var found = root.FindAllBuildCache(TreeScope.TreeScope_Descendants,
-                c.Auto.CreateAndCondition(type, c.Auto.CreatePropertyCondition(property, value)), c.Ids);
-            return found?.Length ?? 0;
-        }
-        int? byId = Count(UiaIds.AutomationId, info.AutomationId);
-        int? byName = Count(UiaIds.Name, name);
-        int? byPath = null;
-        IReadOnlyList<Pipeline.PathStepInfo>? indexed = null;
-        if (path != null && chain.Count > 0)
-        {
-            // the element's own node at each step, outermost first (chain: target … root)
-            var own = chain.Take(chain.Count - 1).Reverse().Select(x => x.id).ToList();
-            var r = UniquenessCounter.CountPath(root, path, (node, step) =>
+        if (!reachedTop) return null;
+        var view = c.Auto.ControlViewCondition;
+        return ScopeCounter.Count(target, ancestors,
+            node =>
             {
-                IUIAutomationCondition cond = c.Auto.CreatePropertyCondition(UiaIds.ControlType, UiaIds.ControlTypeId(step.ControlType));
-                if (!string.IsNullOrEmpty(step.AutomationId)) cond = c.Auto.CreateAndCondition(cond, c.Auto.CreatePropertyCondition(UiaIds.AutomationId, step.AutomationId));
-                else if (!string.IsNullOrEmpty(step.Name)) cond = c.Auto.CreateAndCondition(cond, c.Auto.CreatePropertyCondition(UiaIds.Name, step.Name));
-                var found = node.FindAllBuildCache(TreeScope.TreeScope_Children, cond, c.Ids);
-                int n = Math.Min(found?.Length ?? 0, UniquenessCounter.MaxLevelNodes + 1);
+                var found = node.FindAllBuildCache(TreeScope.TreeScope_Children, view, c.Walk);
+                int n = Math.Min(found?.Length ?? 0, maxNodes + 1);
                 var list = new List<IUIAutomationElement>(n);
                 for (int k = 0; k < n; k++) list.Add(found!.GetElement(k));
                 return list;
-            }, node => node.GetCachedPropertyValue(UiaIds.RuntimeId) is int[] rid ? string.Join('.', rid) : null, own);
-            byPath = r.Count;
-            if (r.Steps.Zip(path).Any(p => p.First.Index != p.Second.Index)) indexed = r.Steps;
-        }
-        return new UniquenessCounts(byId, byName, byPath, indexed);
+            },
+            node => new NodeFacts(
+                node.GetCachedPropertyValue(UiaIds.RuntimeId) is int[] rid ? string.Join('.', rid) : null,
+                node.GetCachedPropertyValue(UiaIds.ControlType) is int ct ? ct : 0,
+                Str(node, UiaIds.AutomationId), Str(node, UiaIds.Name)),
+            info.AutomationId, name, info.ControlTypeId, path, maxNodes);
     }
 
     private static string? Str(IUIAutomationElement e, int p) => e.GetCachedPropertyValue(p) is string s && s.Length > 0 ? s : null;
@@ -344,8 +339,8 @@ internal static class Uia
         Path(c, e, topLevelHwnd, false, out _, maxDepth);
 
     /// <summary>As <see cref="Path(UiaWorker.Ctx, IUIAutomationElement, long, int)"/>; in a browser
-    /// (<paramref name="browser"/>) web content gets a page-relative path (<see cref="PathBuilder.Build(IReadOnlyList{AncestorFact}, long, bool, out bool)"/>).</summary>
-    public static IReadOnlyList<Pipeline.PathStepInfo>? Path(UiaWorker.Ctx c, IUIAutomationElement e, long topLevelHwnd, bool browser, out bool webContent, int maxDepth = 24)
+    /// (<paramref name="browser"/>) web content gets a page-relative path (<see cref="PathBuilder.Build(IReadOnlyList{AncestorFact}, long, bool, out WebRoot)"/>).</summary>
+    public static IReadOnlyList<Pipeline.PathStepInfo>? Path(UiaWorker.Ctx c, IUIAutomationElement e, long topLevelHwnd, bool browser, out WebRoot? web, int maxDepth = 24)
     {
         var walker = c.Auto.ControlViewWalker;
         var chain = new List<AncestorFact>();
@@ -357,7 +352,7 @@ internal static class Uia
             if (info.NativeHwnd == topLevelHwnd) break;
             cur = walker.GetParentElementBuildCache(cur, c.Cache);
         }
-        return PathBuilder.Build(chain, topLevelHwnd, browser, out webContent);
+        return PathBuilder.Build(chain, topLevelHwnd, browser, out web);
     }
 
     /// <summary>Buttons below a dialog's containers (see <see cref="DialogContent.DeepButtons"/>).</summary>

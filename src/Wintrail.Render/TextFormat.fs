@@ -134,12 +134,14 @@ let replayFacts (t: DateTimeOffset) (uniqueness: Uniqueness option) (target: Tar
           let n (label: string) (c: int option) =
               c |> Option.map (fun c -> if c >= 2 then $"{label}=2+" else $"{label}={c}")
           let parts = [ n "id" u.automationId; n "name" u.name; n "path" u.path ] |> List.choose id
-          if not parts.IsEmpty then yield "uniq(" + String.Join(" ", parts) + ")"
+          // counted in a container only (the window was too large to walk): duplicates elsewhere are not seen
+          let scope = if u.scope = Some "container" then [ "in-container" ] else []
+          if not parts.IsEmpty then yield "uniq(" + String.Join(" ", parts @ scope) + ")"
       | None -> ()
       match target with
       | Some s ->
           if not s.enabled then yield "[disabled]"
-          if s.offscreen then yield "[offscreen]"
+          if s.offscreen = Some true then yield "[offscreen]"
           if s.readOnly = Some true then yield "[readonly]"
           if not s.patterns.IsEmpty then yield "{" + String.Join(",", s.patterns |> List.map Text.token) + "}"
           match s.enabledAt with

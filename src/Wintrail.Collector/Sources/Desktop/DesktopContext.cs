@@ -83,10 +83,6 @@ public sealed class DesktopContext
         }
     }
 
-    /// <summary>True when the browser probe reports the pages of this browser process (a host is connected): the page
-    /// counts uniqueness for web content itself, so the desktop does not. Set by the recorder.</summary>
-    public Func<int, bool> PageReports { get; set; } = static _ => false;
-
     /// <summary>W1 counting backs off from applications where it timed out (per process, until the time stored).</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, DateTimeOffset> _noCountUntil = new();
     internal bool MayCount(int pid, DateTimeOffset now) => !_noCountUntil.TryGetValue(pid, out var until) || now >= until;

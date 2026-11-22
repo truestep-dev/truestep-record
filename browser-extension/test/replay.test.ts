@@ -62,6 +62,13 @@ test('a page too large to count cheaply gets no uniqueness', () => {
   assert.ok(t <= 60);
 });
 
+test('the time budget covers elements of other roles too', () => {
+  const many = new JSDOM(`<body><button>only</button>${'<span>x</span>'.repeat(600)}</body>`).window.document;
+  let t = 0;
+  assert.equal(uniquenessOf(many.querySelector('button')!, false, () => (t += 30)), undefined);
+  assert.deepEqual(uniquenessOf(many.querySelector('button')!, false, () => 0), { name: 1, path: 1 });
+});
+
 test('target: disabled (also by a disabled fieldset or aria-disabled), read-only, patterns by role', () => {
   assert.equal(isDisabled($('#ship')), true);
   assert.equal(isDisabled($('#later')), true);

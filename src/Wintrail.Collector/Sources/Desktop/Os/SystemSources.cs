@@ -263,7 +263,8 @@ public sealed class ResponsivenessSource(DesktopContext context) : ISource
     public async Task RunAsync(ChannelWriter<RawEvent> output, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows()) { Health.State = HealthState.Unavailable; Health.Detail = "Windows only"; return; }
-        var busy = _opt.BusyPoll > TimeSpan.Zero ? Task.Run(() => BusyLoop(output, ct), CancellationToken.None) : Task.CompletedTask;
+        // the busy poll belongs to this source: turning the ping off turns it off too
+        var busy = _opt.BusyPoll > TimeSpan.Zero && _opt.PingInterval > TimeSpan.Zero ? Task.Run(() => BusyLoop(output, ct), CancellationToken.None) : Task.CompletedTask;
         try
         {
             if (_opt.PingInterval <= TimeSpan.Zero) { Health.State = HealthState.Disabled; Health.Detail = "ping disabled"; return; }
@@ -292,11 +293,12 @@ public sealed class ResponsivenessSource(DesktopContext context) : ISource
                 {
                     fg = Win.Foreground();
                     pid = fg != 0 ? Win.Pid(fg) : 0;
-                    if (pid != 0 && pid != own && context.Allowed(Processes.Exe(pid)))
+                    var exe = pid != 0 && pid != own ? Processes.Exe(pid) : null;
+                    if (exe != null && context.Allowed(exe) && BusyTracker.Watched(exe))
                     {
                         var (shape, under) = ReplayOs.BusyCursor();
                         // the cursor belongs to the application under the pointer: only the foreground one's counts
-                        if (shape != null && under != 0 && Win.Pid(under) == pid) cursor = shape;
+                        if (shape != null && under != 0 && Win.Pid(under) == pid) cursor = BusyTracker.Cursor(exe, shape);
                     }
                     else fg = 0;
                 }

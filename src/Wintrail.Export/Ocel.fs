@@ -180,21 +180,13 @@ let private payloadAttributes (e: Event) (p: Payload) : Attribute list =
           opt s "aiTurn" aiTurn
           opt s "book" (range |> Option.bind (fun r -> r.book))
           opt s "sheet" (range |> Option.bind (fun r -> r.sheet))
-          opt s "address" (range |> Option.bind (fun r -> r.address))
-          opt i "uniqueAutomationId" (uniqueness |> Option.bind (fun u -> u.automationId) |> Option.map int64)
-          opt i "uniqueName" (uniqueness |> Option.bind (fun u -> u.name) |> Option.map int64)
-          opt i "uniquePath" (uniqueness |> Option.bind (fun u -> u.path) |> Option.map int64)
-          opt b "targetEnabled" (target |> Option.map (fun t -> t.enabled))
-          opt b "targetOffscreen" (target |> Option.map (fun t -> t.offscreen))
-          opt b "targetReadOnly" (target |> Option.bind (fun t -> t.readOnly))
-          opt s "targetPatterns" (target |> Option.map (fun t -> String.Join(",", t.patterns)))
-          opt i "enabledMsBefore" (target |> Option.bind (fun t -> t.enabledAt) |> Option.map (fun at -> int64 (e.t - at).TotalMilliseconds)) ]
+          opt s "address" (range |> Option.bind (fun r -> r.address)) ]
     | Payload.AiPrompt(site, kind, hash, _, attachments) ->
         [ s "site" site; s "promptKind" kind; opt s "promptHash" hash; i "attachments" (int64 attachments.Length) ]
     | Payload.AiAnswer turn -> [ i "turnIndex" (int64 turn) ]
     | Payload.Element(property, _) -> [ opt s "property" property ]
     | Payload.Window(_, _, modal) -> [ opt b "modal" modal ]
-    | Payload.Dialog(icon = icon; defaultButton = defaultButton) -> [ opt s "icon" icon; opt s "defaultButton" defaultButton ]
+    | Payload.Dialog _ -> []
     | Payload.Clipboard(clipSeq = clipSeq; history = history) -> [ opt i "clipSeq" clipSeq; opt b "history" history ]
     | Payload.ScreenCapture(tool, mode, rect, _, clipSeq, w, h) ->
         [ s "tool" tool
@@ -220,21 +212,8 @@ let private payloadAttributes (e: Event) (p: Payload) : Attribute list =
     | Payload.Responsiveness(state, pingMs) -> [ s "state" (Common.caseName state); i "pingMs" (int64 pingMs) ]
     | Payload.Process exitCode -> [ opt i "exitCode" (exitCode |> Option.map int64) ]
     | Payload.Mark label -> [ s "label" label ]
-    | Payload.Recording(state = state; reason = reason; env = env) ->
-        [ s "state" (Common.caseName state)
-          opt s "reason" reason
-          opt s "os" (env |> Option.map (fun x -> x.os))
-          opt i "dpi" (env |> Option.bind (fun x -> x.dpi) |> Option.map int64)
-          opt i "screens" (env |> Option.map (fun x -> int64 x.screens.Length))
-          opt s "screenSizes" (env |> Option.filter (fun x -> not x.screens.IsEmpty) |> Option.map (fun x -> String.Join(",", x.screens |> List.map (fun z -> $"{z.width}x{z.height}"))))
-          opt s "uiLanguage" (env |> Option.bind (fun x -> x.uiLanguage)) ]
-    | Payload.AppSeen(exe, fileVersion, productVersion, bitness, tech) ->
-        [ s "exe" exe
-          opt s "fileVersion" fileVersion
-          opt s "productVersion" productVersion
-          opt i "bitness" (bitness |> Option.map int64)
-          opt s "tech" (tech |> Option.map Common.caseName) ]
-    | Payload.Busy(cursor, durationMs) -> [ s "cursor" cursor; opt i "durationMs" (durationMs |> Option.map int64) ]
+    | Payload.Recording(state = state; reason = reason) -> [ s "state" (Common.caseName state); opt s "reason" reason ]
+    | Payload.AppSeen _ | Payload.Busy _ -> [] // replay facts: Common.Replay.attributes
     | Payload.SourceHealth(source, state, dropped, errors, detail) ->
         [ s "source" (Common.caseName source)
           s "state" (Common.caseName state)
@@ -635,7 +614,17 @@ let ofEvents (options: Options) (elements: ElementTable option) (events: Event l
                     | None -> ()
                     yield! e.before |> Option.map (valueAttributes "before") |> Option.defaultValue []
                     yield! e.after |> Option.map (valueAttributes "after") |> Option.defaultValue []
-                    yield! e.payload |> Option.map (payloadAttributes e) |> Option.defaultValue [] ]
+                    yield! e.payload |> Option.map (payloadAttributes e) |> Option.defaultValue []
+                    yield!
+                        Replay.attributes e
+                        |> List.map (fun (n, v) ->
+                            { name = n
+                              value =
+                                match v with
+                                | ReplayValue.Str x -> Value.String x
+                                | ReplayValue.Int x -> Value.Integer x
+                                | ReplayValue.Bool x -> Value.Boolean x
+                                | ReplayValue.Time x -> Value.Time x }) ]
               declare e.verb attributes
               { id = Common.eventId e
                 ``type`` = e.verb

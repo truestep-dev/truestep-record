@@ -75,7 +75,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         var privacy = new PrivacyFilter(options.Privacy);
         var linker = new LineageLinker();
         var identity = new ElementAliases(options.Elements);
-        var enabled = new EnabledTracker();
+        var enabled = new EnabledTracker(identity.AliasesOf);
         var apps = new AppSeenTracker(options.AppVersion);
         var encoder = new EventEncoder(options.RecordingId);
         var elements = options.Elements is { } catalog && options.SaveElements != null
@@ -87,6 +87,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         void Emit(FusedEvent f)
         {
             f = linker.Apply(enabled.Apply(identity.Apply(WithKnownPath(f, options.Elements))));
+            foreach (var r in identity.TakeChanged()) elements?.Touch(r); // aliases changed: save the entry again
             if (privacy.Apply(f) is not { } ok) return;
             if (apps.FirstOf(ok) is { } seen) writer.Write(encoder.Encode(seen), false);
             var o = encoder.Encode(ok);
@@ -112,6 +113,8 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         IReadOnlyList<FusedEvent> Push(RawEvent raw)
         {
             identity.Learn(raw); // the page's elements are known before the UI Automation events of the same moment are written
+            if (raw.App is { } ra && options.Privacy.AllowsApp(Path.GetFileName(ra.Exe.Replace('\\', '/'))))
+                apps.Prefetch(raw); // version facts are looked up off this thread (recorded applications only)
             return fusion.Push(raw);
         }
         void Recorder(string verb, JsonObject payload, string kind = "Recording", string? name = null, DateTimeOffset? at = null, string? subjectRef = null) =>

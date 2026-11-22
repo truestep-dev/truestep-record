@@ -324,8 +324,9 @@ computed in the page with the same rules as the element's description (`src/repl
 * **`uniq`** → `uniqueness`: how many elements of the document have the clicked element's role and the same stable id
   (`automationId`), the same accessible name (`name`, by `describe()`'s naming rules — outside the value window only UI
   labels name elements, so page data never decides a count), and the same `describe()` path and own predicate (`path`).
-  Counting stops at 2; it looks at the elements of that role only, at most 2000 of them and for at most 20 ms, else
-  `uniq` is left out. Only the counts leave the page.
+  Counting stops at 2; it looks at the elements of that role only, at most 2000 of them, and the whole scan has at most
+  20 ms, else `uniq` is left out. Only the counts leave the page; the recorder keeps the name count only when the name
+  is a label name the record keeps, and writes the counts with `scope: "page"`.
 * **`target`**: `enabled` (not `:disabled`, no `aria-disabled="true"` on it or an ancestor), `offscreen` (hidden, no
   layout box, or a box outside the viewport), `readOnly` (value roles: `readonly` / `aria-readonly`), `patterns`: the UI
   Automation patterns Chromium exposes for the role (`button` / `link` / `menuitem` → `Invoke`; `checkbox` / `switch`
@@ -339,26 +340,41 @@ recorded for page elements (the probe does not observe enabled-state changes).
 
 The same web button is seen twice: by UI Automation (Chromium's accessibility tree, through the input hook's
 `ElementFromPoint`, focus and property events) and by the page (the DOM). Without help it gets two refs (`e12` from UI
-Automation, `e40` from the probe). The recorder makes them one element:
+Automation, `e40` from the probe). The recorder makes them one element — **conservatively**: a wrong merge (two
+different elements under one ref) is worse for a replaying consumer than two refs for one element.
 
-* **Paths.** UI Automation paths of web content are rebased onto the page: they start below the `Document` element,
-  like the probe's paths ([event-schema.md](event-schema.md#element-paths)). Browser UI (address bar, tab strip) stays
-  window-relative.
-* **Which tab a window shows.** From the probe's events the recorder knows each browser process's tabs, their
-  (redacted) titles and which was active last. A browser window is the tab whose title its window title starts with
-  ("<page title> - Microsoft Edge"); without a window title, the tab the user acted in last. Web-content elements seen
-  through UI Automation get that tab's `t…` as `topLevelRef`.
-* **Matching.** A UI Automation element of web content is matched against the DOM elements the probe reported for that
-  tab, in this order: the same page-relative path (and control type), else the same AutomationId (= the stable DOM id)
-  and control type, else the same name and control type when exactly one DOM element of the tab has them. Names are
-  compared only as the privacy rules keep them outside the value window (label names; a name taken from page content
-  is never used to match). A click fused from the hook and the page (below) is a match by itself.
+* **Paths.** UI Automation paths of web content are rebased onto the page: they start below the page's `Document`,
+  the one directly under Chromium's render widget host window ([event-schema.md](event-schema.md#element-paths)).
+  Browser UI and anything not recognised this way stays window-relative and is never aliased; an element inside an
+  iframe keeps the iframe's `Document` as a step and is never aliased either.
+* **Which tab a window shows.** From the probe's events the recorder knows each browser process's tabs and their
+  (redacted) titles. A browser window shows a tab only when exactly one tab's title is the window's title, or the
+  window's title followed by one of Chromium's suffixes (`" - Google Chrome"`, `" - Profile 1 - Microsoft Edge"`,
+  `" and 2 more pages - Microsoft Edge"`, `"、他 2 ページ - Microsoft Edge"`). Two tabs with that title (in one window or
+  two), a title that is only a prefix, or a window without a title: no mapping — no tab `topLevelRef`, no aliasing.
+* **Which document.** The recorder keeps, per tab, the DOM elements the probe reported for the tab's current top-level
+  document only; a `navigate` or an event from another document forgets them; elements of iframes are not kept. A UI
+  Automation element is matched only when its page `Document`'s name is the tab's title (so DevTools, side panels and
+  other tabs' pages are not).
+* **Rules**, strongest first:
+  1. a click fused from the hook and the page whose descriptions agree: the same control type, and names both empty
+     or equal (the page's label-only name); never a `Document`, `Pane` or `Window`, nor an unnamed `Group`;
+  2. the same AutomationId (= the stable DOM id) and control type, unique among the tab's known elements, and — when the
+     page counted it — counted unique in the page (W1);
+  3. the same page-relative path, or the same name, with the same control type — only when the page counted that
+     locator unique **and** UI Automation counted it unique too. (Browsers are not counted on the desktop, so in
+     practice rules 1 and 2 decide.)
+* **Conflicts.** A stronger rule replaces a weaker alias. Two answers of equal strength (one UI Automation ref matched
+  to two DOM refs, or one DOM ref to two UI Automation refs) drop the alias, and those refs are never aliased again.
+  When the alias table is full (20,000), no new aliases are made.
 * **Canonical ref.** The DOM ref wins. From the moment the match is known, events of either side carry it; the UI
   Automation ref is kept internally as an ancestor ref, so an `invoke` UI Automation reports for the clicked button is
-  `causeConfidence: sameElement`, and the element table lists it under the DOM entry's `aliases`. Events written before
-  the match (the 1.5 s reorder hold usually covers a click and its effects) may still carry the UI Automation ref.
-* Fusion, `causedBy`, lineage and the context pack all read the canonical ref (the stage runs before the privacy
-  filter, the lineage linker and the encoder).
+  `causeConfidence: sameElement`, and the element table lists it under the DOM entry's `aliases` (the entry is saved
+  again when its aliases change). Events written before the match may still carry the UI Automation ref; exports and
+  context packs map it to the canonical ref with the element table.
+* Fusion, `causedBy`, `target.enabledAt`, lineage and the context pack all read the canonical ref (the stage runs before
+  the privacy filter, the lineage linker and the encoder). Names are compared only as the privacy rules keep them
+  outside the value window: a name taken from page content is never used to match.
 
 ### Fusion with the desktop sources
 
@@ -370,8 +386,9 @@ process owns the window under the pointer), within the 300 ms window, become one
 the oldest on a tie. Input facts are otherwise never merged. Fusion needs the browser's pid: when the host could not
 find the browser process (pid 0), page clicks stay separate from the hook's. The browser's description
 wins (it names the DOM element that was clicked; UI Automation's `ElementFromPoint` on web content is slower and
-coarser); the UI Automation ref becomes an alias of the page's ([One element identity](#one-element-identity)), so the
-`invoke` that UI Automation reports for the same button carries the page's ref and counts as `sameElement`. The
+coarser); when both descriptions agree, the UI Automation ref becomes an alias of the page's ([One element
+identity](#one-element-identity)), so the `invoke` that UI Automation reports for the same button carries the page's
+ref and counts as `sameElement`. The
 page's replay facts (`uniqueness`, `target`) win over the hook's. The page's `click` time is the `pointerdown` time, which is what
 the hook records too.
 

@@ -67,6 +67,91 @@ public class ReplayFactsTests
         Assert.Null(ReplayFacts.Uniqueness(null, null, null));
     }
 
+    // ---- W1 on the desktop: a bounded walk around the element, never the whole window ----
+
+    private static int Ct(string type) => UiaIds.ControlTypeId(type);
+
+    private static NodeFacts F(Node n) => new(n.Id, Ct(n.Type), n.AutomationId, n.Name);
+
+    private static (Node target, List<Node> ancestors) Find(Node root, string id)
+    {
+        var path = new List<Node>();
+        bool Go(Node n)
+        {
+            if (n.Id == id) return true;
+            foreach (var c in n.Children)
+                if (Go(c)) { path.Add(n); return true; }
+            return false;
+        }
+        Go(root);
+        Node Self(Node n) => n.Id == id ? n : n.Children.Select(Self).FirstOrDefault(x => x != null)!;
+        return (Self(root), path); // ancestors: parent first, the window last
+    }
+
+    private static ScopeCount? Scope(Node root, string id, int maxNodes, IReadOnlyList<PathStepInfo>? path = null)
+    {
+        var (target, ancestors) = Find(root, id);
+        int queries = 0;
+        var r = ScopeCounter.Count(target, ancestors, n => { queries++; return n.Children; }, F,
+            target.AutomationId, target.Name, Ct(target.Type), path, maxNodes);
+        Assert.True(queries <= maxNodes + ancestors.Count + 1, $"{queries} children queries");
+        return r;
+    }
+
+    [Fact]
+    public void ASmallWindowIsCountedWhole()
+    {
+        var r = Scope(Window, "b3", 100, [new("Pane", AutomationId: "orderForm"), new("Group"), new("Button", Name: "Delete")])!;
+        Assert.Equal("window", r.Scope);
+        Assert.Equal(2, r.Name);                                            // b2, b3, b4 are all "Delete": 2 = two or more
+        Assert.Null(r.AutomationId);                                        // the element has none
+        Assert.Equal(2, r.Path);                                            // /Pane/Group/Button[Delete] matches b3 and b4
+        Assert.Equal(1, r.IndexedPath![1].Index);                           // g1 is the first Group
+    }
+
+    [Fact]
+    public void ALargeWindowIsCountedInTheLargestSmallContainerOnly()
+    {
+        var big = new Node("w", "Window", null, null,
+            new Node("p1", "Pane", "orderForm", null,
+                new Node("b1", "Button", "btnSave", "Save"),
+                new Node("b2", "Button", null, "Delete")),
+            new Node("list", "List", null, null, Enumerable.Range(0, 300).Select(i => new Node($"i{i}", "ListItem", null, $"row {i}")).ToArray()));
+        var r = Scope(big, "b1", 50)!;
+        Assert.Equal("container", r.Scope);                                 // the list made the window too big to walk
+        Assert.Equal(1, r.AutomationId);
+        Assert.Equal(1, r.Name);
+        Assert.Null(r.Path);                                                // paths are counted over the whole window only
+        // an element inside a container that is itself too big: not counted
+        Assert.Null(Scope(big, "i3", 50));
+    }
+
+    [Fact]
+    public void UniquenessJsonOmitsZeroAndRecordsTheScope()
+    {
+        Assert.Equal("""{"automationId":1,"name":2,"scope":"container"}""", ReplayFacts.Uniqueness(1, 5, 0, "container")!.ToJsonString());
+        Assert.Null(ReplayFacts.Uniqueness(0, null, null, "window"));
+    }
+
+    [Fact]
+    public void OnlyANameTheRecordKeepsIsCounted()
+    {
+        Assert.Equal("Save", ReplayFacts.KeptName("Save"));
+        Assert.Null(ReplayFacts.KeptName("Send to a@b.example"));          // redacted in the record: not counted
+        Assert.Null(ReplayFacts.KeptName("Order 1234567"));
+        Assert.Null(ReplayFacts.KeptName(null));
+    }
+
+    [Fact]
+    public void PageNameCountsAreKeptOnlyForLabelNames()
+    {
+        var map = new BrowserEventMap(new RefRegistry(), BrowserEventMapTests.Domains, () => BrowserEventMapTests.Now);
+        var click = BrowserEventMapTests.Click();
+        click["uniq"] = new JsonObject { ["automationId"] = 1, ["name"] = 1, ["path"] = 0 };
+        ((JsonObject)click["el"]!).Remove("name");                          // the record keeps no name
+        Assert.Equal("""{"automationId":1,"scope":"page"}""", map.Map(click, BrowserEventMapTests.Edge)!.Payload!["uniqueness"]!.ToJsonString());
+    }
+
     // ---- W2 target ----
 
     [Fact]
@@ -75,7 +160,7 @@ public class ReplayFactsTests
         var button = new ElementInfo { IsEnabled = false, IsOffscreen = false, HasInvoke = true, HasScrollItem = true, IsActionable = true };
         Assert.Equal("""{"enabled":false,"offscreen":false,"patterns":["Invoke","ScrollItem"]}""", TargetFacts.Of(button)!.ToJsonString());
         var edit = new ElementInfo { IsEnabled = true, HasValue = true, IsReadOnly = true };
-        Assert.Equal("""{"enabled":true,"offscreen":false,"readOnly":true,"patterns":["Value"]}""", TargetFacts.Of(edit)!.ToJsonString());
+        Assert.Equal("""{"enabled":true,"readOnly":true,"patterns":["Value"]}""", TargetFacts.Of(edit)!.ToJsonString()); // IsOffscreen not read: left out
         Assert.Null(TargetFacts.Of(new ElementInfo { HasInvoke = true }));   // IsEnabled not read: no target
     }
 
@@ -160,6 +245,39 @@ public class ReplayFactsTests
         Assert.Single(b.Observe(T0.AddSeconds(2.4), 0x20, 8, "wait"), c => c.Verb == "busy_start" && c.Hwnd == 0x20);
     }
 
+    [Fact]
+    public void BusyIsNotRecordedForBrowsersNorExplorersAppStartingCursor()
+    {
+        Assert.False(BusyTracker.Watched("msedge.exe"));
+        Assert.True(BusyTracker.Watched("EXCEL.EXE"));
+        Assert.Null(BusyTracker.Cursor(@"C:\Windows\explorer.exe", "appstarting"));
+        Assert.Equal("wait", BusyTracker.Cursor("explorer.exe", "wait"));
+        Assert.Equal("appstarting", BusyTracker.Cursor("EXCEL.EXE", "appstarting"));
+    }
+
+    [Fact]
+    public void ABusyEndHasNoCause()
+    {
+        var enc = new EventEncoder("rec-x");
+        enc.Encode(new FusedEvent(new RawEvent(SourceNames.Input, T0, "click", new RawSubject("Element") { Ref = "e1" }) { App = App }, [SourceNames.Input], 1));
+        var start = enc.Encode(new FusedEvent(new RawEvent(SourceNames.Win32, T0.AddMilliseconds(100), "busy_start", new RawSubject("Window") { Ref = "w1" }) { App = App, Payload = BusyTracker.Payload(new BusyChange("busy_start", 1, 1, "wait", T0, null)) }, [SourceNames.Win32], 1));
+        var end = enc.Encode(new FusedEvent(new RawEvent(SourceNames.Win32, T0.AddMilliseconds(900), "busy_end", new RawSubject("Window") { Ref = "w1" }) { App = App, Payload = BusyTracker.Payload(new BusyChange("busy_end", 1, 1, "wait", T0, 800)) }, [SourceNames.Win32], 1));
+        Assert.Equal(1L, (long)start["causedBy"]!);
+        Assert.Null(end["causedBy"]);
+        Assert.Equal(("app", "app"), ((string?)start["actor"], (string?)end["actor"]));
+    }
+
+    [Fact]
+    public void TheCliRecorderIsPerMonitorDpiAware()
+    {
+        // like the tray app (ApplicationHighDpiMode PerMonitorV2): UI Automation coordinates and env are physical pixels
+        var cli = Path.Combine(Repo.Root, "src", "Wintrail.Cli");
+        Assert.Contains("<ApplicationManifest>app.manifest</ApplicationManifest>", File.ReadAllText(Path.Combine(cli, "Wintrail.Cli.csproj")));
+        var manifest = System.Xml.Linq.XDocument.Load(Path.Combine(cli, "app.manifest"));
+        var awareness = manifest.Descendants().Single(e => e.Name.LocalName == "dpiAwareness").Value;
+        Assert.StartsWith("PerMonitorV2", awareness);
+    }
+
     // ---- W6 env and app_seen ----
 
     [Fact]
@@ -173,7 +291,7 @@ public class ReplayFactsTests
     [Fact]
     public void AppSeenOncePerExecutableWithoutPaths()
     {
-        var t = new AppSeenTracker((pid, exe) => new AppVersionInfo("2.4.1.0", @"C:\build\2.4.1", 64));
+        var t = new AppSeenTracker((pid, exe) => new AppVersionInfo("2.4.1.0", @"C:\build\2.4.1", 64)) { Wait = Wait.Generous };
         var first = new FusedEvent(new RawEvent(SourceNames.WinEvent, T0, "foreground", new RawSubject("Window") { Ref = "w1" }) { App = App }, [SourceNames.WinEvent], 1);
         var seen = t.FirstOf(first)!;
         Assert.Equal("app_seen", seen.Event.Verb);
@@ -224,7 +342,7 @@ public class ReplayFactsTests
         click["uniq"] = new JsonObject { ["automationId"] = 1, ["name"] = 9, ["path"] = "x" };
         click["target"] = new JsonObject { ["enabled"] = false, ["offscreen"] = false, ["readOnly"] = true, ["patterns"] = new JsonArray("Invoke", "Click") };
         var raw = map.Map(click, BrowserEventMapTests.Edge)!;
-        Assert.Equal("""{"kind":"Input","uniqueness":{"automationId":1,"name":2},"target":{"enabled":false,"offscreen":false,"readOnly":true,"patterns":["Invoke"]}}""", raw.Payload!.ToJsonString());
+        Assert.Equal("""{"kind":"Input","uniqueness":{"automationId":1,"name":2,"scope":"page"},"target":{"enabled":false,"offscreen":false,"readOnly":true,"patterns":["Invoke"]}}""", raw.Payload!.ToJsonString());
         var bad = BrowserEventMapTests.Click();
         bad["target"] = new JsonObject { ["enabled"] = "yes" };
         bad["uniq"] = "1";

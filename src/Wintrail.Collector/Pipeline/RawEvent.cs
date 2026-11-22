@@ -44,9 +44,14 @@ public sealed record RawSubject(string Kind)
     /// encoder treats an effect on one of them as <c>sameElement</c>.</summary>
     public IReadOnlyList<string> AncestorRefs { get; init; } = [];
 
-    /// <summary>Refs of the very same element seen by another source (the hook's UI Automation ref of a click the page
-    /// reported too). Not written; <see cref="ElementAliases"/> records them as aliases of <see cref="Ref"/>.</summary>
-    public IReadOnlyList<string> AliasRefs { get; init; } = [];
+    /// <summary>A click the page reported fused with the hook's report of it: the hook's subject (its UI Automation
+    /// element). Not written; <see cref="ElementAliases"/> aliases the two when their descriptions agree.</summary>
+    public RawSubject? FusedWith { get; init; }
+
+    /// <summary>Browser probe: the frame (0 = the tab's top-level document) and the document id the event came from.
+    /// Not written; <see cref="ElementAliases"/> keeps one document's elements per tab.</summary>
+    public long? Frame { get; init; }
+    public string? Document { get; init; }
 
     /// <summary>A UI Automation element of web content in a browser window: its path is page-relative (below the
     /// Document element). Not written; <see cref="ElementAliases"/> matches it with the browser probe's element.</summary>

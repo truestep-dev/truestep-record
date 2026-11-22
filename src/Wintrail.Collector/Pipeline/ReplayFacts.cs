@@ -15,23 +15,31 @@ public static class ReplayFacts
     public const int Cap = 2;
 
     /// <summary><c>uniqueness</c>: per locator the number of elements with the same control type and value (capped at
-    /// <see cref="Cap"/>); null counts are left out; null when nothing was counted.</summary>
-    public static JsonObject? Uniqueness(int? automationId, int? name, int? path)
+    /// <see cref="Cap"/>); null and 0 counts are left out (0: the element was not found in its own scope, so the count
+    /// says nothing); null when nothing was counted. <paramref name="scope"/>: window | container | page.</summary>
+    public static JsonObject? Uniqueness(int? automationId, int? name, int? path, string? scope = null)
     {
-        if (automationId == null && name == null && path == null) return null;
         var o = new JsonObject();
-        if (automationId is { } a) o["automationId"] = Math.Min(a, Cap);
-        if (name is { } n) o["name"] = Math.Min(n, Cap);
-        if (path is { } p) o["path"] = Math.Min(p, Cap);
+        if (automationId is >= 1 and var a) o["automationId"] = Math.Min(a, Cap);
+        if (name is >= 1 and var n) o["name"] = Math.Min(n, Cap);
+        if (path is >= 1 and var p) o["path"] = Math.Min(p, Cap);
+        if (o.Count == 0) return null;
+        if (scope != null) o["scope"] = scope;
         return o;
     }
 
+    /// <summary>The name to count, when the record keeps it as it is: a name the label redaction would change (an
+    /// e-mail address, a long number) is not counted (null).</summary>
+    public static string? KeptName(string? name) =>
+        string.IsNullOrEmpty(name) || PrivacyFilter.Redact(name) != name || name.Length > 200 ? null : name;
+
     /// <summary><c>target</c>: the target's state when the input happened. <paramref name="patterns"/> are filtered to
     /// <see cref="PatternNames"/> and written in that order.</summary>
-    public static JsonObject Target(bool enabled, bool offscreen, bool? readOnly, IEnumerable<string> patterns)
+    public static JsonObject Target(bool enabled, bool? offscreen, bool? readOnly, IEnumerable<string> patterns)
     {
         var set = patterns.ToHashSet(StringComparer.Ordinal);
-        var o = new JsonObject { ["enabled"] = enabled, ["offscreen"] = offscreen };
+        var o = new JsonObject { ["enabled"] = enabled };
+        if (offscreen is { } off) o["offscreen"] = off; // absent: not read
         if (readOnly is { } r) o["readOnly"] = r;
         o["patterns"] = new JsonArray(PatternNames.Where(set.Contains).Select(p => (JsonNode)JsonValue.Create(p)).ToArray());
         return o;
@@ -58,7 +66,7 @@ public static class ReplayFacts
 /// follows "disabled": the first, default value of an element is not reported). Single-threaded (pipeline consumer),
 /// applied in event-time order after the element identity.
 /// </summary>
-public sealed class EnabledTracker
+public sealed class EnabledTracker(Func<string, IReadOnlyList<string>>? aliasesOf = null)
 {
     public const int MaxElements = 20_000;
     private readonly Dictionary<string, DateTimeOffset> _enabledAt = [];
@@ -82,9 +90,14 @@ public sealed class EnabledTracker
             return f;
         }
         if (!e.IsCause || e.Payload?["target"] is not JsonObject target || target.ContainsKey("enabledAt")) return f;
-        if (!_enabledAt.TryGetValue(r, out var at) || at > e.Time) return f;
+        // the element under any of its refs: an enabled_change written before a web element's two refs were matched
+        // carries the other one
+        DateTimeOffset? at = null;
+        foreach (var x in (IEnumerable<string>)[r, .. aliasesOf?.Invoke(r) ?? []])
+            if (_enabledAt.TryGetValue(x, out var t) && t <= e.Time && (at == null || t > at)) at = t;
+        if (at == null) return f;
         var payload = (JsonObject)e.Payload.DeepClone();
-        ((JsonObject)payload["target"]!)["enabledAt"] = at;
+        ((JsonObject)payload["target"]!)["enabledAt"] = at.Value;
         return f with { Event = e with { Payload = payload } };
     }
 }
@@ -100,16 +113,37 @@ public sealed record AppVersionInfo(string? FileVersion, string? ProductVersion,
 public sealed class AppSeenTracker(Func<int, string, AppVersionInfo?>? versionOf = null)
 {
     private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Task<AppVersionInfo?>> _lookups = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How long writing an event may wait for its application's version facts (they are looked up on the
+    /// thread pool from the moment the application's first raw event enters the pipeline; <see cref="Prefetch"/>).</summary>
+    public TimeSpan Wait { get; init; } = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>Starts the version lookup of a raw event's application off the pipeline's consumer thread (reading an
+    /// executable's version resource can take a while: a network drive, a scanner).</summary>
+    public void Prefetch(RawEvent e)
+    {
+        if (versionOf == null || e.App is not { } app || string.IsNullOrEmpty(app.Exe)) return;
+        var exe = Path.GetFileName(app.Exe.Replace('\\', '/'));
+        if (_seen.Contains(exe) || _lookups.ContainsKey(exe) || _lookups.Count > 1000) return;
+        _lookups[exe] = Task.Run(() =>
+        {
+            try { return versionOf(app.Pid, app.Exe); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.ComponentModel.Win32Exception) { return null; }
+        });
+    }
 
     /// <summary>The <c>app_seen</c> event to write before <paramref name="f"/> (which passed the privacy filter), or null.</summary>
     public FusedEvent? FirstOf(FusedEvent f)
     {
         if (f.Event.App is not { } app || string.IsNullOrEmpty(app.Exe) || f.Event.Verb == "app_seen") return null;
         var exe = Path.GetFileName(app.Exe.Replace('\\', '/'));
-        if (!_seen.Add(exe)) return null;
+        if (_seen.Contains(exe)) return null;
+        if (!_lookups.ContainsKey(exe)) Prefetch(f.Event); // not seen as a raw event (a synthesized one): look it up now
+        _seen.Add(exe);
         AppVersionInfo? v = null;
-        try { v = versionOf?.Invoke(app.Pid, app.Exe); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.ComponentModel.Win32Exception) { }
+        _lookups.Remove(exe, out var lookup);
+        if (lookup != null && lookup.Wait(Wait)) v = lookup.Result; // else written without versions
         var payload = new JsonObject { ["kind"] = "AppSeen", ["exe"] = exe };
         if (Clean(v?.FileVersion) is { } fv) payload["fileVersion"] = fv;
         if (Clean(v?.ProductVersion) is { } pv) payload["productVersion"] = pv;

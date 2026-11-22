@@ -59,6 +59,106 @@ public static class UniquenessCounter
     }
 }
 
+/// <summary>What the uniqueness walk reads of one element (a children query's cache: no live calls).</summary>
+public sealed record NodeFacts(string? Id, int ControlTypeId, string? AutomationId, string? Name);
+
+/// <summary>A uniqueness count and where it was made (<c>window</c> | <c>container</c>).</summary>
+public sealed record ScopeCount(int? AutomationId, int? Name, int? Path, string Scope, IReadOnlyList<PathStepInfo>? IndexedPath);
+
+/// <summary>
+/// W1 on the desktop, bounded (docs/event-schema.md#replay-facts): never a search over a whole window. The walk starts at
+/// the clicked element and climbs its ancestors; at each ancestor it reads the ancestor's children (one children-only
+/// query) and walks the subtrees it has not seen yet, one children query per element, until <paramref name="maxNodes"/>
+/// elements are read. The scope is the highest ancestor whose subtree was read completely: <c>window</c> when that is the
+/// top-level window (or dialog), else <c>container</c> (duplicates outside it are not seen). Counts are made in memory
+/// over the scope (same control type and AutomationId / Name, stopping at 2; a 0 — the element itself not found — is
+/// left out); the path is counted only when the scope is the window. Pure over a node abstraction.
+/// </summary>
+public static class ScopeCounter
+{
+    public static ScopeCount? Count<TNode>(
+        TNode target,
+        IReadOnlyList<TNode> ancestorsUp,
+        Func<TNode, IReadOnlyList<TNode>> children,
+        Func<TNode, NodeFacts> facts,
+        string? automationId,
+        string? name,
+        int controlTypeId,
+        IReadOnlyList<PathStepInfo>? path,
+        int maxNodes)
+    {
+        var seen = new List<NodeFacts>();
+        var kids = new Dictionary<string, List<TNode>>();
+        int budget = maxNodes;
+
+        // reads the subtree of `node` (itself included); false when the budget ran out
+        bool Walk(TNode node)
+        {
+            var queue = new Queue<TNode>();
+            queue.Enqueue(node);
+            while (queue.Count > 0)
+            {
+                if (--budget < 0) return false;
+                var n = queue.Dequeue();
+                var f = facts(n);
+                seen.Add(f);
+                var cs = children(n);
+                if (f.Id != null) kids[f.Id] = [.. cs];
+                foreach (var ch in cs) queue.Enqueue(ch);
+            }
+            return true;
+        }
+
+        if (!Walk(target)) return null;
+        string? scopeRoot = facts(target).Id;
+        int level = -1; // index into ancestorsUp of the scope root (-1 = the target itself)
+        for (int i = 0; i < ancestorsUp.Count; i++)
+        {
+            var a = ancestorsUp[i];
+            if (--budget < 0) break;
+            var af = facts(a);
+            var cs = children(a);
+            bool complete = true;
+            int mark = seen.Count;
+            foreach (var ch in cs)
+            {
+                if (facts(ch).Id is { } id && id == scopeRoot) continue; // read already
+                if (!Walk(ch)) { complete = false; break; }
+            }
+            if (!complete) { seen.RemoveRange(mark, seen.Count - mark); break; }
+            seen.Add(af);
+            if (af.Id != null) kids[af.Id] = [.. cs];
+            scopeRoot = af.Id;
+            level = i;
+        }
+        if (level < 0) return null; // not even the parent's subtree was small enough
+        bool window = level == ancestorsUp.Count - 1;
+
+        int? Of(Func<NodeFacts, string?> value, string? wanted)
+        {
+            if (string.IsNullOrEmpty(wanted) || controlTypeId == 0) return null;
+            int n = seen.Count(f => f.ControlTypeId == controlTypeId && value(f) == wanted);
+            return n == 0 ? null : Math.Min(n, Pipeline.ReplayFacts.Cap);
+        }
+        int? byPath = null;
+        IReadOnlyList<PathStepInfo>? indexed = null;
+        if (window && path != null)
+        {
+            var top = ancestorsUp[^1];
+            var own = ancestorsUp.Take(ancestorsUp.Count - 1).Reverse().Select(a => facts(a).Id).Append(facts(target).Id).ToList();
+            var r = UniquenessCounter.CountPath(top, path,
+                (node, step) => (facts(node).Id is { } id && kids.TryGetValue(id, out var cs) ? cs : [])
+                    .Where(ch => facts(ch) is var f && UiaIds.ControlTypeName(f.ControlTypeId) == step.ControlType
+                        && (string.IsNullOrEmpty(step.AutomationId) ? string.IsNullOrEmpty(step.Name) || f.Name == step.Name : f.AutomationId == step.AutomationId))
+                    .ToList(),
+                node => facts(node).Id, own, maxQueries: maxNodes);
+            byPath = r.Count is >= 1 ? r.Count : null;
+            if (r.Steps.Zip(path).Any(p => p.First.Index != p.Second.Index)) indexed = r.Steps;
+        }
+        return new ScopeCount(Of(f => f.AutomationId, automationId), Of(f => f.Name, name), byPath, window ? "window" : "container", indexed);
+    }
+}
+
 /// <summary>W2 <c>target</c> from what a UI Automation cache request returned for the clicked element (properties
 /// only: the <c>Is…PatternAvailable</c> flags and <c>Value.IsReadOnly</c>; no pattern is ever acquired).</summary>
 public static class TargetFacts
@@ -73,7 +173,7 @@ public static class TargetFacts
         if (info.HasSelectionItem) patterns.Add("SelectionItem");
         if (info.ExpandState != null || info.HasExpandCollapse) patterns.Add("ExpandCollapse");
         if (info.HasScrollItem) patterns.Add("ScrollItem");
-        return ReplayFacts.Target(enabled, info.IsOffscreen ?? false, info.HasValue ? info.IsReadOnly : null, patterns);
+        return ReplayFacts.Target(enabled, info.IsOffscreen, info.HasValue ? info.IsReadOnly : null, patterns);
     }
 }
 
@@ -113,6 +213,15 @@ public sealed class BusyTracker(TimeSpan? minimum = null)
         }
         return changes;
     }
+
+    /// <summary>Applications whose busy cursor is recorded: not browsers (pages set the wait cursor themselves, which says
+    /// nothing about the application; the page's own facts are the browser probe's).</summary>
+    public static bool Watched(string exe) => !ValuePolicy.IsBrowser(exe);
+
+    /// <summary>The busy cursor as recorded: Explorer shows the app-starting cursor while it starts other programs,
+    /// which is not Explorer being busy.</summary>
+    public static string? Cursor(string exe, string shape) =>
+        shape == "appstarting" && Path.GetFileName(exe.Replace('\\', '/')).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) ? null : shape;
 
     public static JsonObject Payload(BusyChange c)
     {

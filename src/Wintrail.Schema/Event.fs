@@ -199,15 +199,18 @@ type CapturedWindow =
       /// The UI Automation element at the region's centre, when the application is recorded and responsive.
       elementRef: string option }
 
-/// How many elements in the input's scope (the top-level window, the dialog of `topLevelRef`, or for web content the
-/// page) have the same control type and the same value of one locator, counted when the input happened. `1` = unique,
-/// `2` = two or more (counting stops at 2). A locator that was not counted (absent on the element, not looked at) is
-/// absent. Counts only: no names or values beyond what the subject already carries.
+/// How many elements in the input's scope have the same control type and the same value of one locator, counted when
+/// the input happened. `1` = unique, `2` = two or more (counting stops at 2); never 0 (an element that was not found
+/// in its own scope is not counted). A locator that was not counted is absent. `scope`: where it was counted —
+/// `window` (the whole top-level window or dialog), `container` (the largest ancestor whose subtree was small enough
+/// to walk; duplicates outside it are not seen), `page` (the browser probe, in the page). Counts only.
 type Uniqueness =
     { automationId: int option
       name: int option
-      /// Elements matched by `subject.path` (from the scope's root, every step's predicate).
-      path: int option }
+      /// Elements matched by `subject.path` (every step's predicate, sibling indexes ignored); only with scope
+      /// `window` or `page`.
+      path: int option
+      scope: string option }
 
 /// The state of an input's target when the input happened, from cached UI Automation properties (or the DOM): whether
 /// it was enabled and on screen, read-only (value elements), the control patterns it offers (names of the
@@ -216,7 +219,8 @@ type Uniqueness =
 /// disabled to enabled of the same element earlier in the recording).
 type TargetState =
     { enabled: bool
-      offscreen: bool
+      /// Absent when it could not be read.
+      offscreen: bool option
       readOnly: bool option
       patterns: string list
       enabledAt: DateTimeOffset option }
@@ -428,6 +432,10 @@ module Verbs =
 
     /// Facts the recorder states about the recording or an application (not effects of an input: never a `causedBy`).
     let recorderFacts = set [ "app_seen" ]
+
+    /// Verbs that never get a `causedBy`: the recorder's facts, and the end of a busy period (the application finished
+    /// on its own; its start carries the cause).
+    let uncaused = recorderFacts.Add "busy_end"
 
     /// Session family (payload Session).
     let session =
