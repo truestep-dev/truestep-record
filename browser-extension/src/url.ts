@@ -64,6 +64,36 @@ export function reduceUrl(href: string): string | null {
   return `${u.protocol}//${u.host}${path === '' ? '/' : path}${hashRoute(u.hash)}`;
 }
 
+/** A URL in free text: with an http(s) scheme, or a host (dotted name with a letter top-level domain, localhost, IPv4)
+ * and optional port followed by a path, query or fragment. Same pattern as UrlReducer.cs. */
+const URL_IN_TEXT = /(?<![A-Za-z0-9+.-])https?:\/\/[^\s"'<>]+|(?<![A-Za-z0-9_@.:/-])(?:localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,63})(?::[0-9]{1,5})?[/?#][^\s"'<>]*/gi;
+/** Punctuation that ends a sentence or closes a bracket after a URL ("see https://x.example/a."). */
+const TRAILING_PUNCTUATION = /[.,;:!?)\]}'"」』）。、]*$/;
+
+/** Every URL inside a label (an element's name, a page title, link text) reduced by the page-URL rule (`reduceUrl`):
+ * `http(s)://…` and scheme-less `host/…` forms. A URL that does not parse becomes `[url]`; one the rule leaves as it
+ * is (apart from letter case) is not touched; trailing punctuation stays outside the URL. Browsers show history and
+ * suggestions with full query strings, so no label is trusted to be URL-free. The recorder does the same
+ * (UrlReducer.ReduceUrlsIn); both are tested against test/vectors/labels.json. */
+export function reduceUrlsIn(label: string): string {
+  if (!/[/?#]/.test(label)) return label;
+  return label.replace(URL_IN_TEXT, (m) => {
+    const cut = TRAILING_PUNCTUATION.exec(m)!.index;
+    const core = m.slice(0, cut);
+    const trail = m.slice(cut);
+    if (core === '') return m;
+    const bare = !/^https?:\/\//i.test(core);
+    let reduced = reduceUrl(bare ? `http://${core}` : core);
+    if (reduced === null) return `[url]${trail}`;
+    if (bare) reduced = reduced.slice('http://'.length);
+    const afterScheme = bare ? core : core.slice(core.indexOf('//') + 2);
+    // no path in the label ("x.example?q=1"): none added
+    const hostEnd = afterScheme.search(/[/?#]/);
+    if ((hostEnd < 0 || afterScheme[hostEnd] !== '/') && reduced.endsWith('/')) reduced = reduced.slice(0, -1);
+    return reduced.toLowerCase() === core.toLowerCase() ? m : reduced + trail;
+  });
+}
+
 /** "#/orders/48213?tab=2" → "#/orders/:id"; "#!/x" → "#!/x"; anything else (an anchor) → "". The route is cut at the
  * first query-like character (`?`, `&`, `;`, or their escapes `%3F`, `%26`, `%3D`). */
 export function hashRoute(hash: string): string {

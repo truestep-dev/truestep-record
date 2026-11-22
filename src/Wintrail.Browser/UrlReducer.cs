@@ -46,6 +46,46 @@ public static partial class UrlReducer
         return origin + (path.Length == 0 ? "/" : path) + HashRoute(u.Fragment);
     }
 
+    /// <summary>
+    /// Every URL inside a label (a UI Automation name, a window title, a page title, link text) reduced by the same rule
+    /// as a page URL (<see cref="Reduce"/>): <c>http(s)://…</c> and scheme-less <c>host/…</c> forms (a host name with a
+    /// dot-separated top-level domain, <c>localhost</c> or an IPv4 address, followed by <c>/</c>, <c>?</c> or <c>#</c>).
+    /// A URL that does not parse becomes <c>[url]</c>; one the rule leaves as it is (apart from letter case) is not
+    /// touched; trailing punctuation stays outside the URL. Browsers show history and suggestions with their full query
+    /// strings (Edge's address-bar dropdown: "http://host/orders?token=…"), so no label is trusted to be URL-free.
+    /// The extension does the same (browser-extension/src/url.ts, <c>reduceUrlsIn</c>); both are tested against
+    /// browser-extension/test/vectors/labels.json.
+    /// </summary>
+    public static string ReduceUrlsIn(string label)
+    {
+        if (label.IndexOfAny(['/', '?', '#']) < 0) return label; // no URL without one of them
+        return UrlInText().Replace(label, m =>
+        {
+            var cut = TrailingPunctuation().Match(m.Value).Index;
+            var core = m.Value[..cut];
+            var trail = m.Value[cut..];
+            if (core.Length == 0) return m.Value;
+            bool bare = !core.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !core.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+            var reduced = Reduce(bare ? "http://" + core : core);
+            if (reduced == null) return "[url]" + trail;
+            if (bare) reduced = reduced["http://".Length..];
+            var afterScheme = bare ? core : core[(core.IndexOf("//", StringComparison.Ordinal) + 2)..];
+            // no path in the label ("x.example?q=1"): none added
+            int hostEnd = afterScheme.IndexOfAny(['/', '?', '#']);
+            if ((hostEnd < 0 || afterScheme[hostEnd] != '/') && reduced.EndsWith('/')) reduced = reduced[..^1];
+            return string.Equals(reduced, core, StringComparison.OrdinalIgnoreCase) ? m.Value : reduced + trail;
+        });
+    }
+
+    /// <summary>A URL in free text: with an http(s) scheme, or a host (dotted name with a letter top-level domain,
+    /// localhost, IPv4) and optional port followed by a path, query or fragment. Same pattern as url.ts.</summary>
+    [GeneratedRegex(@"(?<![A-Za-z0-9+.-])https?://[^\s""'<>]+|(?<![A-Za-z0-9_@.:/-])(?:localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,63})(?::[0-9]{1,5})?[/?#][^\s""'<>]*", RegexOptions.IgnoreCase)]
+    private static partial Regex UrlInText();
+
+    /// <summary>Punctuation that ends a sentence or closes a bracket after a URL ("see https://x.example/a.").</summary>
+    [GeneratedRegex(@"[.,;:!?)\]}'""」』）。、]*$")]
+    private static partial Regex TrailingPunctuation();
+
     /// <summary>Every segment through <see cref="Segment"/>, with the collection rules.</summary>
     internal static string ReducePath(string path)
     {

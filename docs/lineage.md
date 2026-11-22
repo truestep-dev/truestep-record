@@ -174,9 +174,12 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
   flagged for the short retention). A browser window is recognised by its title: the recorder keeps, **in memory
   only**, the raw titles of AI-chat tabs the extension reported (at most 50 per browser, 24 h, all dropped when the
   extension disconnects); a window title that, without the browser's suffix (" - Microsoft Edge", a profile name,
-  "and N more pages" / "他 N ページ"), equals or starts with one of them is such a tab. The extension's report may
-  arrive after the window's event: it is taken when the report is received, so an event still held for ordering (1.5 s)
-  is recognised. Otherwise, a title naming ChatGPT, Claude, Gemini or Copilot is treated the same. **Without the
+  "and N more pages" / "他 N ページ"), equals or starts with one of them is such a tab. Beyond the window title, every
+  name and title the desktop sources record of that browser (tab strip items, the root pane "… - Microsoft Edge" in
+  element paths, the element table) has a known AI tab title replaced by the site's name, whichever tab is in front
+  (titles shorter than 4 characters only as a whole name or at its start before " - " / " and "). The extension's
+  report may arrive after the window's event: it is taken when the report is received, so an event still held for
+  ordering (1.5 s) is recognised; an event older than that keeps the title. Otherwise, a title naming ChatGPT, Claude, Gemini or Copilot is treated the same. **Without the
   extension, or when the AI chat site is not an allowed domain** (the extension then reports nothing about it), the
   title of an AI chat tab that names none of these is treated like any other page title — redacted by the title rules
   only.

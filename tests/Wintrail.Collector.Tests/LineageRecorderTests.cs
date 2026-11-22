@@ -778,6 +778,7 @@ public class LineageRecorderTests
     [InlineData("見積 - Google Chrome", "見積")]
     [InlineData("見積 - Personal - Microsoft\u200b Edge", "見積 - Personal|見積")]
     [InlineData("見積 and 3 more pages - Microsoft Edge", "見積")]
+    [InlineData("見積 and 1 more page - Profile 1 - Microsoft​ Edge", "見積 and 1 more page - Profile 1|見積")]
     [InlineData("見積 他 3 ページ - Microsoft Edge", "見積")]
     [InlineData("ChatGPT", "ChatGPT")]
     public void BrowserSuffixesAreStripped(string title, string expected) =>

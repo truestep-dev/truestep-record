@@ -189,9 +189,16 @@ The content script turns the event target into a small description; nothing else
   `/kunde/sato`), a key that is also a route word (`/orders/open` when `open` is a customer code), a name in a
   short ASCII slug after a segment that is not a plural collection (`/case/sato-2`). Allow only sites whose URLs
   you are willing to have recorded in this reduced form; query strings are never recorded.
-* The page title is redacted like window titles (e-mail addresses, 7+ digit runs, 200 characters).
+* The page title is redacted like window titles (URLs, e-mail addresses, 7+ digit runs, 200 characters).
+* **URLs inside labels** — page titles, element names, link texts here, and every UI Automation name, window title
+  and element-path step the desktop sources record (the browser's tab strip, history, its address-bar dropdown) — are
+  reduced by the same rule: `http(s)://…` and scheme-less `host/…` forms (a dotted host name with a letter top-level
+  domain, `localhost` or an IPv4 address, followed by `/`, `?` or `#`). A URL that does not parse becomes `[url]`.
+  The rows of Chromium's address-bar dropdown (`OmniboxResultView` and the other `Omnibox…` classes, not the address
+  bar itself) are recorded without names at all: they list history, open tabs and search suggestions — sites that are
+  not allowed and the text being typed.
 * The same reduction runs in the extension (TypeScript) and again in the recorder (C#); both are tested against the
-  same vectors (`browser-extension/test/vectors/url.json`).
+  same vectors (`browser-extension/test/vectors/url.json`, and `labels.json` for URLs inside labels).
 
 ### JS dialogs: main-world trade-off
 
@@ -345,9 +352,13 @@ The same web button is seen twice: by UI Automation (Chromium's accessibility tr
 Automation, `e40` from the probe). The recorder makes them one element — **conservatively**: a wrong merge (two
 different elements under one ref) is worse for a replaying consumer than two refs for one element.
 
-* **Paths.** UI Automation paths of web content are rebased onto the page: they start below the page's `Document`,
-  the one directly under Chromium's render widget host window ([event-schema.md](event-schema.md#element-paths)).
-  Browser UI and anything not recognised this way stays window-relative and is never matched.
+* **Paths.** UI Automation paths of web content are rebased onto the page: they start below the page's `Document`
+  ([event-schema.md](event-schema.md#element-paths)) — the `Document` directly under Chromium's render widget host
+  window, the `Document` that *is* that window (Edge 158 raises value events on it), or the `Document` with Chromium's
+  root web area id (`AutomationId='RootWebArea'`; Edge 158's hit-testing reaches the page through ten or so of the
+  browser's own panes, `BrowserRootView` … `View`) — whichever wrappers lie above it; the outermost such `Document`
+  is the page, an iframe's stays a step. Clicks and value changes of one field get one path. Browser UI and anything
+  not recognised this way stays window-relative and is never matched.
 * **Which tab a window shows — direct evidence only.** A title is never enough (a tab on a site that is not allowed
   is unknown to the recorder and can have the same title). A browser window (`w…`) is mapped to a tab only:
   1. by a click both the input hook (in that window) and the page (in that tab) reported, or
@@ -357,8 +368,11 @@ different elements under one ref) is worse for a replaying consumer than two ref
 
   and only while the window's title shows the tab's title: equal, or followed by one of Chromium's literal suffixes
   (`" - Google Chrome"`, `" - Microsoft Edge"` also with Edge's zero-width space, optionally after `" and 2 more pages"`
-  / `"、他 2 ページ"`; no profile segment, no other tail). The mapping is dropped when the window's title stops
-  showing the tab's, when the window is destroyed, and on `tab_leave` for that tab: the service worker reports (tab id
+  / `"、他 2 ページ"`, and with several browser profiles after the profile's name: `" - Profile 1 - Microsoft Edge"`
+  — one segment without `" - "`, at most 64 characters; no other tail). A window keeps the profile segment it had
+  when it was linked: a later title `"<tab title> - X - Microsoft Edge"` in a window linked without one is another
+  page (titled `"<tab title> - X"`), not a profile, and drops the link. The mapping is dropped when the window's title
+  stops showing the tab's, when the window is destroyed, and on `tab_leave` for that tab: the service worker reports (tab id
   and time only, not rate-limited, never written) that a reported tab is no longer in front of its window — another
   tab came to the front (reported or not), or it started loading a site that is not allowed. Every window linked to
   that tab loses its link. Without a mapping: no tab `topLevelRef`, no matching by id, name or path (a fused click still

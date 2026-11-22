@@ -55,6 +55,46 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         return null;
     }
 
+    /// <summary>Titles shorter than this replace only a whole label, or a label's start followed by " - " or " and "
+    /// (window titles, the browser's own panes): a short title ("見積") would otherwise eat into unrelated names.</summary>
+    public const int MinSubstringLength = 4;
+
+    /// <summary>
+    /// <paramref name="label"/> (a desktop name or title of a <paramref name="browserExe"/> window, already redacted as a
+    /// label) with every known AI chat tab title in it replaced by the site's name: the browser shows the conversation's
+    /// title in places other than the window title — the tab strip, the root pane ("… - Microsoft Edge"), tooltips — and
+    /// in every window, not only the one showing the tab. Compared in the <see cref="Canonical"/> form (whitespace
+    /// collapsed); the label is returned unchanged when no title is in it.
+    /// </summary>
+    public string Scrub(string? browserExe, string label)
+    {
+        if (browserExe == null || string.IsNullOrEmpty(label)) return label;
+        var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
+        var text = Whitespace().Replace(label, " ");
+        bool changed = false;
+        lock (_lock)
+        {
+            if (!_byBrowser.TryGetValue(exe, out var list)) return label;
+            var now = _clock();
+            list.RemoveAll(x => now - x.at > MaxAge);
+            // longer titles first: one that contains another is replaced as a whole
+            foreach (var (title, site, _) in list.OrderByDescending(x => x.title.Length))
+            {
+                if (title.Length == 0 || title == site) continue;
+                if (title.Length >= MinSubstringLength)
+                {
+                    if (text.Contains(title, StringComparison.Ordinal)) { text = text.Replace(title, site, StringComparison.Ordinal); changed = true; }
+                }
+                else if (text == title || text.StartsWith(title + " - ", StringComparison.Ordinal) || text.StartsWith(title + " and ", StringComparison.Ordinal))
+                {
+                    text = site + text[title.Length..];
+                    changed = true;
+                }
+            }
+        }
+        return changed ? text : label;
+    }
+
     /// <summary>Maximum length compared (the label cap of the extension and the recorder).</summary>
     public const int MaxCompared = 200;
 
@@ -81,10 +121,11 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         var t = windowTitle.Trim();
         var m = BrowserSuffix().Match(t);
         if (!m.Success) return [t];
-        var rest = MorePages().Replace(m.Groups["rest"].Value, "").Trim();
-        var list = new List<string> { rest };
-        int dash = rest.LastIndexOf(" - ", StringComparison.Ordinal);
-        if (dash > 0) list.Add(rest[..dash].Trim()); // a profile name before the browser's
+        var raw = m.Groups["rest"].Value;
+        var list = new List<string> { MorePages().Replace(raw, "").Trim() };
+        int dash = raw.LastIndexOf(" - ", StringComparison.Ordinal);
+        // a profile name before the browser's (Edge: "T and 1 more page - Profile 1 - Microsoft Edge")
+        if (dash > 0) list.Add(MorePages().Replace(raw[..dash], "").Trim());
         return list;
     }
 

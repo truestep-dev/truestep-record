@@ -82,8 +82,11 @@ A value that was read is recorded as `{"kind":"Masked","valueType":"string","len
 Text that *is* kept (UI labels, window titles, dialog titles / buttons / texts, item status such as validation messages,
 file and folder names, the names in element paths, workbook and sheet names, every other string of an event's payload,
 and values of value-allowlisted applications)
-goes through the same filter: the profile directory becomes `~`, e-mail addresses become `[email]`, runs of 7 or more
-digits (phone, account and card numbers) become `[number]`, and every string is capped at 200 characters. The only
+goes through the same filter: the profile directory becomes `~`, URLs inside the text are reduced like page URLs
+(query string and fragment dropped, identifier-like path segments templated: `http://host/orders/48213?token=…` →
+`http://host/orders/:id`; see [browser.md](browser.md#urls-and-titles)), e-mail addresses become `[email]`, runs of 7 or more
+digits (phone, account and card numbers) become `[number]`, and every string is capped at 200 characters. The rows of
+a Chromium browser's address-bar dropdown (history, open tabs, search suggestions) are recorded without their names. The only
 payload strings left as they are are identifiers wintrail produces itself (window handles, refs, keyed hashes,
 keyboard layout ids, cell addresses). The recorder's own diagnostics (`source_health` details, error messages) also
 lose anything that looks like a path (`C:\…`, `\\server\…`, `~\…`, `file:`), which becomes `[path]`.
@@ -253,6 +256,11 @@ records where content came from and went to, not the content ([browser.md](brows
   the page.
 * **Never:** the answer's text, attachment file names, **file contents** (the probe reads a file's name, size and
   modification time only, never its bytes), clipboard contents, conversation ids or titles in clear.
+* **The conversation's title on the desktop side** (outside the value window): once the extension reported an AI chat
+  tab, its title is replaced by the site's name in everything the desktop sources record of that browser — the
+  window title, the tab strip's items, the browser's root pane in element paths, the element table — also while
+  another tab is in front ([lineage.md](lineage.md)). Before the extension's report reaches the recorder (more than
+  1.5 s after the window shows the title), the title can still be recorded.
 * **Keyed hashes only.** The hash key is a purpose-bound sub-key of the installation key, handed to the extension by
   the recorder; it cannot reproduce the installation's value hashes. Hashes match only within the same installation.
   Without the key the extension sends no hash at all — never an unkeyed hash, which would allow guessing short
@@ -328,7 +336,10 @@ content:**
   name in every step of an element path (`/Pane[@AutomationId='list']/ListItem[@Name='[email]']`) — the same rule as in
   the element table.
 * `--folder` is a folder, not a prefix: `--folder D:\Work` records `D:\Work\a.xlsx` but not `D:\Workshop\a.xlsx`.
-* URLs keep scheme, host and path; query strings and fragments (which often carry ids and tokens) are removed.
+* URLs keep scheme, host and path; query strings and fragments (which often carry ids and tokens) are removed — also
+  URLs inside any recorded text (element names, window titles, path steps, the element table), with the page URL's
+  rule ([browser.md](browser.md#urls-and-titles)). A host stays: a browser allowed as an application shows the names
+  of the sites in its window titles and tabs, whether or not they are allowed web sites.
 
 ## Exports
 

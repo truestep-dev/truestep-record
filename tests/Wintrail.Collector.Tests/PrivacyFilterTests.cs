@@ -172,6 +172,166 @@ public class PrivacyFilterTests
         Assert.Equal(path, Wintrail.Schema.ElementPath.render(entry.descriptor.path.Value));
     }
 
+    // ---- URLs in labels (Edge's address-bar dropdown showed full URLs with query strings) ----
+
+    public static IEnumerable<object[]> LabelVectors() =>
+        JsonNode.Parse(File.ReadAllText(Path.Combine(Repo.Root, "browser-extension", "test", "vectors", "labels.json")))!.AsArray()
+            .Select(v => new object[] { v!["in"]!.GetValue<string>(), v["out"]!.GetValue<string>() });
+
+    [Theory]
+    [MemberData(nameof(LabelVectors))]
+    public void UrlsInLabelsAreReducedLikeTheExtensionDoes(string input, string expected)
+    {
+        Assert.Equal(expected, PrivacyFilter.Redact(input));
+        Assert.Equal(expected, PrivacyFilter.Redact(expected)); // idempotent
+    }
+
+    private const string Suggestion = " http://localhost:8765/orders?token=SECRET9876&q=sato location from history, press Tab then Enter to Remove Suggestion.";
+
+    [Fact]
+    public void UrlsAreReducedInEveryLabelOfAnyApplication()
+    {
+        var p = new PrivacyFilter(Opts("app.exe", "msedge.exe"));
+        // any application: names, window titles, path step names, labels of name changes, payload strings
+        var e = new RawEvent(SourceNames.Uia, T0, "name_change", new RawSubject("Element")
+        {
+            Ref = "e1", Name = "Open https://x.example/reset?code=8812&email=a@b.example",
+            Path = "/Pane/Hyperlink[@Name='https://x.example/orders/48213?tab=2']",
+        })
+        {
+            App = new RawApp(1, "app.exe", "Report - https://x.example/r?id=9"),
+            After = new RawValue.Label("https://x.example/a?b=c"),
+            Payload = new JsonObject { ["kind"] = "Element", ["text"] = "see x.example/q?secret=1" },
+        };
+        var r = p.Apply(F(e))!.Event;
+        Assert.Equal("Open https://x.example/reset", r.Subject.Name);
+        Assert.Equal("/Pane/Hyperlink[@Name='https://x.example/orders/:id']", r.Subject.Path);
+        Assert.Equal("Report - https://x.example/r", r.App!.Title);
+        Assert.Equal("https://x.example/a", ((RawValue.Label)r.After!).Text);
+        Assert.Equal("see x.example/q", (string)r.Payload!["text"]!);
+    }
+
+    [Fact]
+    public void AddressBarDropdownItemsAreRecordedWithoutTheirNames()
+    {
+        var p = new PrivacyFilter(Opts("msedge.exe"));
+        var item = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element")
+        {
+            Ref = "e5", Name = Suggestion, ControlType = "ListItem", ClassName = "OmniboxResultView",
+            Path = "/Pane[@Name='受注 48213 - テスト受注 - Microsoft Edge']/Pane/List/Pane/ListItem[@Name='" + Suggestion + "']",
+        })
+        { App = new RawApp(9652, "msedge.exe", "受注 48213 - テスト受注 - Profile 1 - Microsoft​ Edge", "Chromium") };
+        var s = p.Apply(F(item))!.Event.Subject;
+        Assert.Null(s.Name);
+        Assert.Equal("/Pane[@Name='受注 48213 - テスト受注 - Microsoft Edge']/Pane/List/Pane/ListItem", s.Path);
+        Assert.DoesNotContain("SECRET", System.Text.Json.JsonSerializer.Serialize(s));
+        // a name change of an item: neither name is kept
+        var change = item with { Verb = "name_change", Before = new RawValue.Label(Suggestion), After = new RawValue.Label("sato - Bing search") };
+        var c = p.Apply(F(change))!.Event;
+        Assert.IsType<RawValue.NotRead>(c.Before);
+        Assert.IsType<RawValue.NotRead>(c.After);
+        // the address bar itself keeps its label
+        var bar = item with { Subject = item.Subject with { Name = "Address and search bar", ClassName = "OmniboxViewViews", ControlType = "Edit", Path = "/Pane/ToolBar/Edit" } };
+        Assert.Equal("Address and search bar", p.Apply(F(bar))!.Event.Subject.Name);
+        // the same class name in another application is not a browser's dropdown (its URL is still reduced)
+        var other = item with { App = new RawApp(1, "app.exe") };
+        var o = new PrivacyFilter(Opts("app.exe")).Apply(F(other))!.Event.Subject;
+        Assert.Equal(" http://localhost:8765/orders location from history, press Tab then Enter to Remove Suggestion.", o.Name);
+    }
+
+    [Fact]
+    public void TheElementTableDropsDropdownNamesAndReducesUrls()
+    {
+        var p = new PrivacyFilter(Opts("msedge.exe"));
+        IReadOnlyList<PathStepInfo> steps =
+        [
+            new("Pane", Name: "受注 48213 - テスト受注 - Microsoft Edge", ClassName: "BrowserRootView"),
+            new("List", ClassName: "OmniboxPopupViewViews"),
+            new("Pane", ClassName: "OmniboxRowView"),
+            new("ListItem", Name: Suggestion, ClassName: "OmniboxResultView"),
+        ];
+        var table = new ElementTableWriter("rec-x", new Catalog(new ElementDescription(null, Suggestion, "ListItem", "OmniboxResultView", "Chrome", steps, "msedge.exe",
+            TopLevelTitle: "localhost:8765/orders?token=SECRET9876 - Profile 1 - Microsoft Edge")), p);
+        table.Observe(new JsonObject { ["seq"] = 1, ["subject"] = new JsonObject { ["ref"] = "e1" } });
+        var entry = Assert.Single(table.TakeChanges().elements);
+        var json = System.Text.Json.JsonSerializer.Serialize(entry.descriptor);
+        Assert.DoesNotContain("SECRET", json);
+        Assert.DoesNotContain("sato", json);
+        Assert.Null(entry.descriptor.name);
+        Assert.Equal("localhost:8765/orders - Profile 1 - Microsoft Edge", entry.descriptor.topLevel.title.Value);
+        Assert.Equal("受注 48213 - テスト受注 - Microsoft Edge", entry.descriptor.path.Value.Head.name.Value);
+    }
+
+    // ---- AI chat tab titles in a browser's desktop names (docs/lineage.md) ----
+
+    private static PrivacyOptions AiOpts(Sources.Lineage.AiTabTitles titles, IValuePermission? values = null) => new()
+    {
+        AllowedApps = new(["msedge.exe"], StringComparer.OrdinalIgnoreCase), HashKey = Key, AiTabTitles = titles, ValuePermission = values,
+    };
+
+    [Fact]
+    public void AnAiTabsTitleIsReplacedInEveryDesktopNameOfTheBrowser()
+    {
+        var titles = new Sources.Lineage.AiTabTitles();
+        titles.Add("msedge.exe", "請求書の読み取り", "ChatGPT");
+        var p = new PrivacyFilter(AiOpts(titles));
+        var edge = new RawApp(9652, "msedge.exe", "請求書の読み取り and 1 more page - Profile 1 - Microsoft​ Edge", "Chromium");
+        // the window shows the AI tab: the title is the site's name, and so is the root pane's name in the path
+        var focus = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element")
+        {
+            Ref = "e2", ControlType = "Document", Path = "/Pane[@Name='請求書の読み取り - Microsoft Edge']/Pane/Pane/Document[@AutomationId='RootWebArea']",
+        })
+        { App = edge };
+        var f = p.Apply(F(focus))!.Event;
+        Assert.Equal("ChatGPT", f.App!.Title);
+        Assert.Equal("/Pane[@Name='ChatGPT - Microsoft Edge']/Pane/Pane/Document[@AutomationId='RootWebArea']", f.Subject.Path);
+        // another tab in front: the AI tab's item in the tab strip
+        var tabItem = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element")
+        {
+            Ref = "e9", ControlType = "TabItem", Name = "請求書の読み取り", Path = "/Pane[@Name='Dashboard - Microsoft Edge']/Tab[@Name='Tab bar']/TabItem[@Name='請求書の読み取り']",
+        })
+        { App = edge with { Title = "Dashboard and 1 more page - Profile 1 - Microsoft​ Edge" } };
+        var t = p.Apply(F(tabItem))!.Event;
+        Assert.Equal("ChatGPT", t.Subject.Name);
+        Assert.Equal("/Pane[@Name='Dashboard - Microsoft Edge']/Tab[@Name='Tab bar']/TabItem[@Name='ChatGPT']", t.Subject.Path);
+        Assert.Equal("Dashboard and 1 more page - Profile 1 - Microsoft​ Edge", t.App!.Title);
+        Assert.False(p.LastHadWindowData);
+        // the element table (not time-boxed): names, path and the window's title
+        IReadOnlyList<PathStepInfo> steps = [new("Pane", Name: "請求書の読み取り - Microsoft Edge", ClassName: "BrowserRootView"), new("TabItem", Name: "請求書の読み取り")];
+        var table = new ElementTableWriter("rec-x", new Catalog(new ElementDescription(null, "請求書の読み取り", "TabItem", null, "Chrome", steps, "msedge.exe", TopLevelTitle: edge.Title)), p);
+        table.Observe(new JsonObject { ["seq"] = 1, ["subject"] = new JsonObject { ["ref"] = "e1" } });
+        var entry = Assert.Single(table.TakeChanges().elements);
+        Assert.DoesNotContain("請求書の読み取り", System.Text.Json.JsonSerializer.Serialize(entry.descriptor));
+        // inside the value window the title is kept, and flagged
+        var w = new PrivacyFilter(AiOpts(titles, new WindowPermission(T0.AddMinutes(-1), T0.AddMinutes(5))));
+        var kept = w.Apply(F(tabItem))!.Event;
+        Assert.Equal("請求書の読み取り", kept.Subject.Name);
+        Assert.True(w.LastHadWindowData);
+        // other applications are not touched; the browser source's own events are handled by the extension's title rule
+        var excel = tabItem with { App = new RawApp(1, "EXCEL.EXE", "請求書の読み取り.xlsx - Excel") };
+        Assert.Equal("請求書の読み取り", new PrivacyFilter(new PrivacyOptions { AllowedApps = new(["EXCEL.EXE"], StringComparer.OrdinalIgnoreCase), HashKey = Key, AiTabTitles = titles }).Apply(F(excel))!.Event.Subject.Name);
+    }
+
+    [Fact]
+    public void ShortAiTabTitlesReplaceOnlyWholeLabelsOrTitleStarts()
+    {
+        var titles = new Sources.Lineage.AiTabTitles();
+        titles.Add("msedge.exe", "見積", "Claude");
+        Assert.Equal("Claude", titles.Scrub("msedge.exe", "見積"));
+        Assert.Equal("Claude - Microsoft Edge", titles.Scrub("msedge.exe", "見積 - Microsoft Edge"));
+        Assert.Equal("見積一覧 - 受注管理", titles.Scrub("msedge.exe", "見積一覧 - 受注管理"));
+        Assert.Equal("見積", titles.Scrub("chrome.exe", "見積"));       // per browser
+        titles.Add("msedge.exe", "見積の確認  依頼", "Claude");
+        Assert.Equal("Tab: Claude", titles.Scrub("msedge.exe", "Tab: 見積の確認 依頼"));
+    }
+
+    private sealed class WindowPermission(DateTimeOffset from, DateTimeOffset until) : IValuePermission
+    {
+        public bool IsActive(DateTimeOffset t) => t >= from && t < until;
+        public DateTimeOffset? ExpiresAt => until;
+        public event EventHandler? Changed { add { } remove { } }
+    }
+
     [Fact]
     public void ElementPathsThatDoNotParseAreRedactedAsAWhole()
     {

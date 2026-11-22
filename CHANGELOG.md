@@ -41,6 +41,20 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 - AI chats (ChatGPT, Claude, Gemini, Copilot web): prompt sent (kind, keyed hash, attachments), answer written, copy
   from an answer — the prompt text only inside the value window.
 
+### Fixed (Edge 158 on a Windows test machine)
+
+- Privacy: URLs inside recorded labels (UI Automation names, window titles, element-path steps, the element table,
+  page titles and element names from the extension) are reduced like page URLs — query strings and fragments dropped,
+  identifier-like segments templated. Edge's address-bar dropdown had recorded history entries with full query
+  strings (`…/orders?token=…`); its rows are now recorded without names.
+- Web element paths seen through UI Automation are rebased onto the page in Edge 158 as well: the page's `Document`
+  is also recognised by Chromium's root web area id below the browser's view panes, or as the render widget host
+  window itself, so clicks and value changes of one field get one page-relative path.
+- Browser windows of a browser with several profiles (`"… - Profile 1 - Microsoft Edge"`) are mapped to their tab; a
+  window keeps the profile segment it was linked with.
+- The title of an AI chat tab is replaced by the site's name in every desktop name of the browser outside the value
+  window (tab strip, the browser's root pane in element paths, the element table), not only in its window title.
+
 ### Lineage
 
 - `wintrail lineage` and MCP `lineage`: where a value came from — paste, copy, clipboard sequence numbers, AI answer
