@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "0.2",
+  "recordingId": "rec-20261201-130000-q4w1",
+  "elements": [
+    {
+      "ref": "e1",
+      "durableRef": "rec-20261201-130000-q4w1:e1",
+      "descriptor": {
+        "controlType": "Pane",
+        "className": "LedgerGrid",
+        "topLevel": {
+          "exe": "LEDGER.EXE",
+          "className": "LedgerMain",
+          "title": "Ledger"
+        }
+      },
+      "firstSeq": 4,
+      "lastSeq": 5
+    },
+    {
+      "ref": "e4",
+      "durableRef": "rec-20261201-130000-q4w1:e4",
+      "descriptor": {
+        "controlType": "Custom",
+        "path": [],
+        "topLevel": {
+          "exe": "LEDGER.EXE",
+          "className": "LedgerMain",
+          "title": "Ledger"
+        }
+      },
+      "firstSeq": 10,
+      "lastSeq": 10
+    },
+    {
+      "ref": "e7",
+      "durableRef": "rec-20261201-130000-q4w1:e7",
+      "descriptor": {
+        "name": "Close",
+        "controlType": "Button",
+        "path": [
+          {
+            "controlType": "Button",
+            "name": "Close"
+          }
+        ],
+        "topLevel": {
+          "exe": "LEDGER.EXE",
+          "className": "LedgerMain",
+          "title": "Ledger"
+        }
+      },
+      "firstSeq": 28,
+      "lastSeq": 29
+    }
+  ]
+}

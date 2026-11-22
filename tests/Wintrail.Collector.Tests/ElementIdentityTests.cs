@@ -235,15 +235,15 @@ public class ElementIdentityTests
             new(SourceNames.Uia, T0.AddMilliseconds(40), "invoke", new RawSubject("Element") { Ref = "e4", TopLevelRef = "w9", ControlType = "Button", AutomationId = "issue" }) { App = EdgeWindow },
         };
         var sw = new StringWriter();
+        var src = new ScriptedSource(events, SourceNames.Browser);
         using (var writer = new JsonlWriter(sw))
-        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
-            await new RecordingPipeline([new ListSource(events)], new PipelineOptions
+            await new RecordingPipeline([src], new PipelineOptions
             {
                 RecordingId = "rec-x",
                 Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, AllowedDomains = new Wintrail.Browser.DomainList(["orders.example.com"]) },
                 Elements = new Catalog(),
                 SaveElements = t => saved.AddRange(t.elements),
-            }, writer).RunAsync(cts.Token);
+            }, writer).RunUntilAsync(src.Written); // the stop flushes what is held and saves the element table
         var lines = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).ToList();
         var click = lines.Single(l => (string?)l["verb"] == "click");
         var invoke = lines.Single(l => (string?)l["verb"] == "invoke");
@@ -255,16 +255,5 @@ public class ElementIdentityTests
         var e5 = Assert.Single(saved, e => e.@ref == "e5");
         Assert.Equal(["e4"], e5.aliases.Value);
         Assert.DoesNotContain(saved, e => e.@ref == "e4");     // never written under its own ref
-    }
-
-    private sealed class ListSource(IReadOnlyList<RawEvent> events) : ISource
-    {
-        public string Name => SourceNames.Browser;
-        public SourceHealth Health { get; } = new();
-        public async Task RunAsync(System.Threading.Channels.ChannelWriter<RawEvent> output, CancellationToken ct)
-        {
-            foreach (var e in events) await output.WriteAsync(e, ct);
-            await Task.Delay(Timeout.Infinite, ct);
-        }
     }
 }

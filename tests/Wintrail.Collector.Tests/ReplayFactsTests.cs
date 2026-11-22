@@ -195,15 +195,15 @@ public class ReplayFactsTests
             new(SourceNames.Uia, T0.AddMilliseconds(50), "invoke", new RawSubject("Element") { Ref = "e1" }) { App = App },
             new(SourceNames.WinEvent, T0.AddMilliseconds(80), "window_show", new RawSubject("Window") { Ref = "w5" }) { App = new RawApp(99, @"C:\x\Other.exe") },
         ];
+        var src = new ScriptedSource(events, SourceNames.Input);
         using (var writer = new JsonlWriter(sw))
-        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
-            await new RecordingPipeline([new ListSource(events)], new PipelineOptions
+            await new RecordingPipeline([src], new PipelineOptions
             {
                 RecordingId = "rec-x",
                 Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" } },
                 Environment = () => EnvironmentFacts.Json("Microsoft Windows 10.0.26100", 96, [(1920, 1080)], "en-US"),
                 AppVersion = (_, _) => new AppVersionInfo("1.0", "1.0", 64),
-            }, writer).RunAsync(cts.Token);
+            }, writer).RunUntilAsync(src.Written); // the stop flushes what is held
         var lines = sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).ToList();
         foreach (var l in lines) Assert.Empty(Repo.SchemaErrors(l));
         Assert.Equal(96, (int)lines[0]["payload"]!["env"]!["dpi"]!);
@@ -212,17 +212,6 @@ public class ReplayFactsTests
         Assert.All(lines.Where(l => (string?)l["verb"] == "app_seen"), l => Assert.Null(l["causedBy"]));
         var invoke = lines.Single(l => (string?)l["verb"] == "invoke");
         Assert.Equal("sameElement", (string?)invoke["causeConfidence"]);    // app_seen did not break the click's star
-    }
-
-    private sealed class ListSource(IReadOnlyList<RawEvent> events) : ISource
-    {
-        public string Name => SourceNames.Input;
-        public SourceHealth Health { get; } = new();
-        public async Task RunAsync(System.Threading.Channels.ChannelWriter<RawEvent> output, CancellationToken ct)
-        {
-            foreach (var e in events) await output.WriteAsync(e, ct);
-            await Task.Delay(Timeout.Infinite, ct);
-        }
     }
 
     // ---- the browser probe's replay facts ----

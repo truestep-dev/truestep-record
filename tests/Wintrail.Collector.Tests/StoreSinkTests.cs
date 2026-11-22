@@ -24,7 +24,7 @@ public sealed class StoreSinkTests : IDisposable
         const string id = "rec-20261201-090000-abcd";
         var store = new RecordingStore(_root, new InsecureTestKeyProvider(Path.Combine(_root, InsecureTestKeyProvider.FileName)));
         var now = T0;
-        var src = new Scripted(
+        var src = new ScriptedSource(
         [
             new RawEvent(SourceNames.Input, T0, "click", new RawSubject("Element") { Ref = "e6", TopLevelRef = "w7", ControlType = "Button", Name = "保存", Path = "/Button[@AutomationId='btnSave']" })
               { App = App, Payload = new JsonObject { ["kind"] = "Input" } },
@@ -35,7 +35,6 @@ public sealed class StoreSinkTests : IDisposable
         var catalog = new Catalog();
         var jsonl = new StringWriter();
         using (var tee = new Tee(new JsonlWriter(jsonl), new StoreEventSink(store.OpenWriter(id, new StoreWriterOptions { Clock = () => now }))))
-        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2.5)))
         {
             await new RecordingPipeline([src], new PipelineOptions
             {
@@ -44,7 +43,7 @@ public sealed class StoreSinkTests : IDisposable
                 Elements = catalog,
                 SaveElements = tee.Store.SaveElements,
                 Clock = () => now = now.AddMilliseconds(100),
-            }, tee).RunAsync(cts.Token);
+            }, tee).RunUntilAsync(src.Written); // stopped once everything is in: the stop flushes what is held
         }
 
         var written = jsonl.ToString();
@@ -106,16 +105,5 @@ public sealed class StoreSinkTests : IDisposable
     {
         public ElementDescription? Describe(string localRef) =>
             localRef == "e6" ? new ElementDescription("btnSave", "保存", "Button", "Button", "WPF", [new PathStepInfo("Button", AutomationId: "btnSave")], "SampleOrderApp.exe") : null;
-    }
-
-    private sealed class Scripted(IEnumerable<RawEvent> events) : ISource
-    {
-        public string Name => SourceNames.Uia;
-        public SourceHealth Health { get; } = new();
-        public async Task RunAsync(ChannelWriter<RawEvent> output, CancellationToken ct)
-        {
-            foreach (var e in events) await output.WriteAsync(e, ct);
-            await Task.Delay(Timeout.Infinite, ct);
-        }
     }
 }

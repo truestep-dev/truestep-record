@@ -142,7 +142,12 @@ let ``channel push survives failing iterations and stops only when cancelled`` (
     task {
         let logs = Collections.Concurrent.ConcurrentQueue<string>()
         let mutable calls = 0
-        let recovered = TaskCompletionSource()
+        // completed by the loop's own recovery line, not from inside the 7th step: the loop logs "working again" only
+        // after that step has returned, so a signal from the step races with the log (seen under parallel load)
+        let recovered = TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+        let log (line: string) =
+            logs.Enqueue line
+            if line.Contains "working again" then recovered.TrySetResult() |> ignore
         use cts = new CancellationTokenSource()
         let step () : Task =
             task {
@@ -150,11 +155,10 @@ let ``channel push survives failing iterations and stops only when cancelled`` (
                 match calls with
                 | n when n <= 5 -> raise (IOException $"store busy {n}")
                 | 6 -> raise (InvalidOperationException "transport closed")
-                | 7 -> recovered.TrySetResult() |> ignore
                 | _ -> ()
             }
         let loop =
-            Channels.poll (TimeSpan.FromMilliseconds 1.0) (TimeSpan.FromMilliseconds 20.0) (TimeSpan.FromMinutes 5.0) logs.Enqueue cts.Token step
+            Channels.poll (TimeSpan.FromMilliseconds 1.0) (TimeSpan.FromMilliseconds 20.0) (TimeSpan.FromMinutes 5.0) log cts.Token step
         do! recovered.Task.WaitAsync(TimeSpan.FromSeconds 10.0)
         Assert.False(loop.IsCompleted)                              // still running after six failures
         let lines = List.ofSeq logs
@@ -190,3 +194,18 @@ let ``the context tool cannot capture: its description says so and it has no cap
     for p in m.GetParameters() do
         Assert.DoesNotContain("capture", p.Name.ToLowerInvariant())
         Assert.DoesNotContain("value", p.Name.ToLowerInvariant())
+
+[<Fact>]
+let ``quality report of the recording`` () =
+    use home = new StoreHome()
+    let text = Observe.quality home.Store "" "en"
+    Assert.StartsWith($"observation quality: {RecordingId}", text)
+    Assert.Contains("by app:", text)
+    Assert.StartsWith("観測品質:", Observe.quality home.Store RecordingId "ja")
+    Assert.StartsWith("UNKNOWN LANGUAGE fr.", Observe.quality home.Store "" "fr")
+    Assert.StartsWith("UNKNOWN RECORDING", Observe.quality home.Store "rec-nope" "en")
+
+[<Fact>]
+let ``the quality tool is read-only: no parameter but the language and the recording`` () =
+    let m = typeof<Server.Tools>.GetMethod "quality"
+    Assert.Equal<string list>([ "lang"; "recording" ], m.GetParameters() |> Array.map (fun p -> p.Name) |> List.ofArray)

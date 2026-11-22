@@ -1,0 +1,17 @@
+observation quality: rec-20261201-130000-q4w1  (#1..#31, 31 events, 12 inputs)  8 to check
+inputs on an element without an identifying handle (no automation id, name or path): 1
+  #10 13:00:07 click e4 Custom (LEDGER.EXE)  >> add a mark here naming what you operated
+inputs with no observed effect: 2
+  #8 13:00:05 click e3 Button "Post \"now\"" #btnPost {Invoke} (LEDGER.EXE)  >> repeat this step and wait for the application to react
+  #10 13:00:07 click e4 Custom (LEDGER.EXE)  >> repeat this step and wait for the application to react
+effects attributed by time only (timeWindowOnly): 2
+  #14 13:00:10 clip CF_TEXT <text len=7>  causedBy=#12  >> add a mark here saying what this step should do
+  #16 13:00:11 title~ w3 "Saved - Viewer" (explorer.exe)  causedBy=#15  >> add a mark here saying what this step should do
+spans with many partial events: 1
+  #17..#20 13:00:12-13:00:41 4 partial events in 29s (uia_timeout×4) (LEDGER.EXE)  >> repeat the steps of this span more slowly
+spans in which a source had new errors or drops, or was Unavailable / Stopped: 2
+  #21..#24 13:00:45-13:00:50 Uia Degraded errors +3 "slow provider" until #24  >> repeat the steps of this span (a source could not see everything)
+  #25..#31 13:00:51-13:00:55 Com Unavailable errors +1 "Excel not reachable" until the end of the recording  >> repeat the steps of this span (a source could not see everything)
+by app:
+  LEDGER.EXE: 22 events, 12 inputs; no handle 1, no effect 2, time-only cause 0, partial 4
+  explorer.exe: 1 event, 0 inputs; no handle 0, no effect 0, time-only cause 1, partial 0

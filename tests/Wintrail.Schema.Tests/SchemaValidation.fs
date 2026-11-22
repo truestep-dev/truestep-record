@@ -20,10 +20,15 @@ let private cache = System.Collections.Concurrent.ConcurrentDictionary<string, J
 let private options =
     EvaluationOptions(OutputFormat = OutputFormat.List, RequireFormatValidation = true)
 
+/// JsonSchema.Net 7.x: evaluating a JsonSchema from several threads at once is not thread-safe (spurious oneOf /
+/// required failures when test classes run in parallel), so evaluations are serialised.
+let private evaluateLock = obj ()
+
 /// Returns the validation errors (empty = valid).
 let validate (def: string) (json: string) : string list =
     let schema = cache.GetOrAdd(def, schemaFor)
-    let result = schema.Evaluate(JsonNode.Parse json, options)
+    let instance = JsonNode.Parse json
+    let result = lock evaluateLock (fun () -> schema.Evaluate(instance, options))
     if result.IsValid then
         []
     else

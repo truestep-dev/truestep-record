@@ -8,6 +8,7 @@
     <Compile Include="GoldenTests.fs" />
     <Compile Include="ContextTests.fs" />
     <Compile Include="LineageTests.fs" />
+    <Compile Include="QualityTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

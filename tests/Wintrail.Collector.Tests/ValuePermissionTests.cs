@@ -342,33 +342,32 @@ public sealed class ValuePermissionTests : IDisposable
         Assert.False(excel.TemporaryValues());                        // Excel on the deny list: never
     }
 
-    private sealed class Script(params RawEvent[] events) : ISource
-    {
-        public string Name => SourceNames.Uia;
-        public SourceHealth Health { get; } = new();
-        public async Task RunAsync(ChannelWriter<RawEvent> output, CancellationToken ct)
-        {
-            foreach (var e in events) await output.WriteAsync(e, ct);
-            await Task.Delay(Timeout.Infinite, ct);
-        }
-    }
-
     private static RawEvent Typed(double s, string text) =>
         new(SourceNames.Uia, T0.AddSeconds(s), "value_change", new RawSubject("Element") { Ref = "e1", ControlType = "Edit" }) { App = App, After = new RawValue.Plain(text) };
 
-    private async Task<List<JsonNode>> Run(ValuePermission permission, params RawEvent[] events)
+    private static readonly Func<JsonObject, bool> ValuesOn = WatchedSink.Verb("values_on");
+
+    /// <summary>Records <paramref name="events"/> and stops once they are all in and <paramref name="until"/> (given the
+    /// sink, to wait for what the pipeline wrote) has completed; by default once the value window was opened.</summary>
+    private Task<List<JsonNode>> Run(ValuePermission permission, params RawEvent[] events) =>
+        Run(permission, sink => sink.WhenWritten(ValuesOn), events);
+
+    private static async Task<List<JsonNode>> Run(ValuePermission permission, Func<WatchedSink, Task> until, params RawEvent[] events)
     {
         var now = T0;
         var sw = new StringWriter();
-        using (var writer = new JsonlWriter(sw))
-        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4)))
-            await new RecordingPipeline([new Script(events)], new PipelineOptions
+        var src = new ScriptedSource(events);
+        using (var jsonl = new JsonlWriter(sw))
+        {
+            var writer = new WatchedSink(jsonl);
+            await new RecordingPipeline([src], new PipelineOptions
             {
                 RecordingId = "rec-x",
                 Privacy = new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" }, ValuePermission = permission },
                 Clock = () => now = now.AddMilliseconds(200),
                 Values = permission,
-            }, writer).RunAsync(cts.Token);
+            }, writer).RunUntilAsync(Task.WhenAll(src.Written, until(writer)));
+        }
         return sw.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).ToList();
     }
 
@@ -381,7 +380,9 @@ public sealed class ValuePermissionTests : IDisposable
         permission.Start(5, T0.AddSeconds(0.5));
         var lockEvent = new RawEvent(SourceNames.Session, T0.AddSeconds(1.5), "session_lock", new RawSubject("Session"))
         { Payload = new JsonObject { ["kind"] = "Session" } };
-        var events = await Run(permission, Typed(0.2, "before"), Typed(1.0, "inside"), lockEvent, Typed(2.5, "after"));
+        // stopped once the lock has ended the window (while recording, not by the stop)
+        var events = await Run(permission, sink => sink.WhenWritten(WatchedSink.Verb("values_off")),
+            Typed(0.2, "before"), Typed(1.0, "inside"), lockEvent, Typed(2.5, "after"));
         var verbs = events.Select(e => (string)e["verb"]!).ToList();
         int on = verbs.IndexOf("values_on"), off = verbs.IndexOf("values_off");
         Assert.True(on >= 0 && off > on, string.Join(",", verbs));
@@ -407,13 +408,12 @@ public sealed class ValuePermissionTests : IDisposable
     {
         var permission = new ValuePermission(_root);
         var first = permission.Start(5, T0.AddSeconds(0.5));
-        var renew = Task.Run(async () =>
+        var events = await Run(permission, async sink =>
         {
-            await Task.Delay(1500);
+            await sink.WhenWritten(ValuesOn);                                                // the first window is seen
             new ValuePermission(_root).Grant(TimeSpan.FromMinutes(10), T0.AddSeconds(1)); // `wintrail values --for 10`
-        });
-        var events = await Run(permission, Typed(0.2, "x"));
-        await renew;
+            await sink.WhenWritten(ValuesOn, count: 2);                                      // and the renewal
+        }, Typed(0.2, "x"));
         var markers = events.Where(e => ((string)e["verb"]!).StartsWith("values_", StringComparison.Ordinal)).ToList();
         Assert.Equal(["values_on", "values_off", "values_on", "values_off"], markers.Select(e => (string)e["verb"]!));
         Assert.Equal("v-" + first.Id, (string)markers[0]["subject"]!["ref"]!);
