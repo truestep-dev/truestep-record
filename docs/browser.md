@@ -401,8 +401,9 @@ different elements under one ref) is worse for a replaying consumer than two ref
   1. by a click both the input hook (in that window) and the page (in that tab) reported, or
   2. by the probe's `tab_activate`, `focus` or click in a tab of that browser process within 2 s after that window
      came to the front (the same switch seen from both sides), or by a `tab_activate` within 2 s of a desktop tab
-     switch in that window. After Ctrl+W, a changed window title and the matching activation can arrive in either
-     order. The reorder hold lets the collector link focus events after the title change when the activation is
+     switch in that window. If the activation arrives first and the caption still shows the previous tab, the
+     collector can retry the activated tab on a title change, focus or click within the same 2 s. After Ctrl+W,
+     the reorder hold also lets the collector link focus events after the title change when the activation is
      already buffered and the pair is unambiguous;
 
   and only while the window's title shows the tab's title: equal, or followed by one of Chromium's literal suffixes
@@ -420,12 +421,14 @@ different elements under one ref) is worse for a replaying consumer than two ref
   An AI chat tab, recorded with the site's name outside the value window, is compared with the AI tab titles in the
   window title (and the page's root name) replaced by the site's name.
 
-  The collector invalidates the link on a desktop foreground event, a tab-switch shortcut or tab-strip selection,
+  The collector invalidates the link on a desktop foreground event, a tab-switch shortcut, a tab-strip selection
+  change or a click on an unselected tab-strip item,
   a desktop title-change event that still shows the same reported page title, or an activation or top-level
   navigation for a different tab in the foreground browser process. Window destruction and `tab_leave` also drop
   links. The service worker remembers the front tab from active page events as well as activations, and sends
   `tab_leave` when it leaves the front, closes, or starts loading a site outside the allowlist. The leave carries
-  only the reported tab ID and time and is used internally. Without a confirmed link to the current tab, UI
+  only the reported tab ID and time and is used internally. While paused, activations still update the remembered
+  front tab without sending events. Without a confirmed link to the current tab, UI
   Automation web elements keep their window reference and original identity, including when they have a prior
   alias. A fused click carries both observations and can still establish an alias.
 * **Which page.** The UI Automation element's page `Document` must be named exactly like the tab's title (both

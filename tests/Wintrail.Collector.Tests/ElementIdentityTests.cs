@@ -287,8 +287,11 @@ public class ElementIdentityTests
         return a;
     }
 
-    [Fact]
-    public void SameTitleDashboardSwitchesWithMissingLeaveKeepInputOnTheCorrectTab()
+    [Theory]
+    [InlineData("Ctrl+Tab")]
+    [InlineData("Ctrl+NumPad1")]
+    [InlineData("Ctrl+NumPad9")]
+    public void SameTitleDashboardSwitchesWithMissingLeaveKeepInputOnTheCorrectTab(string chord)
     {
         var a = LinkedDashboard();
         void Check(string verb, string raw, int ms, string expected, string top)
@@ -312,11 +315,69 @@ public class ElementIdentityTests
         Check("key", "e4", 1300, "e20", "t1");
 
         // Another switch has no title event or browser activation. Even a reused UIA ref stays window-scoped.
-        a.Apply(DashboardInput("shortcut", "e4", 2000, chord: "Ctrl+Tab"));
+        a.Apply(DashboardInput("shortcut", "e4", 2000, chord: chord));
         Check("focus", "e4", 2100, "e4", "w9");
         Check("click", "e7", 2200, "e7", "w9");
         Check("key", "e7", 2300, "e7", "w9");
         Assert.Equal(["e4"], a.AliasesOf("e20"));
+    }
+
+    [Theory]
+    [InlineData(1.1, 1.2, "title_change", "t2")]
+    [InlineData(1.2, 1.1, "title_change", "t2")]
+    [InlineData(1.1, 1.2, "focus", "t2")]
+    [InlineData(1.1, 1.2, "click", "t2")]
+    [InlineData(1.1, 3.1, "title_change", null)]
+    public void TabSwitchCanPairTheActivationWithTheNewCaption(double activateAt, double captionAt, string verb, string? expected)
+    {
+        const string otherCaption = "Orders - Profile 1 - Microsoft Edge";
+        var a = LinkedDashboard();
+        a.Apply(DashboardInput("shortcut", "e4", 1000, chord: "Ctrl+Tab"));
+        var activation = TitledTab("t2", "Orders", activateAt);
+        a.Learn(activation);
+        if (activateAt < captionAt)
+        {
+            a.Apply(Fused(activation));
+            Assert.Null(a.TabOfWindow("w9"));
+        }
+        a.Apply(verb == "title_change" ? Caption(otherCaption, captionAt)
+            : DashboardInput(verb, "e7", (int)(captionAt * 1000), title: otherCaption));
+        if (captionAt < activateAt) a.Apply(Fused(activation));
+        Assert.Equal(expected, a.TabOfWindow("w9"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APendingActivationCannotRestoreTheOldTabFromItsTitle(bool leftPendingTab)
+    {
+        var a = LinkedDashboard();
+        a.Apply(DashboardInput("shortcut", "e4", 1000, chord: "Ctrl+Tab"));
+        var activation = TitledTab("t2", "Orders", 1.1);
+        a.Learn(activation);
+        a.Apply(Fused(activation));
+        if (leftPendingTab) a.Apply(Fused(TabLeave(1.15, "t2")));
+        a.Apply(Caption(leftPendingTab ? "Orders - Profile 1 - Microsoft Edge" : DashboardCaption, 1.2));
+        a.Apply(Caption("Orders - Profile 1 - Microsoft Edge", 1.3));
+        Assert.Null(a.TabOfWindow("w9"));
+        var key = a.Apply(DashboardInput("key", "e4", 1400)).Event.Subject;
+        Assert.Equal(("e4", "w9"), (key.Ref, key.TopLevelRef));
+    }
+
+    [Theory]
+    [InlineData("click", true, "t1")]
+    [InlineData("double_click", true, "t1")]
+    [InlineData("click", false, null)]
+    [InlineData("selection_change", true, null)]
+    public void OnlyATabStripSelectionChangeOrAnUnselectedTabClickDropsTheLink(string verb, bool selected, string? expected)
+    {
+        var a = LinkedDashboard();
+        var input = DashboardInput(verb, "e30", 1000);
+        a.Apply(input with { Event = input.Event with { Subject = input.Event.Subject with
+        {
+            ControlType = "TabItem", IsSelected = selected,
+        } } });
+        Assert.Equal(expected, a.TabOfWindow("w9"));
     }
 
     [Theory]

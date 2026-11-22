@@ -223,28 +223,30 @@ function tabLeft(tabId: number): void {
 /** Per browser window: the reported tab last in front (so a switch to an unreported tab can name the tab it left). */
 const frontTab = new Map<number, number>();
 
-function noteFrontTab(windowId: number, tabId?: number): void {
+function noteFrontTab(windowId: number, tabId?: number, sendLeave = true): void {
   const before = frontTab.get(windowId);
-  if (before !== undefined && before !== tabId) tabLeft(before);
+  if (before !== undefined && before !== tabId && sendLeave && observing(policy, localPause)) tabLeft(before);
   if (tabId === undefined) frontTab.delete(windowId);
   else frontTab.set(windowId, tabId);
 }
 
 async function tabActivated(tabId: number, windowId: number): Promise<void> {
-  if (!observing(policy, localPause)) return;
+  const wasObserving = observing(policy, localPause);
   // Invalidate the old tab immediately, even if the new tab has no accessible URL or disappears during lookup.
   if (frontTab.get(windowId) !== tabId) noteFrontTab(windowId);
   const tab = await chrome.tabs.get(tabId).catch(() => null);
-  if (!tab?.active || tab.windowId !== windowId || !observing(policy, localPause)) return;
+  if (!tab?.active || tab.windowId !== windowId) return;
   if (!tab.url || tab.incognito || !allowsHost(policy, hostOf(tab.url))) {
-    if (frontTab.get(windowId) === tabId) noteFrontTab(windowId);
+    if (frontTab.get(windowId) === tabId) noteFrontTab(windowId, undefined, wasObserving);
     return;
   }
   const url = reduceUrl(tab.url);
   if (!url) return;
-  noteFrontTab(windowId, tabId);
+  noteFrontTab(windowId, tabId, wasObserving);
+  if (!wasObserving || !observing(policy, localPause)) return;
   const e: PageEvent = { verb: 'tab_activate', t: Date.now(), doc: '', url, tab: tabId, frame: 0 };
   if (tab.title) e.title = redact(tab.title, 300);
+  // Activations are bounded by user tab switching.
   batcher.push(e);
 }
 

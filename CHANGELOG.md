@@ -20,8 +20,9 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 - Element table: durable element references (paths, aliases) across a recording; one element identity for web content
   seen by both UI Automation and the browser extension.
 - Keep UI Automation events on the browser window when an unreported tab shares the title of an allowed tab.
-  After Ctrl+W, use the surviving tab's activation to link early focus events when the window title change and
-  activation can be paired safely.
+  Pair a tab activation with a delayed window title change. After Ctrl+W, also use a buffered activation to
+  link early focus events when the pair is unambiguous. Recognize Ctrl+NumPad1–9 as tab switches and keep the
+  link when the active tab is clicked.
 - Unreported browser window and tab titles use the browser's name in desktop events, catalog paths and the element
   table while the extension is connected and briefly after disconnect. Events use connection coverage at capture
   time. Chromium browsers such as Brave, Vivaldi and Opera can use the Chrome title reports. The element table

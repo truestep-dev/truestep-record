@@ -226,7 +226,10 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
     private readonly Dictionary<string, WindowLink> _windowLinks = [];
     private readonly Dictionary<string, string> _windowTitle = [];
     private (string window, int pid, DateTimeOffset at)? _foreground;
-    private (string window, DateTimeOffset at, string? oldTitle, bool closing)? _tabSwitch;
+    private sealed record TabSwitch(string Window, DateTimeOffset At, string? OldTitle, bool Closing,
+        string? PendingTab = null, string? PendingTitle = null);
+
+    private TabSwitch? _tabSwitch;
 
     /// <summary>The maximum event-time gap for pairing a desktop switch with a browser activation.</summary>
     public static readonly TimeSpan ForegroundLink = TimeSpan.FromSeconds(2);
@@ -246,6 +249,8 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         var e = f.Event;
         var s = e.Subject;
         if (e.App is not { } app) return;
+        if (_tabSwitch is { } expired && e.Time - expired.At > ForegroundLink)
+            _tabSwitch = null;
         if (e.Source != SourceNames.Browser && !f.Sources.Contains(SourceNames.Browser))
         {
             var window = s.Kind is "Window" or "Dialog" ? s.Ref : s.TopLevelRef;
@@ -255,7 +260,7 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
                 _windowLinks.Remove(w);
                 _windowTitle.Remove(w);
                 if (_foreground?.window == w) _foreground = null;
-                if (_tabSwitch?.window == w) _tabSwitch = null;
+                if (_tabSwitch?.Window == w) _tabSwitch = null;
                 if (_windowPid.Remove(w, out var gonePid) && !_windowPid.ContainsValue(gonePid)) _pidProfiles.Remove(gonePid);
                 return;
             }
@@ -273,11 +278,12 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
             var chord = e.Verb == "shortcut" && e.Payload?["keys"] is JsonValue keys && keys.TryGetValue<string>(out var shortcut)
                 ? shortcut : null;
             if (chord != null && IsTabShortcut(chord)
-                || s.ControlType == "TabItem" && e.Verb is "selection_change" or "click" or "double_click")
+                || s.ControlType == "TabItem" && !s.WebContent && (e.Verb == "selection_change"
+                    || s.IsSelected == false && e.Verb is "click" or "double_click"))
             {
                 DropLink(w);
                 _tabSwitch = _foreground?.window == w
-                    ? (w, e.Time, app.Title ?? _windowTitle.GetValueOrDefault(w), chord is "Ctrl+W" or "Ctrl+F4") : null;
+                    ? new TabSwitch(w, e.Time, app.Title ?? _windowTitle.GetValueOrDefault(w), chord is "Ctrl+W" or "Ctrl+F4") : null;
                 return;
             }
             var link = _windowLinks.GetValueOrDefault(w);
@@ -285,13 +291,18 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
             // Chromium can report a caption change when switching between tabs with identical page titles.
             if (e.Verb == "title_change" && currentTab != null && link?.Title == _tabs.TitleOf(app.Pid, currentTab))
                 DropLink(w);
-            if (e.Verb == "title_change" && !f.TitleNeutralized)
+            if (f.TitleNeutralized) return;
+            if (e.Verb == "title_change")
                 TryLinkAfterClose(w, app, e.Time);
+            if (e.Verb is "title_change" or "focus" or "click" or "double_click")
+                RetryTabSwitch(w, app, e.Time, windowTitle: e.Verb == "title_change" ? null : app.Title);
             return;
         }
         if (TabOf(s) is not { } tab) return;
         if (e.Verb == Sources.Browser.BrowserEventMap.TabLeave)
         {
+            if (_foreground?.pid == app.Pid && _tabSwitch?.PendingTab == tab)
+                _tabSwitch = null;
             foreach (var linked in _windowLinks.Where(kv => kv.Value.Tab == tab).Select(kv => kv.Key).ToList())
                 _windowLinks.Remove(linked);
             if (_foreground is { } current && current.pid == app.Pid)
@@ -301,9 +312,12 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         if (s.FusedWith?.TopLevelRef is { } hookWindow && hookWindow.StartsWith('w'))
         {
             Map(hookWindow, tab, app, fused: true);
+            if (_tabSwitch?.Window == hookWindow) _tabSwitch = null;
             return;
         }
         if (_foreground is not { } fg || fg.pid != app.Pid) return;
+        if (e.Verb == "navigate" && s.Frame == 0 && _tabSwitch is { PendingTab: { } pending } && pending != tab)
+            _tabSwitch = null;
         if ((e.Verb == "tab_activate" || e.Verb == "navigate" && s.Frame == 0)
             && TabOfWindow(fg.window) is { } linkedTab && linkedTab != tab)
         {
@@ -311,30 +325,40 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
             else DropLink(fg.window);
         }
 
-        if (e.Verb == "tab_activate" && _tabSwitch is { } change && change.window == fg.window
-            && e.Time >= change.at && e.Time - change.at <= ForegroundLink)
+        if (e.Verb == "tab_activate" && _tabSwitch is { } change && change.Window == fg.window && e.Time >= change.At)
         {
-            if (change.closing) TryLinkAfterClose(fg.window, app, e.Time);
+            if (change.Closing) TryLinkAfterClose(fg.window, app, e.Time);
             else
             {
-                _tabSwitch = null;
                 Map(fg.window, tab, app, fused: false, reportedTitle: s.Name);
+                _tabSwitch = _windowLinks.ContainsKey(fg.window) ? null
+                    : change with { PendingTab = tab, PendingTitle = s.Name ?? app.Title };
             }
         }
+        else if (e.Verb is "focus" or "click" or "double_click" && _tabSwitch?.PendingTab != null)
+            RetryTabSwitch(fg.window, app, e.Time, eventTab: tab);
         else if (e.Verb is "tab_activate" or "focus" or "click" or "double_click" && e.Time >= fg.at
             && e.Time - fg.at <= ForegroundLink && !_windowLinks.ContainsKey(fg.window))
             Map(fg.window, tab, app, fused: false);
     }
 
+    private void RetryTabSwitch(string window, RawApp app, DateTimeOffset time, string? eventTab = null, string? windowTitle = null)
+    {
+        if (_tabSwitch is not { PendingTab: { } tab } change || change.Window != window || time < change.At) return;
+        _tabSwitch = null;
+        if (eventTab == null || eventTab == tab)
+            Map(window, tab, app, fused: false, reportedTitle: change.PendingTitle, windowTitle: windowTitle);
+    }
+
     private void TryLinkAfterClose(string window, RawApp app, DateTimeOffset time)
     {
-        if (_tabSwitch is not { closing: true } change || change.window != window
-            || time < change.at || time - change.at > ForegroundLink
-            || change.oldTitle is not { } oldTitle || _windowTitle.GetValueOrDefault(window) == oldTitle)
+        if (_tabSwitch is not { Closing: true } change || change.Window != window
+            || time < change.At
+            || change.OldTitle is not { } oldTitle || _windowTitle.GetValueOrDefault(window) == oldTitle)
             return;
 
-        var transitions = _tabTransitions.Where(x => x.pid == app.Pid && x.time >= change.at
-            && x.time <= change.at + ForegroundLink).OrderBy(x => x.time).ToList();
+        var transitions = _tabTransitions.Where(x => x.pid == app.Pid && x.time >= change.At
+            && x.time <= change.At + ForegroundLink).OrderBy(x => x.time).ToList();
         var next = transitions.FirstOrDefault(x => x.verb != "tab_leave");
         if (next.verb != "tab_activate" || next.title is not { Length: > 0 } title) return;
         // A leave for the closed tab can precede the activation. Conflicting evidence or another possible desktop
@@ -352,14 +376,15 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
 
     private static bool IsTabShortcut(string chord) =>
         chord is "Ctrl+Tab" or "Ctrl+Shift+Tab" or "Ctrl+PageUp" or "Ctrl+PageDown" or "Ctrl+W" or "Ctrl+F4"
-            or "Ctrl+T" or "Ctrl+Shift+T" || chord.Length == 7 && chord.StartsWith("Ctrl+D", StringComparison.Ordinal)
-                && chord[^1] is >= '1' and <= '9';
+            or "Ctrl+T" or "Ctrl+Shift+T"
+        || chord.Length is 7 or 12 && chord[^1] is >= '1' and <= '9' && chord[..^1] is "Ctrl+D" or "Ctrl+NumPad";
 
-    private void Map(string window, string tab, RawApp app, bool fused, string? reportedTitle = null)
+    private void Map(string window, string tab, RawApp app, bool fused, string? reportedTitle = null, string? windowTitle = null)
     {
         int pid = app.Pid;
         // the title is required as well: the window's title must show the tab's
-        if (_windowTitle.GetValueOrDefault(window) is { } raw && (reportedTitle ?? _tabs.TitleOf(pid, tab)) is { Length: > 0 } tt)
+        if ((windowTitle ?? _windowTitle.GetValueOrDefault(window)) is { } raw
+            && (reportedTitle ?? _tabs.TitleOf(pid, tab)) is { Length: > 0 } tt)
         {
             // an AI chat tab is recorded with the site's name outside the value window: the window title is compared
             // with its AI tab titles replaced as well
