@@ -344,7 +344,10 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         if (hook.ControlType is "Document" or "Pane" or "Window") return false;
         var pageName = page.HasContentNames ? page.LabelOnlyName : page.Name;
         if (hook.ControlType == "Group" && string.IsNullOrEmpty(hook.Name) && string.IsNullOrEmpty(pageName)) return false;
-        return string.IsNullOrEmpty(pageName) ? string.IsNullOrEmpty(hook.Name) : pageName == hook.Name;
+        // the page's name was redacted by the extension (URLs, e-mail addresses, digit runs), the hook's is raw: compared
+        // raw and redacted, as titles are
+        return string.IsNullOrEmpty(pageName) ? string.IsNullOrEmpty(hook.Name)
+            : pageName == hook.Name || (hook.Name != null && pageName == PrivacyFilter.Redact(hook.Name));
     }
 
     /// <summary>Records an alias; false when it was refused (banned ref, a conflict, the table is full).</summary>

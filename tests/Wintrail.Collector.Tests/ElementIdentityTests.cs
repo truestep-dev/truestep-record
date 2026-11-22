@@ -591,6 +591,16 @@ public class ElementIdentityTests
     }
 
     [Fact]
+    public void AFusedClickComparesThePagesRedactedNameWithTheHooksRawNameRedacted()
+    {
+        // the extension reduced the URL in the link's text; UI Automation reports it raw
+        var page = new RawSubject("Element") { ControlType = "Hyperlink", Name = "https://x.example/orders/:id" };
+        Assert.True(ElementAliases.FusedAgree(page, new RawSubject("Element") { ControlType = "Hyperlink", Name = "https://x.example/orders/48213?tab=2" }));
+        Assert.False(ElementAliases.FusedAgree(page, new RawSubject("Element") { ControlType = "Hyperlink", Name = "https://x.example/invoices/48213" }));
+        Assert.False(ElementAliases.FusedAgree(page, new RawSubject("Element") { ControlType = "Hyperlink" }));
+    }
+
+    [Fact]
     public void EnabledAtFollowsAliases()
     {
         var a = Learned(new Catalog().Web("e4"), Dom("click", payload: ClickWith(id: 1)));
