@@ -160,7 +160,7 @@ public static class DesktopEvents
         var controlType = info.ControlTypeId != 0 ? info.ControlType ?? UiaIds.ControlTypeName(info.ControlTypeId) : null;
         var name = ValuePolicy.LabelName(info); // the name of an edit / document / value element may be its content
         var description = topLevelExe == null ? null
-            : new ElementDescription(info.AutomationId, name, controlType, info.ClassName, info.FrameworkId, null, topLevelExe, topLevelClass, topLevelTitle);
+            : new ElementDescription(info.AutomationId, name, controlType, info.ClassName, info.FrameworkId, null, topLevelExe, topLevelClass, topLevelTitle, TopLevelPid: info.Pid);
         var r = refs.Element(info, description);
         return new RawSubject("Element")
         {

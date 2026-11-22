@@ -529,11 +529,19 @@ public sealed class BrowserSourcePipeTests
         // the titles are kept; connected for the grace time after the drop, not after it
         Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "秘密の相談 - Microsoft Edge"));
         Assert.True(source.ConnectedWithin(4242, "msedge.exe", PrivacyOptions.EventGrace));
-        now = now.AddSeconds(11);
+        var disconnectedAt = now;
+        now = disconnectedAt.AddSeconds(11);
         Assert.False(source.ConnectedWithin(4242, "msedge.exe", PrivacyOptions.EventGrace));
         Assert.True(source.ConnectedWithin(4242, "msedge.exe", PrivacyOptions.TableGrace));
         Assert.False(source.ConnectedWithin(4243, "msedge.exe", PrivacyOptions.TableGrace));
-        Assert.True(source.ConnectedWithin(4242, "msedge.exe", PrivacyOptions.EventGrace, now.AddSeconds(-10)));
+        var captured = disconnectedAt.AddSeconds(1);
+        Assert.True(source.ConnectedWithin(4242, "msedge.exe", PrivacyOptions.EventGrace, captured));
+        now = disconnectedAt + PrivacyOptions.TableGrace;
+        Assert.True(source.ConnectedWithin(4242, "msedge.exe", PrivacyOptions.TableGrace));
+        now = now.AddTicks(1);
+        Assert.False(source.ConnectedWithin(4242, "msedge.exe", PrivacyOptions.EventGrace, captured));
+        Assert.Null(source.TitleClientExe(4242));
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "秘密の相談 - Microsoft Edge"));
         await cts.CancelAsync();
         await run.WaitAsync(TimeSpan.FromSeconds(10));
     }
@@ -559,11 +567,13 @@ public sealed class BrowserSourcePipeTests
         {
             await Framing.WriteAsync(host!, new JsonObject { ["type"] = "hello", ["browser"] = "chrome.exe", ["pid"] = 42 });
             await Framing.ReadAsync(host!).WaitAsync(TimeSpan.FromSeconds(10)); // the policy
+            Assert.Equal("chrome.exe", source.TitleClientExe(42));
             Assert.True(source.HasConnection(42, "brave.exe"));
             Assert.True(source.HasConnection(0, "brave.exe"));
             Assert.False(source.HasConnection(43, "brave.exe"));
         }
         await Wait.UntilAsync(() => !source.HasConnection(42));
+        Assert.Equal("chrome.exe", source.TitleClientExe(42));
         Assert.True(source.ConnectedWithin(42, "brave.exe", PrivacyOptions.EventGrace));
         Assert.True(source.ConnectedWithin(0, "brave.exe", PrivacyOptions.EventGrace));
         Assert.False(source.ConnectedWithin(43, "brave.exe", PrivacyOptions.EventGrace));

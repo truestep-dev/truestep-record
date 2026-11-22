@@ -313,12 +313,14 @@ records where content came from and went to, not the content ([browser.md](brows
 * **The conversation's title on the desktop side.** While the extension is connected, unreported browser titles
   become the browser's name in desktop events and in the element table. This includes tab-strip items and
   browser root names in paths filled from the element catalog. Events use a 7.5 s grace period measured at
-  capture time. The element table uses a 3-minute grace period at save time and preserves dialog and
-  Picture-in-picture captions. The recorder keeps up to 2,000 reported titles and 200 AI chat titles per browser
-  in memory across disconnects, evicting the least recently seen. A reported AI title becomes the site's name outside the value window
+  capture time. The element table uses a 3-minute grace period at save time and checks nested browser window
+  captions as well. Dialog and Picture-in-picture captions without browser suffixes are preserved. The recorder
+  keeps up to 2,000 reported titles and 200 AI chat titles per browser in memory across disconnects, evicting
+  the least recently seen. An evicted AI title is treated as unreported until the next report. A reported AI title becomes the site's name outside the value window
   and in the element table, even when another tab is in front. On-demand capture uses known AI titles from the
   recording in the same process. The desktop rules and matching details are in [lineage.md](lineage.md).
-* **Known limits.** Desktop names are matched by browser executable and title. If a regular tab and an AI tab
+* **Known limits.** Desktop titles are looked up in the browser client's title store. Process IDs link windows to
+  clients when available. Chromium browsers that identify as Chrome fall back to Chrome's store. If a regular tab and an AI tab
   share a reported title, events written before the AI tab is reported may retain that title. Later matches can
   be scrubbed for both tabs. Shell names matching known AI titles are scrubbed across browsers. Windows 11
   Alt-Tab (`XamlExplorerHostIslandWindow`) still needs a check on a Windows 11 machine to confirm what UI

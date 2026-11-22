@@ -24,7 +24,7 @@ public sealed record PathStepInfo(string ControlType, string? AutomationId = nul
 public sealed record ElementDescription(
     string? AutomationId, string? Name, string? ControlType, string? ClassName, string? FrameworkId,
     IReadOnlyList<PathStepInfo>? Path, string TopLevelExe, string? TopLevelClassName = null, string? TopLevelTitle = null,
-    bool WebContent = false, bool InFrame = false, string? WebRootName = null);
+    bool WebContent = false, bool InFrame = false, string? WebRootName = null, int TopLevelPid = 0);
 
 /// <summary>Other refs of the same element (<see cref="ElementAliases"/>).</summary>
 public interface IElementAliases
@@ -108,18 +108,20 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
         // a browser: titles the extension has not reported are the browser's name (as in events)
         bool browserMain = browser && !Sources.Desktop.WinEventMap.IsDialogClass(d.TopLevelClassName)
             && !IsPictureInPicture(d.TopLevelTitle, d.TopLevelClassName);
-        bool mainWindow = browserMain && d.ControlType == "Window" && d.Path is not { Count: > 0 }
-            && name == d.TopLevelTitle && !Sources.Desktop.WinEventMap.IsDialogClass(d.ClassName)
-            && !IsPictureInPicture(name, d.ClassName)
-            && (d.ClassName == null || d.TopLevelClassName == null || d.ClassName == d.TopLevelClassName);
-        if (browser && (d.ControlType != "Window" || mainWindow))
-            name = privacy.TableTitle(exe, name, d.ControlType == "TabItem" || browserMain && name == d.TopLevelTitle);
+        bool WindowCaption(string? caption, string? className) =>
+            !Sources.Desktop.WinEventMap.IsDialogClass(className ?? d.TopLevelClassName)
+            && !IsPictureInPicture(caption, className ?? d.TopLevelClassName)
+            && (className != null || browserMain);
+        if (browser)
+            name = privacy.TableTitle(exe, name, d.ControlType == "Window" ? WindowCaption(name, d.ClassName)
+                : d.ControlType == "TabItem" || browserMain && name == d.TopLevelTitle, d.TopLevelPid);
         var title = ai != null ? ai.Name
-            : browser && privacy.AiSiteOfTitle(exe, d.TopLevelTitle) is { } site ? site // an AI chat page's window
-            : browserMain ? privacy.TableTitle(exe, d.TopLevelTitle, isTitle: true)
+            : browser && privacy.AiSiteOfTitle(exe, d.TopLevelTitle, d.TopLevelPid) is { } site ? site
+            : browser ? privacy.TableTitle(exe, d.TopLevelTitle, browserMain, d.TopLevelPid)
             : d.TopLevelTitle;
         // a browser: AI chat tab titles in its names are replaced by the site's name (the table is not time-boxed)
-        var aiScrub = browser ? exe : PrivacyFilter.IsShell(exe) ? Sources.Lineage.AiTabTitles.AnyBrowser : null;
+        var aiScrub = browser ? privacy.Options.AiTabTitles?.StoreKey(exe, d.TopLevelPid)
+            : PrivacyFilter.IsShell(exe) ? Sources.Lineage.AiTabTitles.AnyBrowser : null;
         // the address-bar dropdown (history, open tabs, suggestions): no names at or below it
         int popup = d.Path?.ToList().FindIndex(p => PrivacyFilter.IsOmniboxPopup(exe, p.ClassName)) ?? -1;
         if (popup >= 0 || PrivacyFilter.IsOmniboxPopup(exe, d.ClassName)) name = null;
@@ -127,7 +129,9 @@ public sealed class ElementTableWriter(string recordingId, IElementCatalog catal
             Opt(privacy.Text(PrivacyFilter.DomId(exe, d.AutomationId))), Opt(privacy.Text(name, aiScrub)), Opt(d.ControlType), Opt(privacy.Text(d.ClassName)), Opt(d.FrameworkId),
             d.Path == null ? FSharpOption<FSharpList<PathStep>>.None
                 : FSharpOption<FSharpList<PathStep>>.Some(ListModule.OfSeq(d.Path.Select((p, i) => privacy.RedactAiStep(popup >= 0 && i >= popup ? p with { Name = null }
-                    : browser ? p with { Name = privacy.TableTitle(exe, p.Name, p.ControlType == "TabItem" || browserMain && (p.ControlType != "Window" && PrivacyFilter.IsBrowserRoot(i, p.ControlType) || p.Name == d.TopLevelTitle)) } : p, exe).ToSchema()))),
+                    : browser ? p with { Name = privacy.TableTitle(exe, p.Name, p.ControlType == "Window" ? WindowCaption(p.Name, p.ClassName)
+                        : p.ControlType == "TabItem" || browserMain && (PrivacyFilter.IsBrowserRoot(i, p.ControlType) || p.Name == d.TopLevelTitle),
+                        d.TopLevelPid) } : p, exe, aiScrub).ToSchema()))),
             new TopLevel(exe, Opt(d.TopLevelClassName), Opt(privacy.Text(title, aiScrub))));
         var others = aliases?.AliasesOf(r) is { Count: > 0 } a
             ? FSharpOption<FSharpList<string>>.Some(ListModule.OfSeq(a))

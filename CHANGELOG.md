@@ -21,8 +21,9 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
   seen by both UI Automation and the browser extension.
 - Unreported browser window and tab titles use the browser's name in desktop events, catalog paths and the element
   table while the extension is connected and briefly after disconnect. Events use connection coverage at capture
-  time, including for Chromium browsers whose extension identifies itself as Chrome. The element table preserves
-  dialog and Picture-in-picture captions. Bounded title caches retain recently seen titles across disconnects.
+  time. Chromium browsers such as Brave, Vivaldi and Opera can use the Chrome title reports. The element table
+  also hides unreported captions on nested browser windows and preserves ordinary dialog and Picture-in-picture
+  captions. An evicted AI title becomes unreported again, and disconnect history expires after three minutes.
 - Replay facts on inputs and dialogs: locator uniqueness, target state (enabled, off-screen, read-only, patterns),
   dialog icon and default button, environment (OS, DPI, screens, UI language), `app_seen` (application version),
   `busy_start` / `busy_end`.

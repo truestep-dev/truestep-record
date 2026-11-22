@@ -251,10 +251,13 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
             {
                 lock (_connectionHistoryLock)
                 {
+                    var now = options.Clock();
+                    PruneDisconnected(now);
                     var client = c.Client;
                     var key = (client.Pid, client.Pid == 0 ? client.Exe : "");
                     if (!_dropped.TryGetValue(key, out var history)) _dropped[key] = history = [];
-                    history.Add((client, c.Started, options.Clock()));
+                    history.Add((client, c.Started, now));
+                    NoteDisconnectExpiry(now);
                     _connections.TryRemove(c, out _);
                 }
             }
@@ -277,6 +280,40 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
     private readonly Lock _connectionHistoryLock = new();
     private readonly Dictionary<(int Pid, string Exe), List<(BrowserClient Client, DateTimeOffset Start, DateTimeOffset End)>> _dropped = [];
 
+    private DateTimeOffset? _nextDisconnectExpiry;
+
+    private void NoteDisconnectExpiry(DateTimeOffset end)
+    {
+        var expires = end + PrivacyOptions.TableGrace;
+        if (_nextDisconnectExpiry == null || expires < _nextDisconnectExpiry) _nextDisconnectExpiry = expires;
+    }
+
+    // Caller holds the connection history lock.
+    private void PruneDisconnected(DateTimeOffset now)
+    {
+        if (_nextDisconnectExpiry == null || now <= _nextDisconnectExpiry) return;
+        _nextDisconnectExpiry = null;
+        foreach (var (key, history) in _dropped)
+        {
+            history.RemoveAll(c => now - c.End > PrivacyOptions.TableGrace);
+            if (history.Count == 0) _dropped.Remove(key);
+            else foreach (var connection in history) NoteDisconnectExpiry(connection.End);
+        }
+    }
+
+    /// <summary>The title store of a known browser process, including recently disconnected clients.</summary>
+    public string? TitleClientExe(int pid)
+    {
+        if (pid <= 0) return null;
+        lock (_connectionHistoryLock)
+        {
+            PruneDisconnected(options.Clock());
+            var current = _connections.Keys.Where(c => c.Client.Pid == pid).MaxBy(c => c.Started);
+            if (current != null) return current.Client.Exe;
+            return _dropped.TryGetValue((pid, ""), out var history) ? history[^1].Client.Exe : null;
+        }
+    }
+
     /// <summary>Whether the browser was connected at the given time (now by default), including the grace period
     /// following each disconnect.</summary>
     public bool ConnectedWithin(int pid, string exe, TimeSpan grace, DateTimeOffset? time = null)
@@ -284,14 +321,16 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
         var name = Path.GetFileName(exe.Replace('\\', '/'));
         lock (_connectionHistoryLock)
         {
-            var at = time ?? options.Clock();
+            var now = options.Clock();
+            PruneDisconnected(now);
+            var at = time ?? now;
             if (_connections.Keys.Any(c => Matches(c.Client, pid, name) && c.Started <= at)) return true;
             bool Covered(List<(BrowserClient Client, DateTimeOffset Start, DateTimeOffset End)> history) =>
                 history.Exists(c => Matches(c.Client, pid, name) && c.Start <= at && at - c.End <= grace);
             return pid == 0
                 ? _dropped.Values.Any(Covered)
                 : (_dropped.TryGetValue((pid, ""), out var byPid) && Covered(byPid))
-                    || (_dropped.TryGetValue((0, name.ToLowerInvariant()), out var byExe) && Covered(byExe));
+                    || (_dropped.TryGetValue((0, TitleStoreExe(name).ToLowerInvariant()), out var byExe) && Covered(byExe));
         }
     }
 
@@ -304,9 +343,10 @@ public sealed class BrowserSource(BrowserSourceOptions options) : ISource
 
     private static bool Matches(BrowserClient client, int pid, string exe) =>
         pid > 0 && client.Pid == pid
-        || (pid == 0 || client.Pid == 0) && string.Equals(client.Exe, exe, StringComparison.OrdinalIgnoreCase)
-        || pid == 0 && client.Exe == "chrome.exe"
-            && exe.ToLowerInvariant() is "brave.exe" or "vivaldi.exe" or "opera.exe" or "chromium.exe" or "arc.exe";
+        || (pid == 0 || client.Pid == 0) && string.Equals(client.Exe, TitleStoreExe(exe), StringComparison.OrdinalIgnoreCase);
+
+    internal static string TitleStoreExe(string exe) =>
+        exe.ToLowerInvariant() is "brave.exe" or "vivaldi.exe" or "opera.exe" or "chromium.exe" or "arc.exe" ? "chrome.exe" : exe;
 
     private readonly ConcurrentDictionary<int, string> _lastHost = new();
 

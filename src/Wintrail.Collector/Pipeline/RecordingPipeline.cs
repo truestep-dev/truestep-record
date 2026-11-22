@@ -92,8 +92,8 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         // a browser profile learned from a fused click: AI tab titles read " - <profile> - Microsoft Edge" as a profile
         var identity = new ElementAliases(options.Elements)
         {
-            ProfileLearned = (exe, profile) => options.Privacy.AiTabTitles?.NoteProfile(exe, profile),
-            TitleForTabs = options.Privacy.AiTabTitles is { } aiTitles ? aiTitles.Scrub : null,
+            ProfileLearned = (app, profile) => options.Privacy.AiTabTitles?.NoteProfile(app.Exe, profile, app.Pid),
+            TitleForTabs = options.Privacy.AiTabTitles is { } aiTitles ? (app, title) => aiTitles.Scrub(aiTitles.StoreKey(app.Exe, app.Pid), title) : null,
         };
         // a field is its element's canonical ref (a web element seen by UI Automation and by the probe is one field)
         var settle = new ValueSettle(privacy.KeepsValueText, options.ValueSettleGap, e => e.Subject.Ref is { } r ? identity.CanonicalOf(r) : e.Subject.Key, options.Monotonic);

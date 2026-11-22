@@ -284,7 +284,7 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
             // an AI chat tab is recorded with the site's name outside the value window: the window title is compared
             // with its AI tab titles replaced as well
             string wt = raw, redacted = PrivacyFilter.Redact(raw); // once per link attempt, not per tab compared
-            if (!BrowserTabs.TitleMatches(wt, redacted, tt, out _) && TitleForTabs?.Invoke(app.Exe, raw) is { } scrubbed && scrubbed != raw)
+            if (!BrowserTabs.TitleMatches(wt, redacted, tt, out _) && TitleForTabs?.Invoke(app, raw) is { } scrubbed && scrubbed != raw)
                 (wt, redacted) = (scrubbed, PrivacyFilter.Redact(scrubbed));
             if (BrowserTabs.TitleMatches(wt, redacted, tt, out var profile) && ProfileAccepted(wt, redacted, tab, pid, profile, fused))
             {
@@ -295,7 +295,7 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
                 {
                     if (_pidProfiles.Count > 256 && !_pidProfiles.ContainsKey(pid)) _pidProfiles.Clear();
                     if (!_pidProfiles.TryGetValue(pid, out var set)) _pidProfiles[pid] = set = [];
-                    if (set.Count < 16 && set.Add(profile)) ProfileLearned?.Invoke(app.Exe, profile);
+                    if (set.Count < 16 && set.Add(profile)) ProfileLearned?.Invoke(app, profile);
                 }
                 return;
             }
@@ -306,11 +306,11 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
     /// <summary>A browser window title with the titles of AI chat tabs replaced by the site's name (executable, title ->
     /// title; <c>AiTabTitles.Scrub</c>): the probe records an AI chat tab's title as the site's name outside the value
     /// window, so a window showing it is compared that way too. Null = raw titles only.</summary>
-    public Func<string, string, string>? TitleForTabs { get; init; }
+    public Func<RawApp, string, string>? TitleForTabs { get; init; }
 
     /// <summary>A browser profile's name learned from a fused click (executable, profile): the privacy filter's AI tab
     /// titles use it to read " - &lt;profile&gt; - Microsoft Edge" in window titles.</summary>
-    public Action<string, string>? ProfileLearned { get; init; }
+    public Action<RawApp, string>? ProfileLearned { get; init; }
 
     /// <summary>Profile names (window-title segments) of each browser process, learned from fused clicks only; dropped
     /// when the last window of the process known here is destroyed.</summary>
@@ -369,7 +369,7 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         var linked = _windowProfile.GetValueOrDefault(window, "");
         // the same profile segment as when the window was linked (a window does not change profile)
         if (BrowserTabs.TitleMatches(title, tt, out var profile) && profile == linked
-            || TitleForTabs?.Invoke(app.Exe, title) is { } scrubbed && scrubbed != title && BrowserTabs.TitleMatches(scrubbed, tt, out profile) && profile == linked)
+            || TitleForTabs?.Invoke(app, title) is { } scrubbed && scrubbed != title && BrowserTabs.TitleMatches(scrubbed, tt, out profile) && profile == linked)
         {
             _mismatchSince.Remove(window);
             return tab;
@@ -419,7 +419,7 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         // the element's document must be the tab's page (not DevTools, a side panel, another tab's page): its name is
         // exactly the tab's title (both as recorded: redacted)
         if (_tabs.TitleOf(app.Pid, tab) is not { Length: > 0 } title || d.WebRootName is not { } root
-            || (root != title && PrivacyFilter.Redact(root) != title && TitleForTabs?.Invoke(app.Exe, root) != title))
+            || (root != title && PrivacyFilter.Redact(root) != title && TitleForTabs?.Invoke(app, root) != title))
             return f;
         // only the document the tab showed when the UI Automation event happened, not around a page change
         if (!DocumentChangesAround(tab, e.Time) && DocumentAt(tab, e.Time) is { } page && Match(s, page.Elements, UiaCounts(e)) is { } m && Alias(r, m.Ref, m.Rule))

@@ -85,8 +85,8 @@ public sealed class Recorder : IDisposable
         {
             IValuePermission permission = config.ValuePermission ?? store.Values;
             var denyValues = new HashSet<string>(["OUTLOOK.EXE", .. config.ValueDenyApps], StringComparer.OrdinalIgnoreCase);
-            var aiTitles = new Sources.Lineage.AiTabTitles(); // in memory only (docs/lineage.md)
             BrowserSource? browserRef = null;
+            var aiTitles = new Sources.Lineage.AiTabTitles(clientExe: pid => browserRef?.TitleClientExe(pid)); // in memory only
             var privacy = new PrivacyOptions
             {
                 ValueDenyApps = denyValues,
@@ -176,7 +176,7 @@ public sealed class Recorder : IDisposable
                 // recognised before the event is written (docs/lineage.md#ai-chat-titles)
                 WaitForTitle = e => e.App is { Title: { } title } a && Wintrail.Collector.Sources.Desktop.ValuePolicy.IsBrowser(a.Exe)
                     && browser.ConnectedWithin(a.Pid, a.Exe, PrivacyOptions.EventGrace, e.Time)
-                    && aiTitles.AwaitsTitle(a.Exe, e.Subject.Kind is "Window" or "Dialog" ? e.Subject.Ref : e.Subject.TopLevelRef, title, TimeSpan.FromSeconds(3)),
+                    && aiTitles.AwaitsTitle(a.Exe, e.Subject.Kind is "Window" or "Dialog" ? e.Subject.Ref : e.Subject.TopLevelRef, title, TimeSpan.FromSeconds(3), a.Pid),
                 // replay facts: where the recording is made, and each application's version (docs/event-schema.md#replay-facts)
                 Environment = OperatingSystem.IsWindows() ? Wintrail.Collector.Sources.Desktop.Os.ReplayOs.Environment : null,
                 AppVersion = OperatingSystem.IsWindows() ? Wintrail.Collector.Sources.Desktop.Os.ReplayOs.AppVersion : null,

@@ -185,7 +185,7 @@ public static class ForegroundCapture
         var file = Path.GetFileName(exe.Replace('\\', '/'));
         var filter = new PrivacyFilter(privacy ?? new PrivacyOptions());
         var title = filter.Options.DeniedApps.Contains(file) ? "" : Win.Text((nint)hwnd);
-        return new CaptureTarget(hwnd, pid, file, title.Length == 0 ? null : filter.CaptureTitle(file, title));
+        return new CaptureTarget(hwnd, pid, file, title.Length == 0 ? null : filter.CaptureTitle(file, title, pid));
     }
 
     private static unsafe bool IsCloaked(nint hwnd)
@@ -204,7 +204,7 @@ public static class ForegroundCapture
     public static CaptureResult Capture(CaptureTarget target, CaptureOptions o)
     {
         var filter = new PrivacyFilter(o.Privacy);
-        if (target.Title is { } title) target = target with { Title = filter.CaptureTitle(target.Exe, title) };
+        if (target.Title is { } title) target = target with { Title = filter.CaptureTitle(target.Exe, title, target.Pid) };
         if (target.Pid == Environment.ProcessId) return CaptureResult.Failed("own-window", target);
         if (!OperatingSystem.IsWindows()) return CaptureResult.Failed("not-windows", target);
         if (Refusal(target.Exe, o.Privacy) is { } refusal) return CaptureResult.Failed(refusal, target);

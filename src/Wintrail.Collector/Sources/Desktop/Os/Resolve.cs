@@ -166,7 +166,7 @@ internal static class Resolve
 
     internal static ElementDescription? Describe(ElementInfo info, string? exe, nint topLevel) => exe == null ? null
         : new ElementDescription(info.AutomationId, ValuePolicy.LabelName(info), info.ControlTypeId != 0 ? UiaIds.ControlTypeName(info.ControlTypeId) : null,
-            info.ClassName, info.FrameworkId, null, exe, Win.ClassName(topLevel), Win.Text(topLevel));
+            info.ClassName, info.FrameworkId, null, exe, Win.ClassName(topLevel), Win.Text(topLevel), TopLevelPid: Win.Pid(topLevel));
 
     private static Resolved FillFromMsaa(Resolved res, IAccessible acc, object? child, Request r, DesktopContext dc, string? exe)
     {

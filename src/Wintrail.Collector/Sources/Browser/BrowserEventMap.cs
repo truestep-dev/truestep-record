@@ -90,8 +90,8 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         // reported yet waits for it (AiTabTitles.AwaitsTitle), so a new AI chat title is known before it is written
         if (title != null && verb is "tab_activate" or "navigate" or "title_change")
         {
-            AiTitles?.NotePage(client.Exe, title);
             if (Lineage.ToolCatalog.OfUrl(url) is { Role: "ai_chat" } aiSite) AiTitles?.Add(client.Exe, title, aiSite.Name);
+            else AiTitles?.NotePage(client.Exe, title);
         }
         title = AiChatTitle(url, title, values?.IsActive(time) == true && valueDenyApps?.Contains(client.Exe) != true);
         var app = new RawApp(client.Pid, client.Exe, title, "Chromium");
@@ -268,7 +268,7 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
             hasContent = labelName != name || labelPath != PathStepInfo.Render(steps);
         }
         var info = new ElementInfo { Pid = client.Pid, RuntimeId = $"dom.{client.Exe}.{tab}.{frame}.{doc}.{key}", Name = name, ControlType = controlType, AutomationId = id };
-        var r = refs.Element(info, new ElementDescription(id, name, controlType, null, "DOM", steps, client.Exe, null, title));
+        var r = refs.Element(info, new ElementDescription(id, name, controlType, null, "DOM", steps, client.Exe, null, title, TopLevelPid: client.Pid));
         return new RawSubject("Element")
         {
             Ref = r, TopLevelRef = tabRef, Name = name, ControlType = controlType, AutomationId = id,

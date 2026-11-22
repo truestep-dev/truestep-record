@@ -150,14 +150,14 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         // a desktop event in a browser window whose title is an AI chat tab's (the extension reported it) or names an AI
         // chat product: the title is the conversation's
         bool browserWindow = !browser && app != null && Sources.Desktop.ValuePolicy.IsBrowser(app.Exe);
-        if (browserWindow && aiTool == null && AiSiteOfTitle(e.App!.Exe, e.App.Title ?? e.Subject.Name) is { } siteName)
+        if (browserWindow && aiTool == null && AiSiteOfTitle(e.App!.Exe, e.App.Title ?? e.Subject.Name, e.App.Pid) is { } siteName)
             aiTool = new Sources.Lineage.ToolCatalog.Tool("", "ai_chat", siteName, false);
         bool aiWindow = browser ? pageText
             : app != null && !Options.ValueDenyApps.Contains(app.Exe) && Options.ValuePermission?.IsActive(e.Time) == true;
         bool gateAiNames = aiTool != null && !browser && !browserWindow && !aiWindow;
         // a desktop event in a browser outside the value window: the titles of AI chat tabs the extension reported are
         // replaced by the site's name in every name and title (tab strip, root pane, other windows), not only the window's
-        string? aiScrub = browserWindow && !aiWindow && Options.AiTabTitles != null ? app!.Exe
+        string? aiScrub = browserWindow && !aiWindow && Options.AiTabTitles is { } titles ? titles.StoreKey(app!.Exe, app.Pid)
             // the shell names other applications' windows (taskbar buttons, the Alt+Tab switcher): every browser's AI tab titles
             : !browser && Options.AiTabTitles != null && IsShell(app?.Exe) ? Sources.Lineage.AiTabTitles.AnyBrowser : null;
         if (aiScrub != null && aiTool == null) app = app! with { Title = Text(e.App!.Title, aiScrub) };
@@ -205,7 +205,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
             : (values == ValueMode.Window && (filtered.Before is RawValue.Plain || filtered.After is RawValue.Plain)) || filtered.Payload?["promptText"] is JsonObject
               || (aiTool != null && aiWindow && s.Kind == "Element") // message names of an AI app kept in the window
               || (browserWindow && aiTool != null && aiWindow) // an AI chat tab's title kept in the window
-              || (browserWindow && aiWindow && (HasAiTabTitle(app!.Exe, filtered.App?.Title) || HasAiTabTitle(app.Exe, filtered.Subject.Name) || PathHasAiTabTitle(app.Exe, filtered.Subject.Path)));
+              || (browserWindow && aiWindow && (HasAiTabTitle(app!.Exe, filtered.App?.Title, app.Pid) || HasAiTabTitle(app.Exe, filtered.Subject.Name, app.Pid) || PathHasAiTabTitle(app.Exe, filtered.Subject.Path, app.Pid)));
         return f with { Event = filtered };
     }
 
@@ -218,7 +218,7 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// </summary>
     internal RawEvent BrowserTitles(RawEvent e, string exe)
     {
-        string? N(string? title, bool isTitle) => NeutralTitle(exe, title, isTitle);
+        string? N(string? title, bool isTitle) => NeutralTitle(exe, title, isTitle, e.App?.Pid ?? 0);
         bool MatchesWindowTitle(string? name) => name != null && name == e.App?.Title;
         var s = e.Subject;
         bool tabItem = s.ControlType == "TabItem";
@@ -253,25 +253,25 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     /// <summary>The title of a window an on-demand capture reads: a browser window showing an AI chat (a tab title the
     /// recorder knows, or a product named in the title) is the site's name; AI tab titles elsewhere in it are replaced
     /// (<see cref="Text"/>).</summary>
-    internal string CaptureTitle(string exe, string title) =>
-        Sources.Desktop.ValuePolicy.IsBrowser(exe) && AiSiteOfTitle(exe, title) is { } site ? site
-        : Text(title, Sources.Desktop.ValuePolicy.IsBrowser(exe) ? exe : null)!;
+    internal string CaptureTitle(string exe, string title, int pid = 0) =>
+        Sources.Desktop.ValuePolicy.IsBrowser(exe) && AiSiteOfTitle(exe, title, pid) is { } site ? site
+        : Text(title, Sources.Desktop.ValuePolicy.IsBrowser(exe) ? Options.AiTabTitles?.StoreKey(exe, pid) : null)!;
 
     /// <summary>A browser window title or tab-strip item of the element table: the browser's
     /// name when the extension is (or was a few minutes ago) connected and has not reported it (<see cref="BrowserTitles"/>).</summary>
-    internal string? TableTitle(string exe, string? text, bool isTitle) =>
-        Options.BrowserConnected?.Invoke(exe, 0, PrivacyOptions.TableGrace, null) == true ? NeutralTitle(exe, text, isTitle) : text;
+    internal string? TableTitle(string exe, string? text, bool isTitle, int pid) =>
+        Options.BrowserConnected?.Invoke(exe, pid, PrivacyOptions.TableGrace, null) == true ? NeutralTitle(exe, text, isTitle, pid) : text;
 
-    private string? NeutralTitle(string exe, string? text, bool isTitle) =>
+    private string? NeutralTitle(string exe, string? text, bool isTitle, int pid) =>
         !string.IsNullOrWhiteSpace(text) && (isTitle || Sources.Lineage.AiTabTitles.HasBrowserSuffix(text))
-            && Options.AiTabTitles?.IsReported(exe, text) != true ? FusionStage.BrowserName(exe) : text;
+            && Options.AiTabTitles?.IsReported(exe, text, pid) != true ? FusionStage.BrowserName(exe) : text;
 
     internal static bool IsBrowserRoot(int index, string controlType) => index == 0 && controlType is "Window" or "Pane" or "Document";
 
     /// <summary>The site's name when a browser window title shows an AI chat: a tab title the extension reported
     /// (<see cref="PrivacyOptions.AiTabTitles"/>), else a product named in the title.</summary>
-    internal string? AiSiteOfTitle(string? browserExe, string? title) =>
-        Options.AiTabTitles?.SiteOf(browserExe, title) ?? AiTitleMarker(title);
+    internal string? AiSiteOfTitle(string? browserExe, string? title, int pid = 0) =>
+        Options.AiTabTitles?.SiteOf(browserExe, title, pid) ?? AiTitleMarker(title);
 
     /// <summary>AI chat products named in window titles ("… - ChatGPT", "Claude", "Gemini", "Copilot"): without the
     /// browser extension, the only way to recognise an AI chat page's window (a site whose title has none of them is not
@@ -381,10 +381,10 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
 
     /// <summary>An element-table path step of <paramref name="exe"/>: in an AI chat app, the names of message elements are
     /// dropped (the table is not time-boxed; docs/lineage.md).</summary>
-    internal PathStepInfo RedactAiStep(PathStepInfo s, string exe) =>
+    internal PathStepInfo RedactAiStep(PathStepInfo s, string exe, string? aiScrub = null) =>
         Sources.Lineage.ToolCatalog.IsAiChatApp(exe) ? RedactStep(s with { Name = AiAppName(s.ControlType, s.Name) }, exe)
         // a browser: AI chat tab titles in names are replaced (the element table is not time-boxed)
-        : RedactStep(s, exe, Sources.Desktop.ValuePolicy.IsBrowser(exe) ? exe : IsShell(exe) ? Sources.Lineage.AiTabTitles.AnyBrowser : null);
+        : RedactStep(s, exe, aiScrub ?? (Sources.Desktop.ValuePolicy.IsBrowser(exe) ? exe : IsShell(exe) ? Sources.Lineage.AiTabTitles.AnyBrowser : null));
 
     internal PathStepInfo RedactStep(PathStepInfo s, string? exe = null, string? aiScrub = null) =>
         s with { Name = Text(s.Name, aiScrub), AutomationId = Text(DomId(exe, s.AutomationId)), ClassName = Text(s.ClassName) };
@@ -424,12 +424,12 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
     }
 
     /// <summary>A recorded label of a browser window still shows an AI chat tab's title (kept in the value window).</summary>
-    private bool HasAiTabTitle(string exe, string? recorded) =>
-        recorded != null && Options.AiTabTitles is { } ai && ai.Scrub(exe, recorded) != recorded;
+    private bool HasAiTabTitle(string exe, string? recorded, int pid) =>
+        recorded != null && Options.AiTabTitles is { } ai && ai.Scrub(ai.StoreKey(exe, pid), recorded) != recorded;
 
     /// <summary>As <see cref="HasAiTabTitle"/> for an element path: any step's name.</summary>
-    private bool PathHasAiTabTitle(string exe, string? path) =>
-        path != null && ElementPath.tryParse(path) is { } steps && steps.Value.Any(st => HasAiTabTitle(exe, st.name?.Value));
+    private bool PathHasAiTabTitle(string exe, string? path, int pid) =>
+        path != null && ElementPath.tryParse(path) is { } steps && steps.Value.Any(st => HasAiTabTitle(exe, st.name?.Value, pid));
 
     private readonly Regex? _profile = ProfilePattern(options.UserProfile);
 

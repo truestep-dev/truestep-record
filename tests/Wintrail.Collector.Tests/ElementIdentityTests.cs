@@ -184,7 +184,7 @@ public class ElementIdentityTests
     public void ALearnedProfileIsReportedAndForgottenWithTheBrowsersLastWindow()
     {
         var learned = new List<(string, string)>();
-        var a = new ElementAliases(new Catalog().Web("e4", root: "Orders")) { ProfileLearned = (exe, p) => learned.Add((exe, p)) };
+        var a = new ElementAliases(new Catalog().Web("e4", root: "Orders")) { ProfileLearned = (app, p) => learned.Add((app.Exe, p)) };
         a.Learn(TitledTab("t1", "Orders"));
         a.Apply(Foreground(title: "Orders - Profile 1 - Microsoft Edge"));
         var click = FusedClick("t1", "Orders");
@@ -488,7 +488,7 @@ public class ElementIdentityTests
         const string chat = "請求書の読み取り and 1 more page - Profile 1 - Microsoft\u200b Edge";
         var titles = new Wintrail.Collector.Sources.Lineage.AiTabTitles();
         titles.Add("msedge.exe", "請求書の読み取り", "ChatGPT");
-        var a = new ElementAliases(new Catalog().Web("e4", root: "受注 48213 - テスト受注").Web("e8", root: "請求書の読み取り")) { TitleForTabs = titles.Scrub };
+        var a = new ElementAliases(new Catalog().Web("e4", root: "受注 48213 - テスト受注").Web("e8", root: "請求書の読み取り")) { TitleForTabs = (app, title) => titles.Scrub(app.Exe, title) };
         // the AI chat tab, recorded with the site's name (outside the value window)
         a.Learn(TitledTab("t1", "ChatGPT"));
         a.Apply(Foreground(title: chat));

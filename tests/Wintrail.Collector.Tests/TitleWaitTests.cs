@@ -98,6 +98,49 @@ public class TitleWaitTests
         new(SourceNames.WinEvent, T0.AddSeconds(s), "foreground", new RawSubject("Window") { Ref = "w1", Name = title, ClassName = "Chrome_WidgetWin_1" })
         { App = Edge with { Title = title }, Payload = new JsonObject { ["kind"] = "Window", ["hwnd"] = "0x17C05B4" } };
 
+    [Fact]
+    public async Task AnEvictedAiTitleUsesTheBrowserNameUntilReportedAgain()
+    {
+        var titles = new Sources.Lineage.AiTabTitles(() => T0);
+        titles.Add("msedge.exe", Secret, "ChatGPT");
+        for (int i = 1; i <= 200; i++) titles.Add("msedge.exe", $"Conversation {i}", "ChatGPT");
+        var e = Fg(0, Secret + " - Microsoft Edge");
+
+        var (text, lines, _) = await Run([e], titles, () => T0);
+        Assert.DoesNotContain(Secret, text);
+        var foreground = Assert.Single(lines, o => (string?)o["verb"] == "foreground");
+        Assert.Equal("Microsoft Edge", (string?)foreground["app"]!["title"]);
+        Assert.Equal("Microsoft Edge", (string?)foreground["subject"]!["name"]);
+
+        titles.Add("msedge.exe", Secret, "ChatGPT");
+        var (_, reportedLines, _) = await Run([e], titles, () => T0);
+        Assert.Equal("ChatGPT", (string?)Assert.Single(reportedLines, o => (string?)o["verb"] == "foreground")["app"]!["title"]);
+    }
+
+    [Theory]
+    [InlineData("brave.exe", "Brave", 42)]
+    [InlineData("vivaldi.exe", "Vivaldi", 0)]
+    [InlineData("opera.exe", "Opera", 0)]
+    [InlineData("msedge.exe", "Microsoft Edge", 42)]
+    public async Task BrowserTitlesUseTheExtensionStore(string exe, string browserName, int pid)
+    {
+        var titles = new Sources.Lineage.AiTabTitles(() => T0, clientExe: p => p == 42 ? "chrome.exe" : null);
+        titles.NotePage("chrome.exe", "Dashboard");
+        titles.Add("chrome.exe", Secret, "ChatGPT");
+        RawEvent Window(double time, string title)
+        {
+            var e = Fg(time, title);
+            return e with { App = e.App! with { Exe = exe, Pid = pid } };
+        }
+
+        var dashboard = "Dashboard - " + browserName;
+        var (text, lines, _) = await Run([Window(0, dashboard), Window(1, Secret + " - " + browserName)], titles, () => T0,
+            waitForTitle: e => titles.AwaitsTitle(e.App!.Exe, e.Subject.Ref, e.App.Title, TimeSpan.FromSeconds(3), e.App.Pid),
+            connected: (_, _, _, _) => true);
+        Assert.DoesNotContain(Secret, text);
+        Assert.Equal([dashboard, "ChatGPT"], lines.Where(WatchedSink.Verb("foreground")).Select(o => (string?)o["app"]!["title"]));
+    }
+
     /// <summary>A window whose wait ran out (a page the extension never reports) does not wait again for 60 s: an AI
     /// chat opened in it meanwhile is written with the browser's name, never its raw title; a reported title is kept.</summary>
     [Fact]
@@ -156,7 +199,7 @@ public class TitleWaitTests
     [InlineData("Save As", "#32770", "Save As")]
     [InlineData("Open", "#32770", "Open")]
     [InlineData("Picture in picture", "Chrome_WidgetWin_1", "Picture in picture")]
-    public async Task OnlyMainBrowserWindowCaptionsAreNeutralisedInTheElementTable(string caption, string className, string expected)
+    public async Task BrowserWindowCaptionsAreFilteredInTheElementTable(string caption, string className, string expected)
     {
         var catalog = new Catalog(new()
         {
@@ -170,6 +213,25 @@ public class TitleWaitTests
         var description = Assert.Single(table, e => e.@ref == "e5").descriptor;
         Assert.Equal(expected, description.name.Value);
         Assert.Equal(expected, description.topLevel.title.Value);
+    }
+
+    [Theory]
+    [InlineData("Unreported page", "Chrome_WidgetWin_2", "Microsoft Edge")]
+    [InlineData("Unreported page - Microsoft Edge", "#32770", "Microsoft Edge")]
+    [InlineData("Save As", "NUIDialog", "Save As")]
+    [InlineData("Picture in picture", "Chrome_WidgetWin_2", "Picture in picture")]
+    [InlineData("Picture window", "PictureInPicture", "Picture window")]
+    public async Task NestedBrowserWindowCaptionsAreFilteredInTheElementTable(string caption, string className, string expected)
+    {
+        var catalog = new Catalog(new()
+        {
+            ["e5"] = new(null, caption, "Window", className, "Chrome", [new PathStepInfo("Pane")],
+                "msedge.exe", "Chrome_WidgetWin_1", "Parent"),
+        });
+        var e = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element") { Ref = "e5", ControlType = "Window" }) { App = Edge };
+
+        var (_, _, table) = await Run([e], new(), () => T0, catalog);
+        Assert.Equal(expected, Assert.Single(table, row => row.@ref == "e5").descriptor.name.Value);
     }
 
     [Fact]

@@ -13,7 +13,7 @@ namespace Wintrail.Collector.Sources.Lineage;
 /// </list>
 /// The most recently seen titles are kept across disconnects. Thread-safe.
 /// </summary>
-public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
+public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null, Func<int, string?>? clientExe = null)
 {
     private readonly Func<DateTimeOffset> _clock = clock ?? (static () => DateTimeOffset.Now);
     private readonly Lock _lock = new();
@@ -28,9 +28,17 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         lock (_lock)
         {
             if (!_byBrowser.TryGetValue(exe, out var titles)) _byBrowser[exe] = titles = new(200);
-            titles.Set(canonical, siteName);
-            Reported(exe).Set(canonical, true);
+            var reported = Reported(exe);
+            if (titles.Set(canonical, siteName) is { } evicted) reported.Remove(evicted);
+            reported.Set(canonical, true);
         }
+    }
+
+    /// <summary>The executable used by the extension to report titles for this desktop window.</summary>
+    public string StoreKey(string exe, int pid = 0)
+    {
+        var name = Path.GetFileName(exe.Replace('\\', '/'));
+        return (pid > 0 ? clientExe?.Invoke(pid) : null) ?? Browser.BrowserSource.TitleStoreExe(name);
     }
 
     /// <summary>A window whose wait ended without the title being reported does not wait again for this long (a page the
@@ -72,10 +80,10 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     /// A title a page showed for less than the debounce is never reported (only the title after it is), so it is not
     /// recognised.
     /// </summary>
-    public bool AwaitsTitle(string? browserExe, string? window, string? windowTitle, TimeSpan wait)
+    public bool AwaitsTitle(string? browserExe, string? window, string? windowTitle, TimeSpan wait, int pid = 0)
     {
         if (browserExe == null || string.IsNullOrWhiteSpace(windowTitle)) return false;
-        var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
+        var exe = StoreKey(browserExe, pid);
         window ??= "";
         lock (_lock)
         {
@@ -97,10 +105,10 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
 
     /// <summary>The window title shows a page title the extension reported (a strict reading equals one exactly; see
     /// <see cref="AwaitsTitle"/>). A match refreshes its recency.</summary>
-    public bool IsReported(string? browserExe, string? windowTitle)
+    public bool IsReported(string? browserExe, string? windowTitle, int pid = 0)
     {
         if (browserExe == null || string.IsNullOrWhiteSpace(windowTitle)) return false;
-        var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
+        var exe = StoreKey(browserExe, pid);
         lock (_lock) return IsReportedLocked(exe, windowTitle);
     }
 
@@ -122,13 +130,19 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         private readonly Dictionary<string, LinkedListNode<(string Title, T Value)>> _entries = new(StringComparer.Ordinal);
         private readonly LinkedList<(string Title, T Value)> _recency = new();
 
-        public void Set(string title, T value)
+        public string? Set(string title, T value)
         {
-            if (_entries.Remove(title, out var existing)) _recency.Remove(existing);
+            Remove(title);
             _entries[title] = _recency.AddLast((title, value));
-            if (_entries.Count <= capacity) return;
-            _entries.Remove(_recency.First!.Value.Title);
-            _recency.RemoveFirst();
+            if (_entries.Count <= capacity) return null;
+            var evicted = _recency.First!.Value.Title;
+            Remove(evicted);
+            return evicted;
+        }
+
+        public void Remove(string title)
+        {
+            if (_entries.Remove(title, out var node)) _recency.Remove(node);
         }
 
         public bool TryGetValue(string title, out T value)
@@ -161,10 +175,10 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     /// <summary>A browser's profile name ("Profile 1", "Work") learned from direct evidence (a fused click; see
     /// <c>ElementAliases.ProfileLearned</c>): " - &lt;profile&gt; - Microsoft Edge" in a title of that browser is read
     /// as a profile, not as part of the page's title. Kept like the titles (in memory, per browser, bounded).</summary>
-    public void NoteProfile(string browserExe, string profile)
+    public void NoteProfile(string browserExe, string profile, int pid = 0)
     {
         if (string.IsNullOrWhiteSpace(profile)) return;
-        var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
+        var exe = StoreKey(browserExe, pid);
         lock (_lock)
         {
             if (!_profiles.TryGetValue(exe, out var set)) _profiles[exe] = set = new HashSet<string>(StringComparer.Ordinal);
@@ -226,10 +240,10 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     /// tab title, both in the <see cref="Canonical"/> form (so titles longer than <see cref="MaxCompared"/> compare by
     /// their first 200 characters). A title that merely starts with a known one ("受注管理メニュー" for "受注管理") is
     /// another page. Null otherwise.</summary>
-    public string? SiteOf(string? browserExe, string? windowTitle)
+    public string? SiteOf(string? browserExe, string? windowTitle, int pid = 0)
     {
         if (browserExe == null || string.IsNullOrWhiteSpace(windowTitle)) return null;
-        var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
+        var exe = StoreKey(browserExe, pid);
         var text = Collapse(windowTitle).Trim();
         lock (_lock)
         {
@@ -258,10 +272,14 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         {
             string[] exes;
             lock (_lock) exes = [.. _byBrowser.Keys];
-            foreach (var b in exes) { var r = Scrub(b, label); if (r != label) return r; }
+            foreach (var b in exes) { var r = ScrubStore(b, label); if (r != label) return r; }
             return label;
         }
-        var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
+        return ScrubStore(StoreKey(browserExe), label);
+    }
+
+    private string ScrubStore(string exe, string label)
+    {
         var text = Collapse(label).Trim();
         lock (_lock)
         {

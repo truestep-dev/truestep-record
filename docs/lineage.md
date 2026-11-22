@@ -173,7 +173,9 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
   that shows an AI chat tab, in windows under a capture and in the element table (kept inside the window, such rows are
   flagged for the short retention). A browser window is recognised by its title: the recorder keeps, **in memory
   only**, the comparable forms of page titles the extension reported and the site names for AI chat tabs. Per browser, the recorder
-  retains up to 2,000 reported titles and 200 AI chat titles across disconnects, evicting the least recently seen. A window title that, without the browser's suffix (" - Microsoft Edge", a profile name,
+  retains up to 2,000 reported titles and 200 AI chat titles across disconnects, evicting the least recently seen.
+  An evicted AI title also leaves the reported title cache and is treated as unreported until the extension reports
+  it again. A window title that, without the browser's suffix (" - Microsoft Edge", a profile name,
   "and N more pages" / "他 N ページ"), equals one of them is such a tab (both compared redacted, whitespace
   collapsed, at most 200 characters; a title that only starts with one is another page). Beyond the window title,
   the names and titles the desktop sources record of that browser (tab strip items, the root pane "… - Microsoft
@@ -199,9 +201,10 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
   rule covers window titles, tab-strip names, and root pane or document names, including paths filled from the
   element catalog after fusion. A forced flush while an event is still waiting removes the root step's name.
   The event rule uses the event's capture time and applies for 7.5 s after disconnect, even if the event is released
-  later. Element-table saves use a 3-minute grace period and preserve dialog and Picture-in-picture captions.
-  Browser connections match by process ID when available. When the window's process ID is unknown, a Chrome
-  report also covers other Chromium browsers such as Brave, Vivaldi and Opera.
+  later. Element-table saves use a 3-minute grace period. They check captions of browser windows at any depth
+  and preserve dialog and Picture-in-picture captions unless they end in a browser suffix. Disconnect history
+  expires after 3 minutes. Title lookups use the matching browser connection's store when available. Otherwise,
+  Brave, Vivaldi, Opera and other Chrome-identifying Chromium browsers use Chrome's title store.
   Reported non-AI titles follow the normal label redaction rules. Reported AI titles still receive the AI title scrub
   after the grace periods. A later title report does not rewrite events already saved.
   Outside the connection and grace periods, previously unseen titles follow the normal label redaction rules,
