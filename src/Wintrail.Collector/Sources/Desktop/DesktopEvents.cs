@@ -96,7 +96,8 @@ public static class DesktopEvents
 
     /// <summary>Dialog payload: buttons = Button children, text = Text children (non-blank names, at most
     /// <see cref="MaxDialogItems"/> in total), owner = the owning application, modal = the owner is disabled; icon and
-    /// defaultButton (replay facts) when they could be read.</summary>
+    /// defaultButton (replay facts) when they could be read — a standard dialog (<c>#32770</c>) with a single button
+    /// has that button as its default.</summary>
     public static JsonObject DialogPayload(string? title, string? className, IEnumerable<DialogChild> children, RawApp? owner, bool? modal,
         string? icon = null, string? defaultButton = null)
     {
@@ -121,6 +122,8 @@ public static class DesktopEvents
         }
         if (modal != null) o["modal"] = modal.Value;
         if (icon != null) o["icon"] = icon;
+        if (className == "#32770")
+            defaultButton = DialogFacts.DefaultButton(defaultButton, buttons.Select(b => (string)b!).ToList());
         if (!string.IsNullOrWhiteSpace(defaultButton)) o["defaultButton"] = defaultButton;
         return o;
     }

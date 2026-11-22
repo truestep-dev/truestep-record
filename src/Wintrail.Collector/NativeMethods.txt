@@ -79,3 +79,12 @@ CURSORINFO
 EnumDisplayMonitors
 GetDpiForSystem
 IsWow64Process
+DrawIconEx
+CreateCompatibleDC
+CreateDIBSection
+SelectObject
+DeleteObject
+DeleteDC
+PatBlt
+GdiFlush
+BITMAPINFO

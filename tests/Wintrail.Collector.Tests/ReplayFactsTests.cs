@@ -244,6 +244,53 @@ public class ReplayFactsTests
         Assert.Null(DialogFacts.IconName(0, icons));
     }
 
+    /// <summary>A message box may show its own copy of a system icon (another handle, another size): the icon is told
+    /// by its picture, the nearest system icon when it is clearly the nearest.</summary>
+    [Fact]
+    public void MessageBoxIconFromItsPicture()
+    {
+        const int n = DialogFacts.IconSize * DialogFacts.IconSize;
+        static uint[] Disc(uint colour, uint glyph, int glyphFrom, int glyphTo)
+        {
+            var p = new uint[n];
+            for (int i = 0; i < n; i++) p[i] = i % 32 is > 4 and < 28 && i / 32 is > 4 and < 28 ? colour : 0xFFFFFF;
+            for (int i = glyphFrom; i < glyphTo; i++) p[i] = glyph;
+            return p;
+        }
+        var warning = Disc(0xFFCC00, 0x000000, 400, 440);
+        var error = Disc(0xE81123, 0xFFFFFF, 400, 440);
+        var information = Disc(0x0063B1, 0xFFFFFF, 300, 340);
+        var question = Disc(0x0063B1, 0xFFFFFF, 600, 640);
+        List<(string, uint[])> system = [("Error", error), ("Question", question), ("Warning", warning), ("Information", information)];
+
+        // the same artwork drawn from another copy: a little off everywhere
+        var copy = warning.Select(px => px == 0xFFFFFF ? px : px ^ 0x000101).ToArray();
+        Assert.Equal("Warning", DialogFacts.NearestIcon(copy, system));
+        Assert.Equal("Question", DialogFacts.NearestIcon(question, system));
+        Assert.Equal("Information", DialogFacts.NearestIcon(information, system));
+        // a custom icon (far from all) and a picture between two (no clear nearest): unknown
+        Assert.Null(DialogFacts.NearestIcon(Disc(0x00A000, 0xFFFFFF, 0, 0), system));
+        var between = information.Select((px, i) => i is >= 300 and < 340 ? 0x7FB1D8u : i is >= 600 and < 640 ? 0x7FB1D8u : px).ToArray();
+        Assert.Null(DialogFacts.NearestIcon(between, system));
+        Assert.Null(DialogFacts.NearestIcon([], system));
+        Assert.Equal(0, DialogFacts.Distance(warning, warning));
+        Assert.Equal(255, DialogFacts.Distance([0x000000u], [0xFFFFFFu]));
+    }
+
+    /// <summary>A message box with only OK reports no default id that names a control (its OK button is IDCANCEL):
+    /// a standard dialog's single button is its default.</summary>
+    [Fact]
+    public void SingleButtonOfAStandardDialogIsItsDefault()
+    {
+        Assert.Equal("OK", DialogFacts.DefaultButton(null, ["OK"]));
+        Assert.Equal("No", DialogFacts.DefaultButton("No", ["Yes", "No"]));
+        Assert.Null(DialogFacts.DefaultButton(null, ["Yes", "No"]));
+        Assert.Null(DialogFacts.DefaultButton(" ", []));
+        DialogChild[] ok = [new(UiaIds.ButtonType, "OK"), new(UiaIds.TextType, "Enter a customer name")];
+        Assert.Equal("OK", (string?)DesktopEvents.DialogPayload("Input error", "#32770", ok, App, true)["defaultButton"]);
+        Assert.Null(DesktopEvents.DialogPayload("Save", "NUIDialog", ok, App, true)["defaultButton"]);  // only #32770
+    }
+
     [Fact]
     public void DialogPayloadCarriesIconAndDefaultButtonThroughThePrivacyRules()
     {

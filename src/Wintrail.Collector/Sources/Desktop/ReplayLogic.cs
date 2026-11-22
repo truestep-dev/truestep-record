@@ -248,12 +248,16 @@ public sealed class BusyTracker(TimeSpan? minimum = null)
 
 /// <summary>
 /// W5 facts about a standard dialog (<c>#32770</c>), from queries that change nothing: the message box icon (the icon
-/// static control's icon, <c>STM_GETICON</c>, compared with the system's shared icons) and the default button
-/// (<c>DM_GETDEFID</c> → the control id → its text). Pure parts.
+/// static control's icon, <c>STM_GETICON</c>, compared with the system's shared icons — by handle, else by its
+/// picture) and the default button (<c>DM_GETDEFID</c> → the control id → its text; a dialog with a single button:
+/// that button). Pure parts.
 /// </summary>
 public static class DialogFacts
 {
-    public const uint DM_GETDEFID = 0x0400, STM_GETICON = 0x0171;
+    public const uint DM_GETDEFID = 0x0400, STM_GETICON = 0x0171, STM_GETIMAGE = 0x0173;
+    public const int IMAGE_ICON = 1;
+    /// <summary>Icons are compared as pictures of this size (pixels per side).</summary>
+    public const int IconSize = 32;
     public const int DC_HASDEFID = 0x534B;
     /// <summary>The control id of a message box's icon static.</summary>
     public const int MessageBoxIconId = 0x14;
@@ -289,4 +293,53 @@ public static class DialogFacts
     /// handle → name), else null.</summary>
     public static string? IconName(nint icon, IReadOnlyDictionary<nint, string> systemIcons) =>
         icon != 0 && systemIcons.TryGetValue(icon, out var name) ? name : null;
+
+    /// <summary>A picture further than this from every system icon (mean difference per colour channel, 0–255) is a
+    /// custom icon.</summary>
+    public const double MaxIconDistance = 12;
+
+    /// <summary>The nearest system icon must be nearer than the next one by at least this much (Information and
+    /// Question differ only in the glyph).</summary>
+    public const double IconMargin = 4;
+
+    /// <summary>
+    /// The system icon a picture shows, when it shows one: a message box does not have to show the very icon handle
+    /// <c>LoadIcon</c> returns (it may load its own copy, at its own size), so the icon is drawn at
+    /// <see cref="IconSize"/> on white and compared, pixel by pixel, with the system icons drawn the same way
+    /// (<paramref name="systemIcons"/>: name → 0xAARRGGBB pixels). The nearest wins when it is within
+    /// <see cref="MaxIconDistance"/> and clearly nearer than the next (<see cref="IconMargin"/>); else null.
+    /// </summary>
+    public static string? NearestIcon(ReadOnlySpan<uint> picture, IReadOnlyList<(string name, uint[] pixels)> systemIcons)
+    {
+        if (picture.IsEmpty) return null;
+        string? best = null;
+        double bestD = double.MaxValue, secondD = double.MaxValue;
+        foreach (var (name, pixels) in systemIcons)
+        {
+            if (pixels.Length != picture.Length) continue;
+            var d = Distance(picture, pixels);
+            if (d < bestD) { secondD = bestD; bestD = d; best = name; }
+            else if (d < secondD) secondD = d;
+        }
+        return best != null && bestD <= MaxIconDistance && secondD - bestD >= IconMargin ? best : null;
+    }
+
+    /// <summary>Mean absolute difference per colour channel (R, G, B) of two pictures of the same size.</summary>
+    public static double Distance(ReadOnlySpan<uint> a, ReadOnlySpan<uint> b)
+    {
+        long sum = 0;
+        for (int i = 0; i < a.Length; i++)
+        {
+            uint x = a[i], y = b[i];
+            sum += Math.Abs((int)((x >> 16) & 0xFF) - (int)((y >> 16) & 0xFF))
+                 + Math.Abs((int)((x >> 8) & 0xFF) - (int)((y >> 8) & 0xFF))
+                 + Math.Abs((int)(x & 0xFF) - (int)(y & 0xFF));
+        }
+        return a.Length == 0 ? 0 : sum / (3.0 * a.Length);
+    }
+
+    /// <summary>The default button of a standard dialog: the one <c>DM_GETDEFID</c> named, else — a dialog with a single
+    /// button (a message box with only OK) — that button, which Enter presses.</summary>
+    public static string? DefaultButton(string? fromDefId, IReadOnlyList<string> buttons) =>
+        !string.IsNullOrWhiteSpace(fromDefId) ? fromDefId : buttons.Count == 1 ? buttons[0] : null;
 }
