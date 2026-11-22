@@ -233,8 +233,9 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
     /// Evidence about which tab a browser window shows, from events in time order. Title equality is required but never
     /// enough: a window is mapped to a tab only (a) by a click the hook (in that window) and the page (in that tab) both
     /// reported, or (b) by the probe's <c>tab_activate</c> / <c>focus</c> / click in a tab of the browser process whose
-    /// window is in front at that moment. A <c>tab_leave</c> (a tab the probe does not report came to the front), the
-    /// window's destruction, or its title no longer matching the tab's title drop the mapping.
+    /// window is in front at that moment. A <c>tab_leave</c> (a tab the probe does not report came to the front, or the
+    /// probe's tab left the front) or the window's destruction drops the mapping; while the window's title does not show
+    /// the tab's title the mapping is not used (<see cref="WindowTab"/>).
     /// </summary>
     private void Observe(FusedEvent f)
     {
@@ -278,9 +279,13 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
     {
         int pid = app.Pid;
         // the title is required as well: the window's title must show the tab's
-        if (_windowTitle.GetValueOrDefault(window) is { } wt && _tabs.TitleOf(pid, tab) is { Length: > 0 } tt)
+        if (_windowTitle.GetValueOrDefault(window) is { } raw && _tabs.TitleOf(pid, tab) is { Length: > 0 } tt)
         {
-            var redacted = PrivacyFilter.Redact(wt); // once per link attempt, not per tab compared
+            // an AI chat tab is recorded with the site's name outside the value window: the window title is compared
+            // with its AI tab titles replaced as well
+            string wt = raw, redacted = PrivacyFilter.Redact(raw); // once per link attempt, not per tab compared
+            if (!BrowserTabs.TitleMatches(wt, redacted, tt, out _) && TitleForTabs?.Invoke(app.Exe, raw) is { } scrubbed && scrubbed != raw)
+                (wt, redacted) = (scrubbed, PrivacyFilter.Redact(scrubbed));
             if (BrowserTabs.TitleMatches(wt, redacted, tt, out var profile) && ProfileAccepted(wt, redacted, tab, pid, profile, fused))
             {
                 Remember(_windowTab, window, tab);
@@ -296,6 +301,11 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         }
         _windowTab.Remove(window);
     }
+
+    /// <summary>A browser window title with the titles of AI chat tabs replaced by the site's name (executable, title ->
+    /// title; <c>AiTabTitles.Scrub</c>): the probe records an AI chat tab's title as the site's name outside the value
+    /// window, so a window showing it is compared that way too. Null = raw titles only.</summary>
+    public Func<string, string, string>? TitleForTabs { get; init; }
 
     /// <summary>A browser profile's name learned from a fused click (executable, profile): the privacy filter's AI tab
     /// titles use it to read " - &lt;profile&gt; - Microsoft Edge" in window titles.</summary>
@@ -335,17 +345,21 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         d[key] = value;
     }
 
-    /// <summary>The tab a window shows by direct evidence, while the window's title (as the event saw it) still shows
-    /// the tab's title; else null (and the mapping is dropped when the title no longer matches).</summary>
+    /// <summary>The tab a window shows by direct evidence, while the window's title (as the event saw it) shows the
+    /// tab's title (raw, or with AI chat tab titles replaced: <see cref="TitleForTabs"/>); else null. A title that does
+    /// not match only suspends the link: around a page change the window's title and the probe's report of the new
+    /// title arrive in either order, and a desktop source may read a title late. The link itself ends with the
+    /// evidence that the window shows another tab (a <c>tab_leave</c>, another link, the window's destruction).</summary>
     private string? WindowTab(string? window, RawApp app)
     {
         if (window == null || !_windowTab.TryGetValue(window, out var tab)) return null;
         var title = app.Title ?? _windowTitle.GetValueOrDefault(window);
+        if (title == null || _tabs.TitleOf(app.Pid, tab) is not { Length: > 0 } tt) return null;
+        var linked = _windowProfile.GetValueOrDefault(window, "");
         // the same profile segment as when the window was linked (a window does not change profile)
-        if (title != null && _tabs.TitleOf(app.Pid, tab) is { Length: > 0 } tt && BrowserTabs.TitleMatches(title, tt, out var profile)
-            && profile == _windowProfile.GetValueOrDefault(window, "")) return tab;
-        _windowTab.Remove(window);
-        _fusedLinks.Remove(window);
+        if (BrowserTabs.TitleMatches(title, tt, out var profile) && profile == linked) return tab;
+        if (TitleForTabs?.Invoke(app.Exe, title) is { } scrubbed && scrubbed != title
+            && BrowserTabs.TitleMatches(scrubbed, tt, out profile) && profile == linked) return tab;
         return null;
     }
 
@@ -380,7 +394,7 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         // the element's document must be the tab's page (not DevTools, a side panel, another tab's page): its name is
         // exactly the tab's title (both as recorded: redacted)
         if (_tabs.TitleOf(app.Pid, tab) is not { Length: > 0 } title || d.WebRootName is not { } root
-            || (root != title && PrivacyFilter.Redact(root) != title))
+            || (root != title && PrivacyFilter.Redact(root) != title && TitleForTabs?.Invoke(app.Exe, root) != title))
             return f;
         // only the document the tab showed when the UI Automation event happened, not around a page change
         if (!DocumentChangesAround(tab, e.Time) && DocumentAt(tab, e.Time) is { } page && Match(s, page.Elements, UiaCounts(e)) is { } m && Alias(r, m.Ref, m.Rule))

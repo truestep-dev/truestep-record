@@ -28,6 +28,8 @@ public sealed class PipelineOptions
     public Func<RawEvent, bool>? WaitForPage { get; init; }
     /// <summary>Hook copies for which the page may still report its copy (an AI chat page; <see cref="FusionStage.WaitForPageCopy"/>).</summary>
     public Func<RawEvent, bool>? WaitForPageCopy { get; init; }
+    /// <summary>Desktop events whose browser window title the browser probe has not reported yet (see <see cref="FusionStage.WaitForTitle"/>).</summary>
+    public Func<RawEvent, bool>? WaitForTitle { get; init; }
     /// <summary>Element descriptors for the element table (null = no element table).</summary>
     public IElementCatalog? Elements { get; init; }
     /// <summary>Saves element-table entries that changed since the last save (every health interval, early when
@@ -83,11 +85,15 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         var channel = Channel.CreateBounded<RawEvent>(
             new BoundedChannelOptions(options.ChannelCapacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true },
             _ => Interlocked.Increment(ref _channelDropped));
-        var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy };
+        var fusion = new FusionStage(options.FusionWindow, options.ReorderHold) { WaitForPage = options.WaitForPage, WaitForPageCopy = options.WaitForPageCopy, WaitForTitle = options.WaitForTitle };
         var privacy = new PrivacyFilter(options.Privacy);
         var linker = new LineageLinker();
         // a browser profile learned from a fused click: AI tab titles read " - <profile> - Microsoft Edge" as a profile
-        var identity = new ElementAliases(options.Elements) { ProfileLearned = (exe, profile) => options.Privacy.AiTabTitles?.NoteProfile(exe, profile) };
+        var identity = new ElementAliases(options.Elements)
+        {
+            ProfileLearned = (exe, profile) => options.Privacy.AiTabTitles?.NoteProfile(exe, profile),
+            TitleForTabs = options.Privacy.AiTabTitles is { } aiTitles ? aiTitles.Scrub : null,
+        };
         // a field is its element's canonical ref (a web element seen by UI Automation and by the probe is one field)
         var settle = new ValueSettle(privacy.KeepsValueText, options.ValueSettleGap, e => e.Subject.Ref is { } r ? identity.CanonicalOf(r) : e.Subject.Key, options.Monotonic);
         var lag = new LagTracker();

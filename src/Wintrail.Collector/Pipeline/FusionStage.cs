@@ -95,6 +95,17 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     /// <summary>How long a hook click waits for its page counterpart (see <see cref="WaitForPage"/>).</summary>
     public TimeSpan PageWait { get; init; } = TimeSpan.FromSeconds(3);
 
+    /// <summary>True for a desktop event in a browser window whose title the browser probe has not reported yet (see
+    /// <c>AiTabTitles.AwaitsTitle</c>): re-checked at every flush; such an event (and the ones after it) is held while
+    /// it is true, at most <see cref="TitleWait"/>. Null = no wait.</summary>
+    public Func<RawEvent, bool>? WaitForTitle { get; init; }
+
+    /// <summary>The longest a desktop event waits for its browser window's title (see <see cref="WaitForTitle"/>).</summary>
+    public TimeSpan TitleWait { get; init; } = TimeSpan.FromSeconds(6);
+
+    private bool AwaitsTitle(Pending p) =>
+        WaitForTitle != null && !p.Reporters.Contains(SourceNames.Browser) && p.Merged.Source != SourceNames.Browser && WaitForTitle(p.Merged);
+
     private TimeSpan HoldOf(Pending p) =>
         WaitForPage != null && p.Reporters.Count == 1 && !p.Reporters.Contains(SourceNames.Browser)
         && (MouseClicks.Contains(p.Merged.Verb) && WaitForPage(p.Merged) || p.Merged.Verb == "copy" && (WaitForPageCopy ?? WaitForPage)(p.Merged))
@@ -109,7 +120,9 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
         var done = new List<Pending>();
         foreach (var p in _pending.OrderBy(p => p.FirstTime))
         {
-            if (now - p.FirstTime <= HoldOf(p)) break;
+            var age = now - p.FirstTime;
+            if (age <= Hold || age <= HoldOf(p)) break;
+            if (age <= TitleWait && AwaitsTitle(p)) break;
             done.Add(p);
         }
         foreach (var p in done) _pending.Remove(p);

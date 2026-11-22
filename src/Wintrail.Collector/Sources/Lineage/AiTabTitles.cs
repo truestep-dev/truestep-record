@@ -34,7 +34,62 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     }
 
     /// <summary>The extension disconnected: nothing it reported is kept.</summary>
-    public void Clear() { lock (_lock) _byBrowser.Clear(); }
+    public void Clear() { lock (_lock) { _byBrowser.Clear(); _pages.Clear(); _noticed.Clear(); } }
+
+    /// <summary>At most this many page titles (of any site) are kept per browser for <see cref="AwaitsTitle"/>.</summary>
+    public const int MaxPagesPerBrowser = 200;
+
+    private readonly Dictionary<string, List<(string title, DateTimeOffset at)>> _pages = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(string exe, string title), DateTimeOffset> _noticed = [];
+
+    /// <summary>A page title of any site the extension reported for <paramref name="browserExe"/> (navigate /
+    /// tab_activate / title_change). Kept like the AI titles (in memory only, bounded, for <see cref="MaxAge"/>), so a
+    /// desktop event whose window title the extension has not reported yet can wait for it (<see cref="AwaitsTitle"/>).</summary>
+    public void NotePage(string browserExe, string title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return;
+        var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
+        lock (_lock)
+        {
+            if (!_pages.TryGetValue(exe, out var list)) _pages[exe] = list = [];
+            var canonical = Canonical(title);
+            list.RemoveAll(x => x.title == canonical);
+            list.Add((canonical, _clock()));
+            if (list.Count > MaxPagesPerBrowser) list.RemoveAt(0);
+        }
+    }
+
+    /// <summary>
+    /// True while a desktop event of a <paramref name="browserExe"/> window should wait for the extension: the window
+    /// title shows a page title the extension has not reported (no reading of it — <see cref="Readings"/>, any one
+    /// segment before the browser's name read as a profile — equals a reported page title), and that window title was
+    /// first asked about less than <paramref name="wait"/> ago. The extension reports a page's title up to about 1.5 s
+    /// after the window shows it (a title the page sets is debounced for 1 s, then batched), and a desktop source may
+    /// read the title late: without the wait, an AI chat's new title would be written before it is known to be one.
+    /// A page the extension never reports (a site that is not allowed, the browser's own pages) waits once per title.
+    /// </summary>
+    public bool AwaitsTitle(string? browserExe, string? windowTitle, TimeSpan wait)
+    {
+        if (browserExe == null || string.IsNullOrWhiteSpace(windowTitle)) return false;
+        var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
+        var text = Collapse(windowTitle).Trim();
+        lock (_lock)
+        {
+            var now = _clock();
+            var known = new HashSet<string>(StringComparer.Ordinal);
+            if (_pages.TryGetValue(exe, out var pages)) { pages.RemoveAll(x => now - x.at > MaxAge); foreach (var p in pages) known.Add(p.title); }
+            if (_byBrowser.TryGetValue(exe, out var ai)) foreach (var a in ai) known.Add(a.title);
+            foreach (var (head, _) in Readings(exe, text, lenient: true))
+                if (known.Contains(Canonical(head))) return false;
+            var key = (exe, Canonical(text));
+            if (!_noticed.TryGetValue(key, out var first))
+            {
+                if (_noticed.Count >= 1000) _noticed.Clear();
+                _noticed[key] = first = now;
+            }
+            return now - first < wait;
+        }
+    }
 
     /// <summary>A browser's profile name ("Profile 1", "Work") learned from direct evidence (a fused click; see
     /// <c>ElementAliases.ProfileLearned</c>): " - &lt;profile&gt; - Microsoft Edge" in a title of that browser is read
@@ -63,32 +118,38 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     private static partial Regex DefaultProfile();
 
     /// <summary>The ways <paramref name="text"/> (whitespace collapsed) can show a page title, as (title part, the
-    /// rest after it): the whole text; before a browser suffix (" - Microsoft Edge", after " and N more pages", after
-    /// a profile's name — <see cref="IsProfile"/>); before tab-strip states (" - Audio playing", " - Part of group …").
-    /// Caller holds the lock.</summary>
+    /// rest after it): before a browser suffix (" - Microsoft Edge"), then in any order without Edge's
+    /// " and N more pages" / "、他 N ページ", without tab-strip states (" - Audio playing", " - Part of group …"), and —
+    /// right before the browser's name only — without a profile's name (<see cref="IsProfile"/>; any one segment when
+    /// <paramref name="lenient"/>): "T and 1 more page - Profile 1 - Microsoft Edge", "T - Audio playing and 2 more
+    /// pages - Microsoft Edge", "T、他 1 ページ - Audio playing - 個人 - Microsoft Edge" all read "T". Also the text
+    /// without tab states (a tab-strip item), and the whole text, last. Longer readings first. Caller holds the lock.</summary>
     private List<(string head, string tail)> Readings(string exe, string text, bool lenient = false)
     {
-        // with a tail first: a long title compares by its first 200 characters, which the whole text matches as well
-        var list = new List<(string, string)>();
-        var m = BrowserSuffix().Match(text);
-        if (m.Success)
+        var heads = new List<string>();
+        var seen = new HashSet<(string, bool)>();
+        var queue = new Queue<(string h, bool profileNext)>();
+        void Enqueue(string h, bool profileNext)
         {
-            var rest = m.Groups["rest"].Value;
-            var head = MorePages().Replace(rest, "");
-            list.Add((head, text[head.Length..]));
-            int dash = rest.LastIndexOf(" - ", StringComparison.Ordinal);
-            var segment = dash > 0 ? rest[(dash + 3)..].Trim() : "";
-            if (dash > 0 && (IsProfile(exe, segment) || lenient && segment.Length is > 0 and <= 64))
-            {
-                var headB = MorePages().Replace(rest[..dash], "");
-                list.Add((headB, text[headB.Length..]));
-            }
-            // tab states before the suffix ("… - Audio playing - Taro - Microsoft Edge")
-            foreach (var (h, _) in list.ToList())
-                if (TabStates().Match(h) is { Success: true } ts) list.Add((ts.Groups["head"].Value, text[ts.Groups["head"].Length..]));
+            h = h.TrimEnd();
+            if (h.Length > 0 && h.Length <= text.Length && seen.Add((h, profileNext))) queue.Enqueue((h, profileNext));
         }
-        var t = TabStates().Match(text);
-        if (t.Success) list.Add((t.Groups["head"].Value, t.Groups["tail"].Value));
+        var m = BrowserSuffix().Match(text);
+        if (m.Success) Enqueue(m.Groups["rest"].Value, true);
+        Enqueue(text, false);
+        while (queue.Count > 0 && seen.Count < 32)
+        {
+            var (h, profileNext) = queue.Dequeue();
+            if (h != text && !heads.Contains(h)) heads.Add(h);
+            if (MorePages().Match(h) is { Success: true } more) Enqueue(h[..more.Index], false);
+            if (TabStates().Match(h) is { Success: true } ts) Enqueue(ts.Groups["head"].Value, false);
+            if (!profileNext) continue;
+            int dash = h.LastIndexOf(" - ", StringComparison.Ordinal);
+            var segment = dash > 0 ? h[(dash + 3)..].Trim() : "";
+            if (dash > 0 && (IsProfile(exe, segment) || lenient && segment.Length is > 0 and <= 64)) Enqueue(h[..dash], false);
+        }
+        // with a tail first: a long title compares by its first 200 characters, which the whole text matches as well
+        var list = heads.OrderByDescending(h => h.Length).Select(h => (h, text[h.Length..])).ToList();
         list.Add((text, ""));
         return list;
     }
@@ -201,6 +262,8 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     [GeneratedRegex(@"^(?<head>.+?)(?<tail>(?: - (?:Audio playing|Audio muted|Sleeping|Media recording|Recording|Tab capture|Desktop capture|Sharing screen|Paused|Pinned|Crashed|Network error|Unresponsive|Bluetooth device connected|USB device connected|Serial port connected|HID device connected|VR presenting|Part of group (?:(?! - ).){0,64}|Memory usage - [0-9.,]+ ?[KMGT]?B))+)$")]
     private static partial Regex TabStates();
 
-    [GeneratedRegex(@"\s*(and \d+ more pages?|他 ?\d+ ?(個の)?ページ|、他 ?\d+ ?ページ|とその他 ?\d+ ?ページ)\s*$")]
+    /// <summary>Edge's " and N more pages" of a window showing a tab group or several tabs, and its Japanese forms
+    /// ("、他 N ページ", " 他 N 個のページ", "とその他 N ページ"), at the end of the text.</summary>
+    [GeneratedRegex(@"\s*(?:and \d+ more pages?|(?:、|,)?\s?(?:と)?(?:その)?他\s?\d+\s?(?:個の)?ページ)\s*$")]
     private static partial Regex MorePages();
 }

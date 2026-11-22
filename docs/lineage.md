@@ -187,8 +187,12 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
   error. Recognising a window as the AI tab is strict: the segment must be a name Chromium makes itself ("Profile 1",
   "Personal", "Work", "[InPrivate]", …) or one the recorder learned from a click both sides reported (compared
   redacted). Titles longer than 200 characters compare by their first 200. The extension's
-  report may arrive after the window's event: it is taken when the report is received, so an event still held for
-  ordering (1.5 s) is recognised; an event older than that keeps the title. Otherwise, a title naming ChatGPT, Claude, Gemini or Copilot is treated the same. **Without the
+  report may arrive after the window's event (a title a page sets is reported about 1.3 s later, and a desktop source
+  may read the window title well after the event's time): while the extension is connected, a desktop event whose
+  browser window title shows no page title the extension reported waits for it — up to 3 s from when that title was
+  first seen (once per title, so a page the extension never reports, such as a site that is not allowed, delays the
+  recording's writes once by at most 3 s), and the events after it wait with it. A report that comes later still
+  does not change what was written. Otherwise, a title naming ChatGPT, Claude, Gemini or Copilot is treated the same. **Without the
   extension, or when the AI chat site is not an allowed domain** (the extension then reports nothing about it), the
   title of an AI chat tab that names none of these is treated like any other page title — redacted by the title rules
   only.

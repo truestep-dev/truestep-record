@@ -86,8 +86,13 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         var tabRef = TabRef(client, tab);
         // an AI chat page's title is the conversation's title (content): outside the value window only the site's name.
         // The raw title is remembered in memory, so the browser's own window showing it is recognised (privacy filter)
-        if (title != null && verb is "tab_activate" or "navigate" or "title_change" && Lineage.ToolCatalog.OfUrl(url) is { Role: "ai_chat" } aiSite)
-            AiTitles?.Add(client.Exe, title, aiSite.Name);
+        // Every page title is remembered too (in memory only): a desktop event whose window title the extension has not
+        // reported yet waits for it (AiTabTitles.AwaitsTitle), so a new AI chat title is known before it is written
+        if (title != null && verb is "tab_activate" or "navigate" or "title_change")
+        {
+            AiTitles?.NotePage(client.Exe, title);
+            if (Lineage.ToolCatalog.OfUrl(url) is { Role: "ai_chat" } aiSite) AiTitles?.Add(client.Exe, title, aiSite.Name);
+        }
         title = AiChatTitle(url, title, values?.IsActive(time) == true && valueDenyApps?.Contains(client.Exe) != true);
         var app = new RawApp(client.Pid, client.Exe, title, "Chromium");
 
