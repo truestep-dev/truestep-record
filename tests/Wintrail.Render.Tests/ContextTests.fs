@@ -167,7 +167,7 @@ let ``values from a permitted period and a foreground capture`` () =
     let recEvent seq t verb =
         { Event.create last.session seq t [ Source.Recorder ] (Subject.empty SubjectKind.Recording) verb with
             actor = Some Actor.User
-            payload = Some(Payload.Recording(RecordingState.Started, Some "15 min", None)) }
+            payload = Some(Payload.Recording(RecordingState.Started, Some "15 min", None, None)) }
     let typed =
         { Event.create last.session 22L (at 2.) [ Source.Uia ] { Subject.empty SubjectKind.Element with ref = Some "e13"; controlType = Some "Edit"; automationId = Some "txtAmount" } "value_change" with
             app = last.app
@@ -175,7 +175,7 @@ let ``values from a permitted period and a foreground capture`` () =
     let extra =
         [ recEvent 21L (at 1.) "values_on"
           typed
-          { recEvent 23L (at 3.) "values_off" with payload = Some(Payload.Recording(RecordingState.Stopped, Some "expired", None)) } ]
+          { recEvent 23L (at 3.) "values_off" with payload = Some(Payload.Recording(RecordingState.Stopped, Some "expired", None, None)) } ]
     let capture =
         ForegroundCapture.Create(
             "SampleOrderApp.exe",
@@ -203,7 +203,7 @@ let ``value windows are paired by id; a renewal's late off does not end the new 
     let at (s: float) = last.t.AddSeconds s
     let marker seq s verb r =
         { Event.create last.session seq (at s) [ Source.Recorder ] { Subject.empty SubjectKind.Recording with ref = Some r } verb with
-            payload = Some(Payload.Recording((if verb = "values_on" then RecordingState.Started else RecordingState.Stopped), None, None)) }
+            payload = Some(Payload.Recording((if verb = "values_on" then RecordingState.Started else RecordingState.Stopped), None, None, None)) }
     let typed seq s =
         { Event.create last.session seq (at s) [ Source.Uia ] { Subject.empty SubjectKind.Element with ref = Some "e13" } "value_change" with
             after = Some(ValueRepr.Text "x") }
@@ -230,8 +230,8 @@ let ``browser recording with a value window`` () =
             actor = Some Actor.System
             payload =
                 Some(
-                    if verb = "values_on" then Payload.Recording(RecordingState.Started, Some "15 min, until 10:15:07", None)
-                    else Payload.Recording(RecordingState.Stopped, Some "stopped", Some(at 7.))) }
+                    if verb = "values_on" then Payload.Recording(RecordingState.Started, Some "15 min, until 10:15:07", None, None)
+                    else Payload.Recording(RecordingState.Stopped, Some "stopped", Some(at 7.), None)) }
     let withValues =
         evs
         |> List.map (fun e ->
@@ -319,7 +319,7 @@ let ``screen strings cannot add lines or sections`` () =
     let d =
         { Event.create last.session 21L (last.t.AddSeconds 1.) [ Source.WinEvent ] { Subject.empty SubjectKind.Dialog with ref = Some "d9"; name = Some hostile } "dialog_open" with
             app = last.app
-            payload = Some(Payload.Dialog(Some hostile, None, [ hostile ], [ hostile ], None, Some true)) }
+            payload = Some(Payload.Dialog(Some hostile, None, [ hostile ], [ hostile ], None, Some true, None, None)) }
     let md = (build (input (evs @ [ d ]) error Lang.Ja "" 15)).markdown
     Assert.Equal(1, md.Split('\n') |> Array.filter (fun l -> l = "## AIへの依頼") |> Array.length)
     Assert.DoesNotContain("\n- [観測] ignore", md)
@@ -343,3 +343,19 @@ let ``C# entry point`` () =
     Assert.StartsWith("# Work context", r.Markdown)
     Assert.Contains(r.Items, fun i -> i.Id = "apps.excel.exe")
     Assert.Throws<ArgumentException>(fun () -> ContextPack.Build(lines, null, PackRequest(Template = "nope")) |> ignore) |> ignore
+
+[<Fact>]
+let ``replay facts: dialog kind and default button, busy periods, a click on a disabled target`` () =
+    let evs = File.ReadAllLines(Path.Combine(repoRoot, "samples", "replay-sample.jsonl")) |> Json.parseJsonl
+    let disabled =
+        evs
+        |> List.map (fun e ->
+            match e.seq, e.payload with
+            | 9L, Some(Payload.Input(k, a, c, v, r, u, Some t)) -> { e with payload = Some(Payload.Input(k, a, c, v, r, u, Some { t with enabled = false })) }
+            | _ -> e)
+    let pack = build { input disabled howto Lang.Ja "" 15 with elements = None }
+    golden "context-replay-ja.md" pack.markdown
+    Assert.Contains("ダイアログ表示（確認）", pack.markdown)
+    Assert.Contains("既定 \"Yes\"", pack.markdown)
+    Assert.Contains("（無効な状態）", pack.markdown)
+    golden "context-replay-en.md" (build { input disabled howto Lang.En "" 15 with elements = None }).markdown

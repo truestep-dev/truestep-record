@@ -269,6 +269,119 @@
       ],
       "additionalProperties": false
     },
+    "uniqueness": {
+      "type": "object",
+      "description": "W1 replay fact: how many elements in the input's scope have the same control type and the same locator value. 1 = unique, 2 = two or more (counting stops at 2). scope: window (whole top-level window / dialog), container (a bounded ancestor subtree), page (the browser probe). skipped-large: an element inside a list, tree, grid or table, not counted (no counts).",
+      "properties": {
+        "automationId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "name": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "path": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "scope": {
+          "enum": [
+            "window",
+            "container",
+            "page",
+            "skipped-large"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "targetState": {
+      "type": "object",
+      "description": "W2 replay fact: the input target's state when the input happened (cached UI Automation properties or the DOM; patterns are never acquired).",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "offscreen": {
+          "type": "boolean"
+        },
+        "readOnly": {
+          "type": "boolean"
+        },
+        "patterns": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "Invoke",
+              "Value",
+              "Toggle",
+              "SelectionItem",
+              "ExpandCollapse",
+              "ScrollItem"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "enabledAt": {
+          "$ref": "#/$defs/timestamp",
+          "description": "When the element last became enabled (enabled_change false -> true) earlier in the recording."
+        }
+      },
+      "required": [
+        "enabled",
+        "patterns"
+      ],
+      "additionalProperties": false
+    },
+    "screenSize": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "additionalProperties": false
+    },
+    "recordingEnv": {
+      "type": "object",
+      "description": "W6: where the recording was made (recording_state Started). No user, machine or path names.",
+      "properties": {
+        "os": {
+          "type": "string"
+        },
+        "dpi": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "screens": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/screenSize"
+          }
+        },
+        "uiLanguage": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "os",
+        "screens"
+      ],
+      "additionalProperties": false
+    },
     "dialogOwner": {
       "type": "object",
       "properties": {
@@ -367,6 +480,18 @@
             },
             "modal": {
               "type": "boolean"
+            },
+            "icon": {
+              "enum": [
+                "Error",
+                "Warning",
+                "Question",
+                "Information"
+              ]
+            },
+            "defaultButton": {
+              "type": "string",
+              "description": "Name of the default button (pressed by Enter); a UI label."
             }
           },
           "required": [
@@ -421,6 +546,12 @@
             "range": {
               "$ref": "#/$defs/rangeRef",
               "description": "copy / cut: the Excel range copied; paste: the range pasted into."
+            },
+            "uniqueness": {
+              "$ref": "#/$defs/uniqueness"
+            },
+            "target": {
+              "$ref": "#/$defs/targetState"
             }
           },
           "required": [
@@ -694,6 +825,9 @@
             },
             "since": {
               "$ref": "#/$defs/timestamp"
+            },
+            "env": {
+              "$ref": "#/$defs/recordingEnv"
             }
           },
           "required": [
@@ -778,6 +912,62 @@
             "tool",
             "mode",
             "captured"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "app_seen: the first event of an application in the recording: its version, bitness and UI technology (never a path).",
+          "properties": {
+            "kind": {
+              "const": "AppSeen"
+            },
+            "exe": {
+              "type": "string"
+            },
+            "fileVersion": {
+              "type": "string"
+            },
+            "productVersion": {
+              "type": "string"
+            },
+            "bitness": {
+              "enum": [
+                32,
+                64
+              ]
+            },
+            "tech": {
+              "$ref": "#/$defs/appTech"
+            }
+          },
+          "required": [
+            "kind",
+            "exe"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "busy_start / busy_end: the foreground application showed the wait / app-starting cursor for at least 300 ms.",
+          "properties": {
+            "kind": {
+              "const": "Busy"
+            },
+            "cursor": {
+              "enum": [
+                "wait",
+                "appstarting"
+              ]
+            },
+            "durationMs": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "cursor"
           ],
           "additionalProperties": false
         }
@@ -974,6 +1164,13 @@
         },
         "lastSeq": {
           "type": "integer"
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Other refs of the same element (a web element seen by UI Automation and by the browser probe); listed on the canonical entry."
         }
       },
       "required": [

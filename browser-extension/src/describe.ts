@@ -253,9 +253,49 @@ export function describe(el: Element, keyOf: (el: Element) => number, content = 
   }
   if (el.localName === 'input') d.type = (el.getAttribute('type') ?? 'text').toLowerCase().slice(0, 20);
   const id = stableId(el.getAttribute('id'));
-  if (id) d.id = id;
+  if (id) {
+    d.id = id;
+    const n = idCount(el.ownerDocument, id);
+    if (n !== undefined) d.idCount = n;
+  }
+  if (inShadowRoot(el)) d.inShadow = true;
   if (isSensitive(el)) d.sensitive = true;
   return d;
+}
+
+/** Time budget of one id count (open shadow roots included). */
+export const ID_COUNT_MS = 5;
+
+/** The element lives in a shadow root (a web component): its id is unique only within that root. */
+export function inShadowRoot(el: Element): boolean {
+  const root = el.getRootNode() as { host?: Element };
+  return !!root && !!root.host;
+}
+
+/** How many elements have the id `id` in `doc` and in its open shadow roots (recursively): 1, or 2 = two or more.
+ * Undefined when it could not be told (the query failed, or the shadow roots took longer than ID_COUNT_MS): the
+ * recorder then never matches the element by its id. */
+export function idCount(doc: Document, id: string, now: () => number = () => performance.now()): number | undefined {
+  const start = now();
+  const selector = `[id="${id.replace(/["\\]/g, '\\$&')}"]`;
+  let n = 0;
+  const roots: (Document | ShadowRoot)[] = [doc];
+  try {
+    while (roots.length > 0) {
+      const root = roots.pop()!;
+      n += root.querySelectorAll(selector).length;
+      if (n >= 2) return 2;
+      const all = root.querySelectorAll('*');
+      for (let i = 0; i < all.length; i++) {
+        if (i % 256 === 255 && now() - start > ID_COUNT_MS) return undefined;
+        const sr = (all[i] as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+        if (sr) roots.push(sr);
+      }
+    }
+  } catch {
+    return undefined;
+  }
+  return 1;
 }
 
 /** A per-document element numbering (WeakMap: nothing is kept alive). */

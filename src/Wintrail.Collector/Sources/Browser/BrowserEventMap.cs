@@ -23,10 +23,13 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
     /// <summary>Where the raw titles of AI-chat tabs go (in memory only; see <see cref="Lineage.AiTabTitles"/>).</summary>
     public Lineage.AiTabTitles? AiTitles { get; init; }
 
+    /// <summary>The service worker's "a tab the probe does not report is in front" (internal: not written).</summary>
+    public const string TabLeave = "tab_leave";
+
     public static readonly IReadOnlySet<string> Verbs = new HashSet<string>
     {
         "navigate", "tab_activate", "title_change", "click", "double_click", "invoke", "submit", "value_change", "toggle_change", "focus",
-        "itemstatus_change", "alert_show", "dialog_open", "dialog_close", "ai_prompt", "ai_answer", "copy",
+        "itemstatus_change", "alert_show", "dialog_open", "dialog_close", "ai_prompt", "ai_answer", "copy", "tab_leave",
     };
 
     /// <summary>Prompt kinds of the keyword classifier (shared/prompt-kinds.json); anything else becomes <c>other</c>.</summary>
@@ -62,6 +65,16 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
     {
         var verb = Str(ev["verb"], 40);
         if (verb == null || !Verbs.Contains(verb)) return null;
+        if (verb == TabLeave)
+        {
+            // a reported tab is no longer in front of its window: no URL, no title — only for the recorder's window ↔
+            // tab mapping (ElementAliases drops the windows linked to that tab); never written
+            if (Num(ev["tab"]) is not { } leftTab) return null;
+            return new RawEvent(SourceNames.Browser, TimeOf(ev["t"], clock()).time, TabLeave, new RawSubject("Window") { Ref = TabRef(client, leftTab) })
+            {
+                App = new RawApp(client.Pid, client.Exe, null, "Chromium"),
+            };
+        }
         var url = UrlReducer.Reduce(Str(ev["url"], 4096));
         if (url == null || !domains.AllowsUrl(url)) return null;
         if (Num(ev["tab"]) is not { } tab) return null;
@@ -78,7 +91,7 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         title = AiChatTitle(url, title, values?.IsActive(time) == true && valueDenyApps?.Contains(client.Exe) != true);
         var app = new RawApp(client.Pid, client.Exe, title, "Chromium");
 
-        RawEvent E(RawSubject subject) => new(SourceNames.Browser, time, verb, subject)
+        RawEvent E(RawSubject subject) => new(SourceNames.Browser, time, verb, subject with { Frame = frame, Document = doc })
         {
             App = app,
             PartialReason = late ? "browser_clock" : null,
@@ -117,7 +130,7 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         JsonObject Payload(string? property) => new JsonObject { ["kind"] = "Element", ["property"] = property, ["frameworkId"] = "DOM" }.WithoutNulls();
         return verb switch
         {
-            "click" or "double_click" => ev0 with { Payload = new JsonObject { ["kind"] = "Input" } },
+            "click" or "double_click" => ev0 with { Payload = ReplayFacts.WithFacts(new JsonObject { ["kind"] = "Input" }, PageUniqueness(ev["uniq"], element), Target(ev["target"])) },
             "invoke" or "submit" or "focus" => ev0 with { Payload = Payload(null) },
             "value_change" => ev0 with
             {
@@ -254,10 +267,49 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         return new RawSubject("Element")
         {
             Ref = r, TopLevelRef = tabRef, Name = name, ControlType = controlType, AutomationId = id,
+            // the page's id count; an element inside a shadow root has an id unique only there: never matched by id
+            InShadow = Bool(el["inShadow"]) == true,
+            IdCount = id != null && Bool(el["inShadow"]) != true && Num(el["idCount"]) is { } ic and (1 or 2) ? (int)ic : null,
             Path = PathStepInfo.Render(steps), Url = url,
             HasContentNames = hasContent, LabelOnlyName = hasContent ? labelName : null, LabelOnlyPath = hasContent ? labelPath : null,
         };
     }
+
+    /// <summary>W1 <c>uniqueness</c> as the content script counted it in the page (<c>{automationId?, name?, path?}</c>,
+    /// whole numbers, capped at 2); anything else is dropped.</summary>
+    internal static JsonObject? Uniqueness(JsonNode? n)
+    {
+        if (n is not JsonObject o) return null;
+        int? Count(string key) => Num(o[key]) is { } v && v >= 1 ? (int)Math.Min(v, ReplayFacts.Cap) : null;
+        return ReplayFacts.Uniqueness(Count("automationId"), Count("name"), Count("path"));
+    }
+
+    /// <summary>The page's counts as recorded: the name count only when the name it counted is the one the record keeps
+    /// whatever the value window does (a label name; a content name may be dropped by the privacy filter); scope
+    /// <c>page</c>.</summary>
+    private static JsonObject? PageUniqueness(JsonNode? n, RawSubject element)
+    {
+        var u = Uniqueness(n);
+        if (u == null) return null;
+        if (element.Name == null || element.HasContentNames) u.Remove("name");
+        if (u.Count == 0) return null;
+        u["scope"] = "page";
+        return u;
+    }
+
+    /// <summary>W2 <c>target</c> as the content script read it from the DOM (<c>{enabled, offscreen, readOnly?,
+    /// patterns}</c>); malformed = dropped, unknown pattern names are left out.</summary>
+    internal static JsonObject? Target(JsonNode? n)
+    {
+        if (n is not JsonObject o || Bool(o["enabled"]) is not { } enabled) return null;
+        var offscreen = Bool(o["offscreen"]);
+        var patterns = o["patterns"] is JsonArray a
+            ? a.Take(10).Select(p => Str(p, 20)).OfType<string>().Where(ReplayFacts.PatternNames.Contains)
+            : [];
+        return ReplayFacts.Target(enabled, offscreen, Bool(o["readOnly"]), patterns);
+    }
+
+    private static bool? Bool(JsonNode? n) => n is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
 
     /// <summary>Tabs are keyed by browser kind as well as pid: when the host could not find the browser process (pid 0),
     /// Chrome's tab 5 and Edge's tab 5 must still differ. (Fusion with the hook's click needs the real pid.)</summary>

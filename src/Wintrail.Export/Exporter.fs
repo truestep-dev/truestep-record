@@ -7,10 +7,14 @@ open Wintrail.Schema
 module Export =
     /// OCEL 2.0 JSON of a recording's events; `elements` = its elements.json, when there is one.
     let ocel (options: Options) (elements: ElementTable option) (events: Event list) =
-        Ocel.ofEvents options elements events |> Ocel.toJson
+        Ocel.ofEvents options elements (Replay.canonicalize elements events) |> Ocel.toJson
 
     /// IEEE 1849 XES of a recording's events.
     let xes (options: Options) (events: Event list) = Xes.toXml options events
+
+    /// XES with element refs canonicalized by the element table (aliases of web elements; `Replay.canonicalize`).
+    let xesWith (options: Options) (elements: ElementTable option) (events: Event list) =
+        Xes.toXml options (Replay.canonicalize elements events)
 
 /// For C# callers.
 type Exporter =
@@ -30,13 +34,12 @@ type Exporter =
                 includeRecorder = includeRecorder
                 caseNotion = notion }
         let events = Json.parseJsonl lines
+        let elements =
+            if String.IsNullOrWhiteSpace elementsJson then
+                None
+            else
+                Some(Json.deserialize<ElementTable> elementsJson)
         match format with
-        | "ocel" ->
-            let elements =
-                if String.IsNullOrWhiteSpace elementsJson then
-                    None
-                else
-                    Some(Json.deserialize<ElementTable> elementsJson)
-            Export.ocel options elements events
-        | "xes" -> Export.xes options events
+        | "ocel" -> Export.ocel options elements events
+        | "xes" -> Export.xesWith options elements events
         | other -> raise (ArgumentException $"unknown export format: {other} (jsonl | ocel | xes)")

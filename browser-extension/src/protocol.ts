@@ -4,6 +4,9 @@
 export type Verb =
   | 'navigate'
   | 'tab_activate'
+  /** Service worker: this reported tab is no longer in front of its window (an unreported tab came to the front, or it
+   * started loading a site that is not allowed). Only the tab id and the time; the recorder drops its window links. */
+  | 'tab_leave'
   | 'title_change'
   | 'click'
   | 'double_click'
@@ -65,10 +68,32 @@ export interface ElementDesc {
   type?: string;
   /** The DOM id, only when it looks stable. */
   id?: string;
+  /** With `id`: how many elements of the document have that id (1, or 2 = two or more). The recorder matches a UI
+   * Automation element to this one by id only when it is 1. */
+  idCount?: number;
+  /** The element is inside a shadow root (a web component): the recorder does not match it by its id. */
+  inShadow?: boolean;
   /** Structural ancestors (landmarks, dialogs, tables, …), outermost first; at most 6. */
   path: PathStep[];
   /** Password / card / OTP-like field: its value is never sent. */
   sensitive?: boolean;
+}
+
+/** W1: elements of the page with the same role and the same stable id / accessible name / describe() path as the
+ * clicked one; 1 = unique, 2 = two or more (counting stops at 2). */
+export interface Uniqueness {
+  automationId?: number;
+  name?: number;
+  path?: number;
+}
+
+/** W2: the clicked element's state (DOM: disabled / aria-disabled, hidden or outside the viewport, readonly) and the
+ * UI Automation patterns Chromium exposes for its role. */
+export interface TargetState {
+  enabled: boolean;
+  offscreen: boolean;
+  readOnly?: boolean;
+  patterns: string[];
 }
 
 /** One observed fact, as the content script reports it (tab, frame, url and title are set by the service worker). */
@@ -93,6 +118,9 @@ export interface PageEvent {
   dialog?: { type: 'alert' | 'confirm' | 'prompt'; message?: string; result?: boolean };
   /** ai_prompt / ai_answer / copy (from an AI answer). */
   ai?: AiFacts;
+  /** click / double_click: replay facts (src/replay.ts). Counts and states only. */
+  uniq?: Uniqueness;
+  target?: TargetState;
 }
 
 /** Page-text fields: dropped by the service worker outside the value window (defence in depth). */

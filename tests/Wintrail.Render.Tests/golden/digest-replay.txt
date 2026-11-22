@@ -1,0 +1,11 @@
+digest #1..#15  (15 events over 0m30s)
+dialogs opened: 1
+  +11.600 #8 dialog+ d1 "Confirm" (Question) ["Yes", "No"] default "Yes" "Save this order?" [modal] (SampleOrderApp.exe)  causedBy=#5
+web pages: 1
+  "https://orders.example.com/orders/:id" "受注 [number] - 受注管理"
+busy (wait cursor): 1 times, longest 1.3s
+recorded on: os "Microsoft Windows 10.0.26100" dpi=144 screens=2560x1440,1920x1080 ja-JP
+applications: SampleOrderApp.exe v2.4.1 64-bit, msedge.exe v142.0.3595.53 64-bit
+activity by app:
+  SampleOrderApp.exe: 9 events (click×2 app×1 fg×1 ~×1 busy+×1 busy-×1)
+  msedge.exe: 4 events (app×1 tab×1 click×1 invoke×1)

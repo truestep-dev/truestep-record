@@ -22,7 +22,7 @@
       "seq": 8,
       "t": "2026-12-01T13:00:05+09:00",
       "app": "LEDGER.EXE",
-      "description": "click e3 Button \"Post \\\"now\\\"\" #btnPost (LEDGER.EXE)",
+      "description": "click e3 Button \"Post \\\"now\\\"\" #btnPost {Invoke} (LEDGER.EXE)",
       "hint": "repeat",
       "hintText": "repeat this step and wait for the application to react"
     },

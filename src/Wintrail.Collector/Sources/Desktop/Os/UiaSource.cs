@@ -138,9 +138,10 @@ public sealed class UiaSource(DesktopContext context) : ISource
                     _ = Task.Delay(TimeSpan.FromSeconds(1)).ContinueWith(_ => _pathRequests.Writer.TryWrite((element, pid, elementRef, top, attempt + 1)), TaskScheduler.Default);
                 continue;
             }
-            if (worker.TryRun(c => Uia.Path(c, element, top), out var path, out _) && path != null)
+            bool browser = ValuePolicy.IsBrowser(Processes.Exe(pid));
+            if (worker.TryRun(c => (path: Uia.Path(c, element, top, browser, out var w), web: w), out var found, out _) && found.path is { } path)
             {
-                context.Refs.SetPath(elementRef, path);
+                context.Refs.SetPath(elementRef, path, found.web);
                 Interlocked.Increment(ref _paths);
             }
         }

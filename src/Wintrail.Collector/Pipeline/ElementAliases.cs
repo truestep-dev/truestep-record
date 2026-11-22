@@ -1,0 +1,413 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Wintrail.Collector.Pipeline;
+
+/// <summary>
+/// The browser probe's tabs and their titles (as recorded: redacted), per browser process, and the title rule: a window
+/// title shows a page title when it is equal, or the page title followed by one of Chromium's literal suffixes
+/// (" - Google Chrome", " - Microsoft Edge", " and 2 more pages - Microsoft Edge", "、他 2 ページ - Microsoft Edge"; not
+/// a profile segment). The title is a required check but never the evidence of which tab a window shows
+/// (<see cref="ElementAliases"/> maps windows from direct evidence). Single-threaded (pipeline consumer).
+/// </summary>
+public sealed partial class BrowserTabs
+{
+    public const int MaxTabsPerProcess = 200;
+
+    private sealed record Tab(string Ref, string? Title, DateTimeOffset LastActive);
+
+    private readonly Dictionary<int, List<Tab>> _tabs = [];
+
+    /// <summary>An event about tab <paramref name="tabRef"/> of process <paramref name="pid"/> with its page title as
+    /// recorded. <paramref name="activated"/>: the tab came to the front (tab_activate); other events only refresh the
+    /// title.</summary>
+    public void Note(int pid, string tabRef, string? title, DateTimeOffset t, bool activated = false)
+    {
+        if (pid <= 0) return;
+        if (!_tabs.TryGetValue(pid, out var list)) _tabs[pid] = list = [];
+        int i = list.FindIndex(x => x.Ref == tabRef);
+        var old = i >= 0 ? list[i] : null;
+        var tab = new Tab(tabRef, title ?? old?.Title, activated ? t : old?.LastActive ?? DateTimeOffset.MinValue);
+        if (i >= 0) list[i] = tab;
+        else
+        {
+            if (list.Count >= MaxTabsPerProcess) list.RemoveAt(list.IndexOf(list.MinBy(x => x.LastActive)!));
+            list.Add(tab);
+        }
+    }
+
+    /// <summary>The recorded title of a tab, or null.</summary>
+    public string? TitleOf(int pid, string tabRef) =>
+        _tabs.TryGetValue(pid, out var list) ? list.FirstOrDefault(x => x.Ref == tabRef)?.Title : null;
+
+    /// <summary>The window title shows this page title: equal, or the title followed by a Chromium window-title suffix.
+    /// The page title was redacted like every title (7+ digit runs, e-mail addresses): the raw window title is compared
+    /// redacted too.</summary>
+    public static bool TitleMatches(string windowTitle, string pageTitle)
+    {
+        foreach (var w in new[] { windowTitle, PrivacyFilter.Redact(windowTitle) })
+        {
+            if (w == pageTitle) return true;
+            if (w.StartsWith(pageTitle, StringComparison.Ordinal) && WindowSuffix().IsMatch(w[pageTitle.Length..])) return true;
+        }
+        return false;
+    }
+
+    /// <summary>What Chromium appends to the page title in a window title: optionally the other pages of a tab group,
+    /// then the browser's name. Literal names only; a profile segment (" - Work - Microsoft Edge") is not accepted
+    /// (the profile's name is not known to the recorder), so such windows are not mapped.</summary>
+    [GeneratedRegex("^(?: and \\d+ more pages?|(?:、|,)?\\s?(?:と)?(?:その)?他\\s?\\d+\\s?(?:個の)?ページ)?(?: - (?:Google Chrome|Microsoft\u200b? Edge|Chromium))?$")]
+    private static partial Regex WindowSuffix();
+
+    public void Forget(int pid) => _tabs.Remove(pid);
+}
+
+/// <summary>
+/// One element identity for web content (docs/browser.md#one-element-identity). The same web button is seen by UI
+/// Automation (Chromium's accessibility tree, <c>e12</c>) and by the browser probe (the DOM, <c>e40</c>). This stage,
+/// between fusion and the privacy filter, makes them one element — conservatively: a wrong merge is worse than none.
+/// <list type="bullet">
+/// <item>It learns the DOM elements of each tab's top-level documents from the probe's events (<see cref="Learn"/>, as
+/// raw events enter the pipeline), with the time span each document was shown (the last 5 per tab); a UI Automation
+/// event is compared only with the document its tab showed at the event's time. Elements of iframes are not kept.</item>
+/// <item>A UI Automation element is a candidate only when it is certainly the page's web content: its path is relative
+/// to the tab's top-level document (<see cref="ElementDescription.WebContent"/>, not inside an iframe), that
+/// document's name is the tab's title, and there is direct evidence of the tab its window shows (a fused click, or the
+/// tab coming to the front while the window was in front; the title must match as well, but is never enough).</item>
+/// <item>Rules, strongest first: a click fused from the hook and the page whose two descriptions agree (same control
+/// type; names both empty or equal; never a Document / Pane / Window or an unnamed Group); the same AutomationId (=
+/// stable DOM id) and control type, unique among the document's elements, and the page said the id is unique in its
+/// document (<see cref="RawSubject.IdCount"/> = 1, sent with every element; without it, no match);
+/// the same page-relative path, or the same name, with the same control type — only when the page counted that locator
+/// unique (W1 <c>uniqueness</c> = 1) and UI Automation did too.</item>
+/// <item>A stronger rule replaces a weaker alias; a conflict (one UI Automation ref matched to two DOM refs by rules of
+/// equal strength) drops the alias and both refs are never aliased again; a second UI Automation ref for
+/// one DOM ref (one DOM node) by a rule at least as strong is the same node's re-created accessibility object and joins
+/// its aliases. In practice the name and path rules never fire (browsers are not counted on the desktop).</item>
+/// </list>
+/// The DOM ref is canonical: events carry it from the match on (the UI Automation ref is kept as an ancestor ref, so
+/// <c>causeConfidence</c> stays <c>sameElement</c>), the element table lists the other ref under <c>aliases</c>.
+/// Names compared are label-only (a content name of the value window is never used). Single-threaded; bounded.
+/// </summary>
+public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAliases
+{
+    public const int MaxElementsPerDocument = 500, MaxAliases = 20_000;
+
+    /// <summary>Alias rules, strongest last (the order is the strength).</summary>
+    public enum Rule { Name, Path, AutomationId, FusedClick }
+
+    internal sealed record DomElement(string Ref, string? ControlType, string? AutomationId, string? Name, string? Path,
+        int? PageIdCount = null, int? PageNameCount = null, int? PagePathCount = null);
+
+    /// <summary>One top-level document a tab showed, from its first event to the next document's (End null = current),
+    /// and the elements the probe reported in it.</summary>
+    private sealed class Span(string doc, DateTimeOffset start)
+    {
+        public string Doc { get; } = doc;
+        public DateTimeOffset Start { get; } = start;
+        public DateTimeOffset? End { get; set; }
+        public List<DomElement> Elements { get; } = [];
+    }
+
+    public const int SpansPerTab = 5;
+
+    private readonly BrowserTabs _tabs = new();
+    /// <summary>Per tab: the last few documents it showed, oldest first.</summary>
+    private readonly Dictionary<string, List<Span>> _dom = [];
+    private readonly Dictionary<string, (string dom, Rule rule)> _canonical = [];
+    private readonly Dictionary<string, List<string>> _aliases = [];
+    private readonly HashSet<string> _banned = [];
+    private readonly HashSet<string> _domRefs = [];
+    private readonly HashSet<string> _changed = [];
+
+    public BrowserTabs Tabs => _tabs;
+
+    /// <summary>Matches made so far, and aliases dropped because of a conflict.</summary>
+    public long Matched { get; private set; }
+    public long Conflicts { get; private set; }
+
+    /// <summary>The canonical ref of <paramref name="localRef"/> (itself when it is not an alias).</summary>
+    public string CanonicalOf(string localRef) => _canonical.TryGetValue(localRef, out var c) ? c.dom : localRef;
+
+    /// <summary>The rule an alias was made by, or null.</summary>
+    public Rule? RuleOf(string aliasRef) => _canonical.TryGetValue(aliasRef, out var c) ? c.rule : null;
+
+    /// <summary>The other refs of a canonical element (empty when it has none).</summary>
+    public IReadOnlyList<string> AliasesOf(string canonicalRef) => _aliases.TryGetValue(canonicalRef, out var l) ? l : [];
+
+    /// <summary>Canonical refs whose alias list changed since the last call (their element-table entry is saved again).</summary>
+    public IReadOnlyList<string> TakeChanged()
+    {
+        if (_changed.Count == 0) return [];
+        var l = _changed.ToList();
+        _changed.Clear();
+        return l;
+    }
+
+    private static string? TabOf(RawSubject s) =>
+        s.Kind == "Window" && s.Ref is { } r && r.StartsWith('t') ? r : s.TopLevelRef is { } t && t.StartsWith('t') ? t : null;
+
+    /// <summary>Learns from a raw event as it enters the pipeline: the probe's tabs, documents and DOM elements.</summary>
+    public void Learn(RawEvent e)
+    {
+        if (e.Source != SourceNames.Browser || TabOf(e.Subject) is not { } tab) return;
+        var s = e.Subject;
+        if (e.App is { } app && e.Verb != "ai_answer")
+            _tabs.Note(app.Pid, tab, s.Kind == "Window" ? s.Name ?? app.Title : app.Title, e.Time, activated: e.Verb == "tab_activate");
+        if (s.Frame is not 0 || string.IsNullOrEmpty(s.Document)) return; // iframes are not matched; tab_activate has no document
+        var doc = s.Document;
+        if (!_dom.TryGetValue(tab, out var spans))
+        {
+            if (_dom.Count > 1000) _dom.Clear();
+            _dom[tab] = spans = [];
+        }
+        var page = spans.Count > 0 ? spans[^1] : null;
+        if (e.Verb == "navigate" || page == null || page.Doc != doc)
+        {
+            // another document, or a navigation inside one: its elements are new; the one before ends here
+            if (page != null) page.End = e.Time;
+            page = new Span(doc, e.Time);
+            spans.Add(page);
+            if (spans.Count > SpansPerTab) spans.RemoveAt(0);
+        }
+        if (s.Kind != "Element" || s.Ref is not { } r || !r.StartsWith('e')) return;
+        if (_domRefs.Count > 100_000) _domRefs.Clear();
+        _domRefs.Add(r);
+        var old = page.Elements.FirstOrDefault(x => x.Ref == r);
+        var u = e.Verb is "click" or "double_click" ? e.Payload?["uniqueness"] as JsonObject : null;
+        // the label-only description: names from page content (value window) are never used to match
+        var dom = new DomElement(r, s.ControlType, s.AutomationId,
+            s.HasContentNames ? s.LabelOnlyName : s.Name,
+            s.HasContentNames ? s.LabelOnlyPath : s.Path,
+            s.InShadow ? null : MaxCount(s.IdCount, Int(u?["automationId"]), old?.PageIdCount), Int(u?["name"]) ?? old?.PageNameCount, Int(u?["path"]) ?? old?.PagePathCount);
+        page.Elements.RemoveAll(x => x.Ref == r);
+        page.Elements.Add(dom);
+        if (page.Elements.Count > MaxElementsPerDocument) page.Elements.RemoveAt(0);
+    }
+
+    /// <summary>The highest of the page's counts of one locator (any "two or more" wins), null when none.</summary>
+    private static int? MaxCount(params int?[] counts) => counts.Where(c => c != null).Max();
+
+    private static int? Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
+
+    // ---- which tab a browser window shows: direct evidence only ----
+
+    private readonly Dictionary<string, string> _windowTab = [];
+    /// <summary>Windows whose link came from a fused click: a later foreground-based link does not replace it (a fused
+    /// click does, and so does losing the link).</summary>
+    private readonly HashSet<string> _fusedLinks = [];
+    private readonly Dictionary<string, string> _windowTitle = [];
+    private (string window, int pid, DateTimeOffset at)? _foreground;
+
+    /// <summary>A tab_activate / focus / click links the window in front only when that window came to the front at
+    /// most this long before it (the browser's own report of the same switch).</summary>
+    public static readonly TimeSpan ForegroundLink = TimeSpan.FromSeconds(2);
+
+    /// <summary>The window ↔ tab mappings made so far (tests, health).</summary>
+    public string? TabOfWindow(string windowRef) => _windowTab.GetValueOrDefault(windowRef);
+
+    /// <summary>
+    /// Evidence about which tab a browser window shows, from events in time order. Title equality is required but never
+    /// enough: a window is mapped to a tab only (a) by a click the hook (in that window) and the page (in that tab) both
+    /// reported, or (b) by the probe's <c>tab_activate</c> / <c>focus</c> / click in a tab of the browser process whose
+    /// window is in front at that moment. A <c>tab_leave</c> (a tab the probe does not report came to the front), the
+    /// window's destruction, or its title no longer matching the tab's title drop the mapping.
+    /// </summary>
+    private void Observe(FusedEvent f)
+    {
+        var e = f.Event;
+        var s = e.Subject;
+        if (s.Ref is { } w && (s.Kind is "Window" or "Dialog") && e.Source != SourceNames.Browser)
+        {
+            if (!string.IsNullOrEmpty(s.Name)) Remember(_windowTitle, w, s.Name);
+            if (e.Verb == "foreground" && e.App is { } fa) _foreground = (w, fa.Pid, e.Time);
+            if (e.Verb == "window_destroy") { _windowTab.Remove(w); _windowTitle.Remove(w); _fusedLinks.Remove(w); }
+        }
+        if ((e.Source != SourceNames.Browser && !f.Sources.Contains(SourceNames.Browser)) || e.App is not { } app) return;
+        if (TabOf(s) is not { } tab) return;
+        if (e.Verb == Sources.Browser.BrowserEventMap.TabLeave)
+        {
+            // that tab is no longer in front: no window shows it now
+            foreach (var linked in _windowTab.Where(kv => kv.Value == tab).Select(kv => kv.Key).ToList()) { _windowTab.Remove(linked); _fusedLinks.Remove(linked); }
+            return;
+        }
+        // (a) a click both sides reported: the hook's window shows the page's tab
+        if (s.FusedWith?.TopLevelRef is { } hookWindow && hookWindow.StartsWith('w'))
+        {
+            Map(hookWindow, tab, app.Pid);
+            if (_windowTab.ContainsKey(hookWindow)) { if (_fusedLinks.Count > 4096) _fusedLinks.Clear(); _fusedLinks.Add(hookWindow); }
+        }
+        // (b) the tab came to the front, or the user acted in it, right after a window of that browser came to the front
+        // (the same switch seen from both sides); a fused click (a) is the stronger evidence and is preferred
+        else if (e.Verb is "tab_activate" or "focus" or "click" or "double_click" && _foreground is { } fg && fg.pid == app.Pid
+                 && fg.window.StartsWith('w') && e.Time >= fg.at && e.Time - fg.at <= ForegroundLink && !_fusedLinks.Contains(fg.window))
+            Map(fg.window, tab, app.Pid);
+    }
+
+    private void Map(string window, string tab, int pid)
+    {
+        // the title is required as well: the window's title must show the tab's
+        if (_windowTitle.GetValueOrDefault(window) is { } wt && _tabs.TitleOf(pid, tab) is { Length: > 0 } tt && BrowserTabs.TitleMatches(wt, tt))
+            Remember(_windowTab, window, tab);
+        else _windowTab.Remove(window);
+    }
+
+    private static void Remember(Dictionary<string, string> d, string key, string value)
+    {
+        if (d.Count > 4096 && !d.ContainsKey(key)) d.Clear();
+        d[key] = value;
+    }
+
+    /// <summary>The tab a window shows by direct evidence, while the window's title (as the event saw it) still shows
+    /// the tab's title; else null (and the mapping is dropped when the title no longer matches).</summary>
+    private string? WindowTab(string? window, RawApp app)
+    {
+        if (window == null || !_windowTab.TryGetValue(window, out var tab)) return null;
+        var title = app.Title ?? _windowTitle.GetValueOrDefault(window);
+        if (title != null && _tabs.TitleOf(app.Pid, tab) is { Length: > 0 } tt && BrowserTabs.TitleMatches(title, tt)) return tab;
+        _windowTab.Remove(window);
+        _fusedLinks.Remove(window);
+        return null;
+    }
+
+    /// <summary>A new document of the tab started within 2 s after <paramref name="t"/>: around a page change the UI
+    /// Automation side may still show the old page or already the new one — no id matching then. (Applied after the
+    /// reorder hold, so a document reported up to then is known.)</summary>
+    private bool DocumentChangesAround(string tab, DateTimeOffset t) =>
+        _dom.TryGetValue(tab, out var spans) && spans.Any(x => x.Start > t && x.Start <= t + TimeSpan.FromSeconds(2));
+
+    /// <summary>Applies the identity to a fused event about to be written.</summary>
+    public FusedEvent Apply(FusedEvent f)
+    {
+        Observe(f);
+        var e = f.Event;
+        var s = e.Subject;
+        if (s.Kind != "Element" || s.Ref is not { } r || !r.StartsWith('e')) return f;
+
+        // a click fused from the hook and the page: one element when both descriptions agree
+        if (f.Sources.Contains(SourceNames.Browser) && s.FusedWith is { Ref: { } other } hook && other != r)
+        {
+            if (FusedAgree(s, hook)) Alias(other, r, Rule.FusedClick);
+            return f;
+        }
+        if (e.Source == SourceNames.Browser || _domRefs.Contains(r)) return f;
+
+        if (_canonical.TryGetValue(r, out var known))
+            return Rewrite(f, known.dom, TabOf(s) ?? (e.App is { } ka ? WindowTab(s.TopLevelRef, ka) : null));
+        if (e.App is not { } app || catalog?.Describe(r) is not { WebContent: true, InFrame: false } d) return f;
+        // without direct evidence of the tab the window shows: no tab, no matching
+        var tab = TabOf(s) ?? WindowTab(s.TopLevelRef, app);
+        if (tab == null) return f;
+        // the element's document must be the tab's page (not DevTools, a side panel, another tab's page): its name is
+        // exactly the tab's title (both as recorded: redacted)
+        if (_tabs.TitleOf(app.Pid, tab) is not { Length: > 0 } title || d.WebRootName is not { } root
+            || (root != title && PrivacyFilter.Redact(root) != title))
+            return f;
+        // only the document the tab showed when the UI Automation event happened, not around a page change
+        if (!DocumentChangesAround(tab, e.Time) && DocumentAt(tab, e.Time) is { } page && Match(s, page.Elements, UiaCounts(e)) is { } m && Alias(r, m.Ref, m.Rule))
+            return Rewrite(f, m.Ref, tab);
+        return Rewrite(f, null, tab);
+    }
+
+    /// <summary>The document tab <paramref name="tab"/> showed at <paramref name="t"/>: started at or before it, and not
+    /// ended by then. Null when unknown (older than the spans kept, or before the first).</summary>
+    private Span? DocumentAt(string tab, DateTimeOffset t) =>
+        _dom.TryGetValue(tab, out var spans) ? spans.LastOrDefault(x => x.Start <= t && (x.End == null || t < x.End)) : null;
+
+    /// <summary>The UI Automation side's own counts (W1 <c>uniqueness</c> of a click), when it has them.</summary>
+    private static (int? name, int? path) UiaCounts(RawEvent e) =>
+        e.IsCause && e.Payload?["uniqueness"] is JsonObject u ? (Int(u["name"]), Int(u["path"])) : (null, null);
+
+    /// <summary>The hook's and the page's description of one fused click agree enough to be one element.</summary>
+    internal static bool FusedAgree(RawSubject page, RawSubject hook)
+    {
+        if (string.IsNullOrEmpty(page.ControlType) || page.ControlType != hook.ControlType) return false;
+        if (hook.ControlType is "Document" or "Pane" or "Window") return false;
+        var pageName = page.HasContentNames ? page.LabelOnlyName : page.Name;
+        if (hook.ControlType == "Group" && string.IsNullOrEmpty(hook.Name) && string.IsNullOrEmpty(pageName)) return false;
+        return string.IsNullOrEmpty(pageName) ? string.IsNullOrEmpty(hook.Name) : pageName == hook.Name;
+    }
+
+    /// <summary>Records an alias; false when it was refused (banned ref, a conflict, the table is full).</summary>
+    private bool Alias(string other, string dom, Rule rule)
+    {
+        if (other == dom || _banned.Contains(other) || _banned.Contains(dom)) return false;
+        if (_canonical.TryGetValue(other, out var existing))
+        {
+            if (existing.dom == dom)
+            {
+                if (rule > existing.rule) _canonical[other] = (dom, rule);
+                return true;
+            }
+            if (rule > existing.rule) Unalias(other); // stronger evidence wins
+            else { Conflict(other, existing.dom, dom); return false; }
+        }
+        var taken = AliasesOf(dom).FirstOrDefault(x => x != other);
+        // the DOM ref is one DOM node (the extension's per-node key): another UI Automation ref for it, by a rule at
+        // least as strong, is Chromium re-creating its accessibility object for the same node — the newer ref replaces
+        // the older one (both stay listed); a weaker rule does not move it
+        if (taken != null && rule < _canonical[taken].rule) return false;
+        if (_canonical.Count >= MaxAliases) return false; // full: no new aliases (existing ones stay)
+        _canonical[other] = (dom, rule);
+        if (!_aliases.TryGetValue(dom, out var list)) _aliases[dom] = list = [];
+        list.Add(other);
+        _changed.Add(dom);
+        Matched++;
+        return true;
+    }
+
+    private void Unalias(string other)
+    {
+        if (!_canonical.Remove(other, out var c)) return;
+        if (_aliases.TryGetValue(c.dom, out var list) && list.Remove(other) && list.Count == 0) _aliases.Remove(c.dom);
+        _changed.Add(c.dom);
+    }
+
+    /// <summary>Two incompatible matches: neither is trusted, and the refs involved are never aliased again.</summary>
+    private void Conflict(params string[] refs)
+    {
+        foreach (var r in refs)
+        {
+            Unalias(r);
+            if (_banned.Count < MaxAliases) _banned.Add(r);
+        }
+        Conflicts++;
+    }
+
+    private static FusedEvent Rewrite(FusedEvent f, string? canonical, string? tab)
+    {
+        if (canonical == null && tab == null) return f;
+        var s = f.Event.Subject;
+        var subject = s with
+        {
+            Ref = canonical ?? s.Ref,
+            TopLevelRef = tab ?? s.TopLevelRef,
+            AncestorRefs = canonical != null && s.Ref is { } own ? [.. s.AncestorRefs, own] : s.AncestorRefs,
+        };
+        return f with { Event = f.Event with { Subject = subject } };
+    }
+
+    /// <summary>The DOM element a UI Automation subject is, by the rules in order (null = none, or not certain).
+    /// <paramref name="uia"/>: the UI Automation side's own counts of its name and path (null = not counted).</summary>
+    internal static DomMatch? Match(RawSubject s, IEnumerable<DomElement> dom, (int? name, int? path) uia = default)
+    {
+        var list = dom.Where(d => d.ControlType == s.ControlType && !string.IsNullOrEmpty(s.ControlType)).ToList();
+        // the page must have said the id is unique in the document (every element description carries the count)
+        if (!string.IsNullOrEmpty(s.AutomationId) && Unique(list.Where(d => d.AutomationId == s.AutomationId)) is { PageIdCount: 1 } byId)
+            return new DomMatch(byId.Ref, Rule.AutomationId);
+        if (!string.IsNullOrEmpty(s.Path) && uia.path == 1 && Unique(list.Where(d => d.Path == s.Path)) is { PagePathCount: 1 } byPath)
+            return new DomMatch(byPath.Ref, Rule.Path);
+        if (!string.IsNullOrEmpty(s.Name) && uia.name == 1 && Unique(list.Where(d => d.Name == s.Name)) is { PageNameCount: 1 } byName)
+            return new DomMatch(byName.Ref, Rule.Name);
+        return null;
+    }
+
+    private static DomElement? Unique(IEnumerable<DomElement> found)
+    {
+        var two = found.Take(2).ToList();
+        return two.Count == 1 ? two[0] : null;
+    }
+}
+
+/// <summary>A match of <c>ElementAliases.Match</c>: the DOM ref and the rule that matched.</summary>
+public sealed record DomMatch(string Ref, ElementAliases.Rule Rule);

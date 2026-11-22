@@ -2,7 +2,7 @@
 // policy, takes tab / frame / URL from the browser (not from the page), reduces the URL, redacts the title, drops page
 // text outside the value window, caps sizes.
 
-import type { AiAttachment, AiFacts, ElementDesc, PageEvent, PathStep, Verb } from './protocol.ts';
+import type { AiAttachment, AiFacts, ElementDesc, PageEvent, PathStep, TargetState, Uniqueness, Verb } from './protocol.ts';
 import { PROMPT_KINDS } from './ai/classify.ts';
 import { stripText } from './protocol.ts';
 import { allowsHost, observing, valuesActive, type Policy } from './policy.ts';
@@ -97,7 +97,11 @@ function element(v: unknown): ElementDesc | undefined {
   const type = str(o.type, 20);
   if (type) d.type = type;
   const id = str(o.id, 64);
-  if (id) d.id = redact(id);
+  if (id) {
+    d.id = redact(id);
+    if (o.idCount === 1 || o.idCount === 2) d.idCount = o.idCount;
+    if (o.inShadow === true) d.inShadow = true;
+  }
   if (o.sensitive === true) d.sensitive = true;
   return d;
 }
@@ -119,6 +123,31 @@ export function tabTitleFor(p: Policy, tab: { url?: string; title?: string } | u
  * recorder policy no longer does. (A missing recorder revokes nothing: the next start would need new grants.) */
 export function revokedPatterns(previous: string[], current: string[], granted: string[]): string[] {
   return previous.filter((p) => !current.includes(p) && granted.includes(p));
+}
+
+const PATTERNS = new Set(['Invoke', 'Value', 'Toggle', 'SelectionItem', 'ExpandCollapse', 'ScrollItem']);
+
+/** Replay facts of a click (src/replay.ts): counts 0..2 only. */
+export function uniqueness(raw: unknown): Uniqueness | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const o = raw as Record<string, unknown>;
+  const u: Uniqueness = {};
+  for (const k of ['automationId', 'name', 'path'] as const) {
+    const v = o[k];
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 0) u[k] = Math.min(v, 2);
+  }
+  return Object.keys(u).length > 0 ? u : undefined;
+}
+
+/** Replay facts of a click: booleans and known pattern names only. */
+export function targetState(raw: unknown): TargetState | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.enabled !== 'boolean' || typeof o.offscreen !== 'boolean') return undefined;
+  const patterns = Array.isArray(o.patterns) ? o.patterns.filter((p): p is string => typeof p === 'string' && PATTERNS.has(p)).slice(0, 6) : [];
+  const t: TargetState = { enabled: o.enabled, offscreen: o.offscreen, patterns };
+  if (typeof o.readOnly === 'boolean') t.readOnly = o.readOnly;
+  return t;
 }
 
 /** The event as it is sent to the host, or null when it must not leave the browser. */
@@ -155,6 +184,12 @@ export function prepareEvent(raw: unknown, sender: SenderInfo, p: Policy, localP
       if (typeof d.message === 'string') e.dialog.message = d.message.slice(0, 1000);
       if (typeof d.result === 'boolean') e.dialog.result = d.result;
     }
+  }
+  if (e.verb === 'click' || e.verb === 'double_click') {
+    const uniq = uniqueness(o.uniq);
+    if (uniq) e.uniq = uniq;
+    const target = targetState(o.target);
+    if (target) e.target = target;
   }
   const ai = aiFacts(o.ai, p.hashKey !== null);
   if (ai) e.ai = ai;

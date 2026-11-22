@@ -317,11 +317,11 @@ type ValueSpan =
 /// The start of a window as written in its values_off (`payload.since`).
 let offStart (e: Event) =
     match e.payload with
-    | Some(Payload.Recording(_, _, since)) -> since
+    | Some(Payload.Recording(since = since)) -> since
     | _ -> None
 
 let valueWindows (events: Event list) =
-    let isStop (e: Event) = match e.payload with Some(Payload.Recording(RecordingState.Stopped, _, _)) -> e.verb = "recording_state" | _ -> false
+    let isStop (e: Event) = match e.payload with Some(Payload.Recording(state = RecordingState.Stopped)) -> e.verb = "recording_state" | _ -> false
     let spans = ResizeArray<ValueSpan>()
     let mutable opened: Event list = []
     let close (on: Event) (t: DateTimeOffset) =
@@ -410,6 +410,15 @@ let private sessionWord (lang: Lang) (verb: string) =
     | "power_resume" -> tr lang "スリープから復帰" "resumed from sleep"
     | v -> v
 
+/// A click on a target that was disabled or off screen when it was clicked (`target`, a replay fact): worth saying.
+let private secs (ms: int) = sprintf "%.1f" (float ms / 1000.0)
+
+let private targetNote (lang: Lang) (e: Event) =
+    match e.payload with
+    | Some(Payload.Input(target = Some t)) when not t.enabled -> tr lang "（無効な状態）" " (target was disabled)"
+    | Some(Payload.Input(target = Some t)) when t.offscreen = Some true -> tr lang "（画面外）" " (target was off screen)"
+    | _ -> ""
+
 /// One event as a short phrase (without time, app and refs).
 let describe (lang: Lang) (elements: ElementTable option) (windows: ValueSpan list) (e: Event) =
     let subj = subjectText elements e
@@ -426,22 +435,30 @@ let describe (lang: Lang) (elements: ElementTable option) (windows: ValueSpan li
     | "window_show", _ -> withSubj "ウィンドウ表示" "window shown"
     | ("window_hide" | "window_destroy"), _ -> withSubj "ウィンドウを閉じた" "window closed"
     | "title_change", _ -> withSubj "タイトル変更" "title changed to"
-    | "dialog_open", Some(Payload.Dialog(title, _, buttons, text, _, _)) ->
+    | "dialog_open", Some(Payload.Dialog(title = title; buttons = buttons; text = text; icon = icon; defaultButton = defaultButton)) ->
         let t = title |> Option.orElse e.subject.name |> Option.map Text.quote |> Option.defaultValue ""
         let body = text |> List.truncate 2 |> List.map Text.quote
         let btn = "[" + String.Join(", ", buttons |> List.map Text.quote) + "]"
         let bodyText = if body.IsEmpty then "" else tr lang " 本文 " " text " + String.Join(" / ", body)
         let message = dialogMessage lang (inWindows windows e) e
-        tr lang $"ダイアログ表示 {t}{bodyText}{message} ボタン {btn}" $"dialog opened {t}{bodyText}{message} buttons {btn}"
+        let kind =
+            match icon with
+            | Some "Error" -> tr lang "（エラー）" " (error)"
+            | Some "Warning" -> tr lang "（警告）" " (warning)"
+            | Some "Question" -> tr lang "（確認）" " (question)"
+            | Some "Information" -> tr lang "（情報）" " (information)"
+            | _ -> ""
+        let dflt = defaultButton |> Option.map (fun d -> tr lang $" 既定 {Text.quote d}" $" default {Text.quote d}") |> Option.defaultValue ""
+        tr lang $"ダイアログ表示{kind} {t}{bodyText}{message} ボタン {btn}{dflt}" $"dialog opened{kind} {t}{bodyText}{message} buttons {btn}{dflt}"
     | "dialog_close", _ ->
         // the dialog's title, not the page URL; the answer when it was recorded
         let t = e.subject.name |> Option.map (fun n -> " " + Text.quote n) |> Option.defaultValue ""
         let answer = dialogAnswer e |> Option.map (fun a -> tr lang $"（応答: {Text.quote a}）" $" (answer: {Text.quote a})") |> Option.defaultValue ""
         tr lang $"ダイアログを閉じた{t}{answer}" $"dialog closed{t}{answer}"
     | "focus", _ -> withSubj "フォーカス" "focus on"
-    | "click", _ -> withSubj "クリック" "clicked"
-    | "double_click", _ -> withSubj "ダブルクリック" "double-clicked"
-    | "right_click", _ -> withSubj "右クリック" "right-clicked"
+    | "click", _ -> withSubj "クリック" "clicked" + targetNote lang e
+    | "double_click", _ -> withSubj "ダブルクリック" "double-clicked" + targetNote lang e
+    | "right_click", _ -> withSubj "右クリック" "right-clicked" + targetNote lang e
     | "key", Some(Payload.Input(keys = Some k)) -> (tr lang $"キー {k}" $"key {k}" + (if subj = "" then "" else " " + subj))
     | "key", _ ->
         let n = defaultArg e.count 1
@@ -497,7 +514,7 @@ let describe (lang: Lang) (elements: ElementTable option) (windows: ValueSpan li
     | "process_exit", Some(Payload.Process(Some code)) -> tr lang $"終了（終了コード {code}）" $"exited (exit code {code})"
     | "process_exit", _ -> tr lang "終了" "exited"
     | "mark", Some(Payload.Mark label) -> tr lang $"マーク {Text.quote label}" $"mark {Text.quote label}"
-    | "recording_state", Some(Payload.Recording(state, _, _)) ->
+    | "recording_state", Some(Payload.Recording(state = state)) ->
         match state with
         | RecordingState.Started -> tr lang "記録開始" "recording started"
         | RecordingState.Paused -> tr lang "記録を一時停止" "recording paused"
@@ -514,6 +531,12 @@ let describe (lang: Lang) (elements: ElementTable option) (windows: ValueSpan li
             | Some(ValueRepr.Text t) -> " " + Text.quote t
             | _ -> tr lang "（内容は未取得）" " (text not read)"
         withSubj "警告・エラー表示" "alert shown" + content
+    | "busy_start", _ -> tr lang "処理中（待機カーソル）" "busy (wait cursor)"
+    | "busy_end", Some(Payload.Busy(_, Some ms)) -> tr lang $"処理中が終了（{secs ms}秒）" $"no longer busy ({secs ms}s)"
+    | "busy_end", _ -> tr lang "処理中が終了" "no longer busy"
+    | "app_seen", Some(Payload.AppSeen(exe, fileVersion, productVersion, _, _)) ->
+        let v = productVersion |> Option.orElse fileVersion |> Option.map (fun v -> " " + Text.token v) |> Option.defaultValue ""
+        tr lang $"アプリ {exe}{v}" $"application {exe}{v}"
     | "values_on", _ -> tr lang "入力値の記録を開始（ユーザーが許可）" "value recording started (permitted by the user)"
     | "values_off", _ -> tr lang "入力値の記録を終了" "value recording ended"
     | v, _ -> withSubj v v
@@ -689,7 +712,7 @@ let private foregroundTime (c: Ctx) =
         c.all
         |> List.filter (fun e ->
             e.verb = "session_lock" || e.verb = "power_suspend"
-            || (e.verb = "recording_state" && (match e.payload with Some(Payload.Recording((RecordingState.Paused | RecordingState.Stopped), _, _)) -> true | _ -> false)))
+            || (e.verb = "recording_state" && (match e.payload with Some(Payload.Recording(state = (RecordingState.Paused | RecordingState.Stopped))) -> true | _ -> false)))
     let ends = (fgs @ stops) |> List.map (fun e -> e.t) |> List.sort
     fgs
     |> List.map (fun f ->
@@ -793,7 +816,7 @@ let private appsSection (c: Ctx) =
 /// Events shown as recent actions (bookkeeping and noise left out).
 let private shownInRecent (e: Event) =
     match e.verb, e.payload with
-    | ("source_health" | "ime_show" | "ime_hide" | "ime_change" | "focus" | "structure_change" | "enabled_change" | "window_hide" | "window_destroy"), _ -> false
+    | ("source_health" | "app_seen" | "ime_show" | "ime_hide" | "ime_change" | "focus" | "structure_change" | "enabled_change" | "window_hide" | "window_destroy"), _ -> false
     | "app_responsiveness", Some(Payload.Responsiveness(Responsiveness.Responsive, _)) -> false
     | _ -> true
 
@@ -887,7 +910,7 @@ let private dataSection (c: Ctx) =
         let app = appOf d |> Option.map (fun x -> $" ({x})") |> Option.defaultValue ""
         let title, buttons, text =
             match d.payload with
-            | Some(Payload.Dialog(t, _, b, tx, _, _)) -> t |> Option.orElse d.subject.name, b, tx
+            | Some(Payload.Dialog(title = t; buttons = b; text = tx)) -> t |> Option.orElse d.subject.name, b, tx
             | _ -> d.subject.name, [], []
         let t = title |> Option.map Text.quote |> Option.defaultValue (tr c.lang "（無題）" "(untitled)")
         let close = c.all |> List.tryFind (fun e -> e.verb = "dialog_close" && e.seq > d.seq && e.subject.ref = d.subject.ref && d.subject.ref.IsSome)
@@ -1104,7 +1127,7 @@ let private gapsSection (c: Ctx) (input: Input) =
     // pauses, locks, sleep inside the window
     for e in c.win do
         match e.verb, e.payload with
-        | "recording_state", Some(Payload.Recording(RecordingState.Paused, _, _)) ->
+        | "recording_state", Some(Payload.Recording(state = RecordingState.Paused)) ->
             let resumed = c.all |> List.tryFind (fun r -> r.seq > e.seq && r.verb = "recording_state")
             let until = resumed |> Option.map (fun r -> hms r.t) |> Option.defaultValue (tr c.lang "現在" "now")
             add $"gaps.pause.{e.seq}" (tr c.lang $"記録の一時停止 {hms e.t}–{until}（この間は何も記録されていない）" $"Recording paused {hms e.t}–{until} (nothing recorded meanwhile)") (e.seq :: (resumed |> Option.map (fun r -> [ r.seq ]) |> Option.defaultValue [])) 620
@@ -1219,7 +1242,7 @@ let private renderAll (lang: Lang) (header: string list) (sections: Section list
 
 /// Builds the pack. Pure and deterministic.
 let build (input: Input) : Pack =
-    let events = input.events |> List.sortBy (fun e -> e.seq)
+    let events = input.events |> ElementTable.canonicalize input.elements |> List.sortBy (fun e -> e.seq) // aliases of web elements: one ref
     let lang = input.lang
     let tpl = input.template
     let endT = match events with [] -> defaultArg input.now DateTimeOffset.MinValue | _ -> events |> List.map (fun e -> e.t) |> List.max

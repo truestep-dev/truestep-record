@@ -88,7 +88,7 @@ let ``without clipSeq a paste is linked to the last clipboard change, as inferre
         sample ()
         |> List.map (fun e ->
             match e.payload with
-            | Some(Payload.Input(keys, ai, Some _, via, range)) when e.verb = "paste" -> { e with payload = Some(Payload.Input(keys, ai, None, via, range)) }
+            | Some(Payload.Input(keys, ai, Some _, via, range, u, tg)) when e.verb = "paste" -> { e with payload = Some(Payload.Input(keys, ai, None, via, range, u, tg)) }
             | _ -> e)
     let n = build false evs (Target.Seq 15L) |> ok
     let clip = n.from |> List.exactlyOne
@@ -101,7 +101,7 @@ let ``an answer's copy button without a clipboard number links the change right 
         sample ()
         |> List.map (fun e ->
             match e.payload with
-            | Some(Payload.Input(keys, ai, Some _, via, range)) when e.verb = "copy" && ai.IsSome -> { e with payload = Some(Payload.Input(keys, ai, None, via, range)) }
+            | Some(Payload.Input(keys, ai, Some _, via, range, u, tg)) when e.verb = "copy" && ai.IsSome -> { e with payload = Some(Payload.Input(keys, ai, None, via, range, u, tg)) }
             | _ -> e)
     let n = build false evs (Target.Seq 13L) |> ok
     let copy = n.from |> List.exactlyOne
@@ -133,9 +133,9 @@ let ``a copied Excel range is followed at the asked cell's offset`` () =
     let evs =
         [ sheetChange 1L 0. "a.xlsx" "S" "$A$5" None
           sheetChange 2L 1. "a.xlsx" "S" "$A$1" None
-          ev 3L 10. "copy" SubjectKind.Element excel (Some(Payload.Input(Some "Ctrl+C", None, Some 10L, None, range "a.xlsx" "S" "$A$1:$A$10")))
+          ev 3L 10. "copy" SubjectKind.Element excel (Some(Payload.Input(Some "Ctrl+C", None, Some 10L, None, range "a.xlsx" "S" "$A$1:$A$10", None, None)))
           clip 4L 10.1 excel (Some "EXCEL.EXE") [ "CF_UNICODETEXT"; "CF_BITMAP" ] 11L
-          ev 5L 20. "paste" SubjectKind.Element excel (Some(Payload.Input(Some "Ctrl+V", None, Some 11L, None, range "b.xlsx" "T" "$B$1:$B$10")))
+          ev 5L 20. "paste" SubjectKind.Element excel (Some(Payload.Input(Some "Ctrl+V", None, Some 11L, None, range "b.xlsx" "T" "$B$1:$B$10", None, None)))
           sheetChange 6L 20.1 "b.xlsx" "T" "$B$1:$B$10" (Some 5L) ]
     let n = build false evs (Target.Excel(Some "b", Some "T", "B5")) |> ok
     let rec all (n: Node) = [ yield n; for f in n.from do yield! all f ]
@@ -147,7 +147,7 @@ let ``a copied Excel range is followed at the asked cell's offset`` () =
     let small =
         evs |> List.map (fun e ->
             match e.payload with
-            | Some(Payload.Input(k, ai, cs, via, Some r)) when e.verb = "copy" -> { e with payload = Some(Payload.Input(k, ai, cs, via, Some { r with address = Some "$A$1:$A$2" })) }
+            | Some(Payload.Input(k, ai, cs, via, Some r, u, tg)) when e.verb = "copy" -> { e with payload = Some(Payload.Input(k, ai, cs, via, Some { r with address = Some "$A$1:$A$2" }, u, tg)) }
             | _ -> e)
     let n2 = build false small (Target.Excel(Some "b", Some "T", "B5")) |> ok
     Assert.Equal<int64 option list>([ Some 6L; Some 2L ], all n2 |> List.filter (fun x -> x.kind = "value") |> List.map (fun x -> x.seq))
@@ -158,7 +158,7 @@ let ``an update without an owner never matches an arbitrary copy, and an equal-c
     let capture =
         ev 2L 1.5 "screen_capture" SubjectKind.Process None (Some(Payload.ScreenCapture("ScreenClippingHost.exe", "region", None, [], Some 21L, None, None)))
     let evs =
-        [ ev 1L 1. "copy" SubjectKind.Element edge (Some(Payload.Input(Some "Ctrl+C", None, Some 20L, None, None)))
+        [ ev 1L 1. "copy" SubjectKind.Element edge (Some(Payload.Input(Some "Ctrl+C", None, Some 20L, None, None, None, None)))
           capture
           clip 3L 1.6 None (Some "ScreenClippingHost.exe") [ "CF_DIB" ] 21L ]
     let n = build false evs (Target.Seq 3L) |> ok

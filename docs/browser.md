@@ -56,7 +56,7 @@ The digest adds the pages visited and the page alerts / validation errors
 | Direction | one way for events (page → recorder); the only messages towards the extension are the policy and status | the extension cannot be commanded to act; there is no message that makes it click, type, navigate or change the page |
 | Source of truth | the recorder: allowed domains, the value window, pause and JS-dialog observation come from `wintrail record` options or the tray settings; the host passes the policy to the extension on connect and on every change | one place to decide what is recorded, like the application allow list |
 | Default | nothing observed: no content script runs anywhere until a domain is allowed **and** the user granted the extension access to that domain | mirrors the application allow list |
-| Schema | no new fields for ordinary pages: schema 0.2 as it is, with new verbs (an open set) and a new ref prefix `t…` for tabs; AI chats add the `AiTurn` subject and two payloads (additive) | see [Mapping to the event schema](#mapping-to-the-event-schema), [AI chats](#ai-chats) and the open question about a `Page` subject kind |
+| Schema | schema 0.2 with additive changes only: new verbs (an open set), a new ref prefix `t…` for tabs, the replay facts of clicks; AI chats add the `AiTurn` subject and two payloads | see [Mapping to the event schema](#mapping-to-the-event-schema), [AI chats](#ai-chats) and the open question about a `Page` subject kind |
 
 ## Policy: domains, values, pause
 
@@ -118,9 +118,9 @@ polling of the page.
 | Fact | DOM signal | Verb | Notes |
 |---|---|---|---|
 | page shown | content script start (a prerendered page: once it is activated), `pageshow` (back/forward cache), Navigation API `navigatesuccess` / `popstate` / `hashchange` for single-page applications when the reduced URL (path or `#/` route) changes | `navigate` | URL reduced (below); title redacted |
-| tab activated | `chrome.tabs.onActivated`, `chrome.windows.onFocusChanged` (service worker) | `tab_activate` | only for tabs on allowed origins (the extension cannot even read other tabs' URLs: no `tabs` permission) |
+| tab activated | `chrome.tabs.onActivated`, `chrome.windows.onFocusChanged` (service worker) | `tab_activate` | only for tabs on allowed origins (the extension cannot even read other tabs' URLs: no `tabs` permission); `tab_leave` for the reported tab that was in front before (tab id and time; also when the active tab starts loading a site that is not allowed), which the recorder uses for its window ↔ tab mapping and never writes |
 | title changed | `MutationObserver` on `<title>` | `title_change` | redacted like window titles; debounced 1 s |
-| mouse click | `click` with `isTrusted` and `detail ≥ 1`; time = the preceding `pointerdown` on it | `click` (`detail` 1, 3, …), `double_click` (`detail` 2, 4, …: the second press, as the input hook classifies it; the `dblclick` event is not used) | the element is described, not the pointer position |
+| mouse click | `click` with `isTrusted` and `detail ≥ 1`; time = the preceding `pointerdown` on it | `click` (`detail` 1, 3, …), `double_click` (`detail` 2, 4, …: the second press, as the input hook classifies it; the `dblclick` event is not used) | the element is described, not the pointer position; with the [replay facts](#replay-facts-of-a-click) `uniq` and `target` |
 | keyboard activation | `click` with `isTrusted` and `detail = 0` (Enter / Space on a button or link) | `invoke` | the hook already reports the key |
 | submit | `submit` | `submit` | the form, never its fields' values |
 | field changed | `change` | `value_change` (text fields, selects), `toggle_change` (checkbox, radio, `on` / `off`) | value only inside the value window, never for sensitive fields |
@@ -155,7 +155,9 @@ The content script turns the event target into a small description; nothing else
   unmarked name, and the names of links, options, tree items, headings, list items, cells, rows and headers whatever
   their source (also an `aria-label` name), in the event and in the element table.
 * **tag**, **input type**, **id** — the DOM `id` only when it looks stable (no runs of 3 or more digits, no UUID / long
-  hex, not a framework-generated id such as `:r1:`, `ember123`, `mui-…`).
+  hex, not a framework-generated id such as `:r1:`, `ember123`, `mui-…`), with **idCount**: whether another element of
+  the document (or one of its open shadow roots) has the same id (1, or 2 = two or more; left out when it could not be
+  told), and **inShadow** for an element inside a shadow root.
 * **path** — a short stable path of at most 6 steps: the landmarks (`main`, `navigation`, `banner`, `contentinfo`,
   `complementary`, `search`, `region` and `form` with a name), dialogs, tables / grids, tab lists, menus and named
   groups (`fieldset`) above the element, then the element itself. No sibling indexes, no CSS classes.
@@ -283,7 +285,7 @@ whether the adapter recognised the page.
 
 ## Mapping to the event schema
 
-No new fields; schema 0.2 as is.
+Schema 0.2 with additive optional fields only (the replay facts of clicks; [event-schema.md](event-schema.md#replay-facts)).
 
 | Field | Browser events |
 |---|---|
@@ -298,7 +300,7 @@ No new fields; schema 0.2 as is.
 | `subject.path` | an [element path](event-schema.md#element-paths) relative to the page: `/Group[@Name='Order']/Button[@Name='請求書発行']`; step predicates as usual (`@AutomationId` = stable DOM id, else `@Name`) |
 | `subject.url` | the reduced URL (with a reduced `#/` route when the page has one), on every browser event |
 | `before` / `after` | `value_change`: `after` = the value as `Plain` inside the value window (becomes `Text`), else `NotRead`; `toggle_change`: `on` / `off`; `itemstatus_change`: message or `invalid` / `Empty`; `alert_show`: the text inside the window, else `NotRead`; `dialog_open`: the message inside the window; `dialog_close`: `OK` / `Cancel` |
-| `payload` | `Element` (`property`: `value`, `checked`, `aria-invalid`, the role for `alert_show`; `frameworkId`: `DOM`); `Input` for `click`; `Dialog` (`title` = `alert` / `confirm` / `prompt`, `buttons` `["OK"]` or `["OK", "Cancel"]`, `text` empty — the message is `after`, filtered like every page text); none for `navigate` / `tab_activate` |
+| `payload` | `Element` (`property`: `value`, `checked`, `aria-invalid`, the role for `alert_show`; `frameworkId`: `DOM`); `Input` for `click` (with `uniqueness` / `target`, below); `Dialog` (`title` = `alert` / `confirm` / `prompt`, `buttons` `["OK"]` or `["OK", "Cancel"]`, `text` empty — the message is `after`, filtered like every page text); none for `navigate` / `tab_activate` |
 
 New verbs (verbs are an open set; listed in [event-schema.md](event-schema.md#verbs-and-payloads)): `navigate`,
 `tab_activate`, `submit`, `alert_show`, `ai_prompt`, `ai_answer`. Reused: `click`, `double_click`, `invoke`, `focus`,
@@ -316,6 +318,88 @@ with payload `Input` and `aiTurn` = the turn's `a…` ref.
 +12.400 #16 copy    e7 Button "Copy" from a1 (msedge.exe)
 ```
 
+### Replay facts of a click
+
+With each `click` / `double_click` the content script sends two small facts ([event-schema.md](event-schema.md#replay-facts)),
+computed in the page with the same rules as the element's description (`src/replay.ts`):
+
+* **`uniq`** → `uniqueness`: how many elements of the document have the clicked element's role and the same stable id
+  (`automationId`), the same accessible name (`name`, by `describe()`'s naming rules — outside the value window only UI
+  labels name elements, so page data never decides a count), and the same `describe()` path and own predicate (`path`).
+  Counting stops at 2; it looks at the elements of that role only, at most 2000 of them, and the whole scan has at most
+  20 ms, else `uniq` is left out. Only the counts leave the page; the recorder keeps the name count only when the name
+  is a label name the record keeps, and writes the counts with `scope: "page"`.
+* **`target`**: `enabled` (not `:disabled`, no `aria-disabled="true"` on it or an ancestor), `offscreen` (hidden, no
+  layout box, or a box outside the viewport), `readOnly` (value roles: `readonly` / `aria-readonly`), `patterns`: the UI
+  Automation patterns Chromium exposes for the role (`button` / `link` / `menuitem` → `Invoke`; `checkbox` / `switch`
+  → `Toggle`; `radio` / `option` / `tab` → `SelectionItem`; `textbox` → `Value`; `combobox` → `Value`,
+  `ExpandCollapse`; `aria-expanded` → `ExpandCollapse`). `ScrollItem` is not claimed for page elements.
+
+The service worker and the recorder accept only counts 0–2, booleans and known pattern names. `enabledAt` is not
+recorded for page elements (the probe does not observe enabled-state changes).
+
+### One element identity
+
+The same web button is seen twice: by UI Automation (Chromium's accessibility tree, through the input hook's
+`ElementFromPoint`, focus and property events) and by the page (the DOM). Without help it gets two refs (`e12` from UI
+Automation, `e40` from the probe). The recorder makes them one element — **conservatively**: a wrong merge (two
+different elements under one ref) is worse for a replaying consumer than two refs for one element.
+
+* **Paths.** UI Automation paths of web content are rebased onto the page: they start below the page's `Document`,
+  the one directly under Chromium's render widget host window ([event-schema.md](event-schema.md#element-paths)).
+  Browser UI and anything not recognised this way stays window-relative and is never matched.
+* **Which tab a window shows — direct evidence only.** A title is never enough (a tab on a site that is not allowed
+  is unknown to the recorder and can have the same title). A browser window (`w…`) is mapped to a tab only:
+  1. by a click both the input hook (in that window) and the page (in that tab) reported, or
+  2. by the probe's `tab_activate`, `focus` or click in a tab of that browser process within 2 s after that window
+     came to the front (the same switch seen from both sides; compared in time order, after the reorder hold). A link
+     made by a fused click is not replaced this way;
+
+  and only while the window's title shows the tab's title: equal, or followed by one of Chromium's literal suffixes
+  (`" - Google Chrome"`, `" - Microsoft Edge"` also with Edge's zero-width space, optionally after `" and 2 more pages"`
+  / `"、他 2 ページ"`; no profile segment, no other tail). The mapping is dropped when the window's title stops
+  showing the tab's, when the window is destroyed, and on `tab_leave` for that tab: the service worker reports (tab id
+  and time only, not rate-limited, never written) that a reported tab is no longer in front of its window — another
+  tab came to the front (reported or not), or it started loading a site that is not allowed. Every window linked to
+  that tab loses its link. Without a mapping: no tab `topLevelRef`, no matching by id, name or path (a fused click still
+  aliases: it carries both sides itself).
+* **Which page.** The UI Automation element's page `Document` must be named exactly like the tab's title (both
+  redacted alike) — DevTools, side panels and other pages are not.
+* **Which document, at which time.** Per tab the recorder keeps the DOM elements of the last 5 top-level documents
+  the probe reported, each with the time span it was shown (from its first event to the next document's or the next
+  `navigate`). A UI Automation event is compared only with the document the tab showed at the event's time — so a
+  page reported a moment later (events reach the pipeline out of order) cannot be matched with an earlier UI Automation
+  event, and a UI Automation event less than 2 s before the tab's next document started is not matched by id at all
+  (around a page change it may show either page). Elements of iframes are not kept for matching.
+* **The rules that decide**, strongest first:
+  1. a click fused from the hook and the page whose descriptions agree: the same control type, and names both empty
+     or equal (the page's label-only name); never a `Document`, `Pane` or `Window`, nor an unnamed `Group`. This also
+     holds for a click inside an iframe (both sides reported the very same click);
+  2. the same AutomationId (= the stable DOM id) and control type, unique among the document's known elements, and the
+     page said the id is unique in its document: every element description carries `idCount` (1, or 2 = two or
+     more; `querySelectorAll('[id="…"]')` over the document and its open shadow roots, within 5 ms), and an element
+     without it (an older extension, a failed query, the budget exceeded) or inside a shadow root (`inShadow`: its id
+     is unique only there) is not matched by id. **Closed** shadow roots cannot be read by an extension: an id
+     repeated inside one is not counted, so an element of the document whose id is also used inside a closed shadow
+     root can still be counted unique. Such ids are rare (closed roots belong to self-contained widgets), but it is a
+     known limit.
+
+  A rule by the same page-relative path or name exists, but it needs UI Automation's own count of 1 as well, and
+  browsers are not counted on the desktop: **in practice only rules 1 and 2 make aliases.**
+* **Conflicts and re-creation.** A stronger rule replaces a weaker alias. One UI Automation ref matched to two DOM refs
+  by rules of equal strength drops the alias, and both refs are never aliased again. A DOM ref is one DOM node (the
+  extension numbers nodes, a `WeakMap` per document), so a second UI Automation ref for it by a rule at least as strong
+  is Chromium re-creating its accessibility object for the same node: it joins the aliases (both are listed). When the
+  alias table is full (20,000), no new aliases are made.
+* **Canonical ref.** The DOM ref wins. From the moment the match is known, events of either side carry it; the UI
+  Automation ref is kept internally as an ancestor ref, so an `invoke` UI Automation reports for the clicked button is
+  `causeConfidence: sameElement`, and the element table lists it under the DOM entry's `aliases` (the entry is saved
+  again when its aliases change). Events written before the match may still carry the UI Automation ref; exports and
+  context packs map it to the canonical ref with the element table.
+* Fusion, `causedBy`, `target.enabledAt`, lineage and the context pack all read the canonical ref (the stage runs before
+  the privacy filter, the lineage linker and the encoder). Names are compared only as the privacy rules keep them
+  outside the value window: a name taken from page content is never used to match.
+
 ### Fusion with the desktop sources
 
 One physical mouse click is seen twice: by the input hook (button down, element via UI Automation) and by the page
@@ -326,12 +410,15 @@ process owns the window under the pointer), within the 300 ms window, become one
 the oldest on a tie. Input facts are otherwise never merged. Fusion needs the browser's pid: when the host could not
 find the browser process (pid 0), page clicks stay separate from the hook's. The browser's description
 wins (it names the DOM element that was clicked; UI Automation's `ElementFromPoint` on web content is slower and
-coarser); the UI Automation ref is kept as an alias for `causeConfidence`, so the `invoke` that UI Automation reports
-for the same button still counts as `sameElement`. The page's `click` time is the `pointerdown` time, which is what
+coarser); when both descriptions agree, the UI Automation ref becomes an alias of the page's ([One element
+identity](#one-element-identity)), so the `invoke` that UI Automation reports for the same button carries the page's
+ref and counts as `sameElement`. The
+page's replay facts (`uniqueness`, `target`) win over the hook's. The page's `click` time is the `pointerdown` time, which is what
 the hook records too.
 
-Other facts stay separate when both sides report them: their subjects differ (a UI Automation `focus` on `e12` and a
-DOM `focus` on `e40`), and Chromium's own accessibility events are mostly filtered as noise already.
+Other facts stay separate events when both sides report them (a UI Automation `focus` and a DOM `focus` are two
+reports), but once the elements are matched they carry the same ref; Chromium's own accessibility events are mostly
+filtered as noise already.
 
 ### Clock and ordering
 

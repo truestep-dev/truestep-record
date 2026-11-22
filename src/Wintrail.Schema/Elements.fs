@@ -48,7 +48,11 @@ type ElementEntry =
       durableRef: DurableRef
       descriptor: ElementDescriptor
       firstSeq: int64
-      lastSeq: int64 }
+      lastSeq: int64
+      /// Other refs of the same element: a web element seen both through UI Automation (Chromium's accessibility tree)
+      /// and through the browser probe (DOM) is one element; the canonical entry (the DOM one) lists the other refs.
+      /// Events use the canonical ref from the moment the match is known (earlier events may carry an alias).
+      aliases: string list option }
 
 /// `elements.json` next to `events.jsonl`.
 type ElementTable =
@@ -64,3 +68,27 @@ module ElementTable =
 
     let tryFind (localRef: string) (table: ElementTable) =
         table.elements |> List.tryFind (fun e -> e.ref = localRef)
+
+    /// The entry of a ref, also when the ref is an alias of another entry (then the canonical entry is returned).
+    let tryFindCanonical (localRef: string) (table: ElementTable) =
+        match tryFind localRef table with
+        | Some e -> Some e
+        | None ->
+            table.elements
+            |> List.tryFind (fun e -> e.aliases |> Option.exists (List.contains localRef))
+
+    /// Events with element refs as the table names them: a ref that is only an alias of another entry is replaced by
+    /// the canonical ref (`tryFindCanonical`), so one element reads as one ref (exports, context packs).
+    let canonicalize (table: ElementTable option) (events: Event list) =
+        match table with
+        | Some t when t.elements |> List.exists (fun x -> x.aliases.IsSome) ->
+            let canonical (r: string) =
+                match tryFind r t with
+                | Some _ -> r
+                | None -> tryFindCanonical r t |> Option.map (fun x -> x.ref) |> Option.defaultValue r
+            events
+            |> List.map (fun e ->
+                match e.subject.ref with
+                | Some r when r.StartsWith "e" && canonical r <> r -> { e with subject = { e.subject with ref = Some(canonical r) } }
+                | _ -> e)
+        | _ -> events

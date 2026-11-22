@@ -132,6 +132,7 @@ public sealed class InputSource(DesktopContext context) : ISource
             await stop.CancelAsync().ConfigureAwait(false);
             consumer.Join(TimeSpan.FromSeconds(3));
             Health.Detail = Stats(worker);
+            _counter?.Dispose();
         }
     }
 
@@ -397,10 +398,15 @@ public sealed class InputSource(DesktopContext context) : ISource
         var topClass = Win.ClassName(top);
         var topRef = context.Refs.TopLevel(top, topClass);
         RawSubject subject;
+        System.Text.Json.Nodes.JsonObject? target = null, uniqueness = null;
         if (res != null && res.Info.Pid == pid)
         {
             subject = DesktopEvents.ElementSubject(res.Info, context.Refs, topRef, exe, topClass, app?.Title) with { AncestorRefs = [.. res.Inner, .. res.Ancestors] };
             context.Refs.NoteTopLevel(subject.Ref!, top);
+            target = TargetFacts.Of(res.Info);
+            (uniqueness, var countPartial) = CountUniqueness(res, subject, pid, top, exe!);
+            partial ??= countPartial;
+            if (context.Refs.PathOf(subject.Ref!) is { } indexed) subject = subject with { Path = indexed }; // sibling indexes learned while counting
         }
         else subject = WindowSubject(top);
         return new RawEvent(SourceNames.Input, t, verb, subject)
@@ -408,9 +414,45 @@ public sealed class InputSource(DesktopContext context) : ISource
             App = app == null ? null : app with { Tech = AppTechMap.Classify(topClass, res?.Info.FrameworkId) },
             AlsoFrom = res != null ? [SourceNames.Uia] : [],
             PartialReason = partial,
-            Payload = DesktopEvents.InputPayload(null),
+            Payload = ReplayFacts.WithFacts(DesktopEvents.InputPayload(null), uniqueness, target),
         };
     }
+
+    /// <summary>Applications whose in-process UI Automation providers are known to be heavy: their walk reads fewer
+    /// elements (a small container only).</summary>
+    internal static readonly IReadOnlySet<string> HeavyProviders = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "WINWORD.EXE", "devenv.exe", "POWERPNT.EXE", "OUTLOOK.EXE" };
+
+    /// <summary>
+    /// W1 <c>uniqueness</c> of a clicked element (docs/event-schema.md#replay-facts): a bounded walk around the element
+    /// (<see cref="ScopeCounter"/>) on its own worker with a short timeout. Not counted: when turned off; in browsers
+    /// (the page counts web content itself; browser UI is not counted); for a slow application or one where counting
+    /// timed out within the backoff; while an earlier count is still stuck in a provider (requests are dropped, threads
+    /// never pile up). On a timeout the click carries no <c>uniqueness</c> and <c>partialReason</c> =
+    /// <c>uniqueness_timeout</c>. The name is counted only when it is the name the record keeps (redaction leaves it
+    /// as it is).
+    /// </summary>
+    private (System.Text.Json.Nodes.JsonObject? counts, string? partial) CountUniqueness(Resolved res, RawSubject subject, int pid, nint top, string exe)
+    {
+        var now = context.Clock();
+        if (!_opt.CountUniqueness || res.Live is not Interop.UIAutomationClient.IUIAutomationElement live || subject.Ref is not { } r) return (null, null);
+        if (ValuePolicy.IsBrowser(exe) || !context.MayCount(pid, now) || context.Ping.IsSlow(pid, now)) return (null, null);
+        var counter = _counter ??= new UiaWorker("uniqueness", _opt.UniquenessTimeout);
+        if (counter.Stuck) return (null, null);
+        var path = context.Refs.Describe(r)?.Path;
+        var info = res.Info;
+        var name = ReplayFacts.KeptName(subject.Name);
+        int max = HeavyProviders.Contains(Path.GetFileName(exe)) ? _opt.UniquenessMaxNodes / 3 : _opt.UniquenessMaxNodes;
+        if (!counter.TryRun(c => Uia.Uniqueness(c, live, info, name, top, path, max), out var u, out var err, _opt.UniquenessTimeout))
+        {
+            if (err == "uia_timeout") context.CountTimedOut(pid, now);
+            return (null, err == "uia_timeout" ? "uniqueness_timeout" : null);
+        }
+        if (u == null) return (null, null); // too big even for the parent's subtree, or the window was not reached
+        if (u.IndexedPath != null) context.Refs.SetPath(r, u.IndexedPath, context.Refs.WebRootOf(r));
+        return (ReplayFacts.Uniqueness(u.AutomationId, u.Name, u.Path, u.Scope), null);
+    }
+
+    private UiaWorker? _counter;
 
     // ------------------------------------------------------------------ screen captures (docs/lineage.md#screen-captures)
 
