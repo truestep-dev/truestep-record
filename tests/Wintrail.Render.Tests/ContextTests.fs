@@ -399,3 +399,9 @@ let ``the focus of another application is not the current focus`` () =
     let edgeFg = { fg with app = edge; subject = { fg.subject with ref = Some "w54"; name = Some "Orders - Edge" } }
     Assert.Single(focusItems (now (evs @ [ edgeFg; focusIn (last.seq + 2L) edge "Amount" "t1" ]))) |> ignore
     Assert.Empty(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) edge "Amount" "t1" ])))      // Notepad in front
+    // two windows of the browser: a page focus from before the other window came to the front is not the current one
+    let edgeFg2 seq = { edgeFg with seq = seq; subject = { edgeFg.subject with ref = Some "w55" } }
+    let pageFocus = focusIn (last.seq + 2L) edge "Amount" "t1"
+    Assert.Empty(focusItems (now (evs @ [ edgeFg; pageFocus; edgeFg2 (last.seq + 3L) ])))
+    let refocused = { pageFocus with seq = last.seq + 4L }
+    Assert.Single(focusItems (now (evs @ [ edgeFg; pageFocus; edgeFg2 (last.seq + 3L); refocused ]))) |> ignore

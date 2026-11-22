@@ -624,10 +624,18 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
         | None -> true
         | Some g ->
             match f.subject.topLevelRef, g.subject.ref with
-            // a web page's element lives in a tab (`t…`), not in a window: it is in front when its browser process is
+            // a web page's element lives in a tab (`t…`), not in a window (the events do not say which window shows which
+            // tab): it is in front when its browser process is, and the focus was reported after that window came to the
+            // front — or the browser has no other window (a page focus happens only in the window in front)
             | Some top, Some _ when top.StartsWith "t" ->
                 match g.app, f.app with
-                | Some fg, Some a -> a.pid = fg.pid
+                | Some fg, Some a when a.pid = fg.pid ->
+                    let windows =
+                        c.all
+                        |> List.filter (fun e -> e.verb = "foreground" && e.app |> Option.exists (fun x -> x.pid = fg.pid))
+                        |> List.choose (fun e -> e.subject.ref)
+                        |> List.distinct
+                    f.seq > g.seq || windows.Length <= 1
                 | _ -> false
             | Some top, Some fg -> top = fg
             | _ ->
