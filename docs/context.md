@@ -96,6 +96,10 @@ out. The pack says how many items you left out, never which.
 `--budget` (tokens, estimated like the other text views: about 4 characters per token, one per CJK character;
 default 4000 in the CLI and the tray, 3000 for MCP, 0 = unlimited). Items are dropped lightest first — by the
 template's section weights, older recent actions before newer ones — and each section says how many were left out.
+A foreground capture you asked for ([below](#the-window-in-front)) is never dropped: once the items of lighter
+sections are gone, it is shortened instead — the outer levels of the window first (its panes, toolbars and groups
+before what is nested in them), at least 15 elements, and a line says how many elements were left out — and only
+then are the other items dropped. You can still leave it out yourself.
 
 ## The window in front
 
@@ -103,7 +107,7 @@ On request (tray: *Include the contents of the window in front*; CLI: `--capture
 UI structure of one window **at that moment**: control types, labels and automation ids, as an indented list.
 
 * **Which window.** In the tray, the window that was in front when you opened the tray menu (by the time you click
-  *Create*, the dialog itself is in front). In the CLI, the window just behind the terminal (the first visible, titled
+  *Create*, the dialog itself is in front; wintrail's own windows are never read). In the CLI, the window just behind the terminal (the first visible, titled
   window in z-order that is not the terminal, the shell's taskbar or desktop, a tool window or a hidden one). The
   dialog and the CLI show which window it is (application and title, redacted like recorded titles).
 * **Which applications.** Only applications allowed for recording (tray: its settings; CLI: `--allow`, else the list
