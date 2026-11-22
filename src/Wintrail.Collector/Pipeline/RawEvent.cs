@@ -55,6 +55,8 @@ public sealed record RawSubject(string Kind)
     /// <summary>Browser probe: how many elements of the page have this element's id (1, or 2 = two or more), as the
     /// extension reports it with every element. Not written.</summary>
     public int? IdCount { get; init; }
+    /// <summary>Browser probe: the element is inside a shadow root (its id is unique only there). Not written.</summary>
+    public bool InShadow { get; init; }
 
     /// <summary>A UI Automation element of web content in a browser window: its path is page-relative (below the
     /// Document element). Not written; <see cref="ElementAliases"/> matches it with the browser probe's element.</summary>

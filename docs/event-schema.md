@@ -200,7 +200,9 @@ Keyed hashes (`promptHash`, `conversationHash`, `nameHash`) are 32 lowercase hex
   (`/Group[@AutomationId='invoiceForm']/Button[@AutomationId='issue']`). The `Document` itself has the empty path. An
   iframe's `Document` (or an embedded viewer's) below it stays a step of the path. Browser UI (address bar, tab strip,
   menus), and anything whose page root is not recognised this way, stays window-relative. Such elements' `topLevelRef`
-  is the tab (`t…`) when the window maps to exactly one tab ([browser.md](browser.md#one-element-identity)).
+  is the tab (`t…`) when there is direct evidence of the tab the window shows (a click both sides reported, or the
+  tab coming to the front while the window was in front; [browser.md](browser.md#one-element-identity)), else the
+  window.
 * Each step is the UIA ControlType name with at most one predicate, by preference: `[@AutomationId='…']`, else
   `[@Name='…']`, else the **1-based** index among siblings of the same ControlType (`[2]` = the second), else none.
   Empty AutomationId / Name count as absent.

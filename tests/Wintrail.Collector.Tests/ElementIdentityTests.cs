@@ -99,28 +99,109 @@ public class ElementIdentityTests
     // ---- which tab a browser window shows ----
 
     [Theory]
-    [InlineData("受注一覧 - 受注管理", "t1")]
-    [InlineData("受注一覧 - 受注管理 - Microsoft Edge", "t1")]
-    [InlineData("受注一覧 - 受注管理 - Microsoft\u200b Edge", "t1")]  // Edge's zero-width space
-    [InlineData("受注一覧 - 受注管理 - Profile 1 - Microsoft Edge", null)] // a profile segment is not known: no mapping
-    [InlineData("受注一覧 - 受注管理 - anything", null)]               // not a browser suffix
-    [InlineData("受注一覧 - 受注管理 and 2 more pages - Microsoft Edge", "t1")]
-    [InlineData("受注一覧 - 受注管理、他 2 ページ - Microsoft Edge", "t1")]
-    [InlineData("受注 1234567 - 受注管理 - Google Chrome", "t2")]  // compared redacted, like the recorded title
-    [InlineData("受注一覧 - 受注管理X - Microsoft Edge", null)]   // a prefix is not a match
-    [InlineData("Orders - Microsoft Edge", null)]                 // two tabs have that title: ambiguous
-    [InlineData("Settings - Microsoft Edge", null)]
-    [InlineData(null, null)]                                      // no window title: no guess
-    [InlineData("", null)]
-    public void WindowsAreMappedToExactlyOneTabByTitle(string? windowTitle, string? tab)
+    [InlineData("受注一覧 - 受注管理", true)]
+    [InlineData("受注一覧 - 受注管理 - Microsoft Edge", true)]
+    [InlineData("受注一覧 - 受注管理 - Microsoft\u200b Edge", true)]   // Edge's zero-width space
+    [InlineData("受注一覧 - 受注管理 - Google Chrome", true)]
+    [InlineData("受注一覧 - 受注管理 and 2 more pages - Microsoft Edge", true)]
+    [InlineData("受注一覧 - 受注管理、他 2 ページ - Microsoft Edge", true)]
+    [InlineData("受注一覧 - 受注管理 - Profile 1 - Microsoft Edge", false)] // a profile segment is not known
+    [InlineData("受注一覧 - 受注管理 - anything", false)]               // not a browser suffix
+    [InlineData("受注一覧 - 受注管理X - Microsoft Edge", false)]        // a prefix is not a match
+    [InlineData("Settings - Microsoft Edge", false)]
+    public void AWindowTitleShowsAPageTitleOnlyWithLiteralBrowserSuffixes(string windowTitle, bool shows)
     {
-        var tabs = new BrowserTabs();
-        tabs.Note(6120, "t1", "受注一覧 - 受注管理", T0, activated: true);
-        tabs.Note(6120, "t2", PageTitle, T0.AddSeconds(5));
-        tabs.Note(6120, "t3", "Orders", T0.AddSeconds(6));
-        tabs.Note(6120, "t4", "Orders", T0.AddSeconds(7));
-        tabs.Note(7000, "t5", "Settings", T0.AddSeconds(9));
-        Assert.Equal(tab, tabs.TabFor(6120, windowTitle));
+        Assert.Equal(shows, BrowserTabs.TitleMatches(windowTitle, "受注一覧 - 受注管理"));
+        Assert.True(BrowserTabs.TitleMatches("受注 1234567 - 受注管理 - Google Chrome", PageTitle)); // compared redacted
+    }
+
+    private static FusedEvent Foreground(string window = "w9", string title = "受注 1234567 - 受注管理 - Microsoft Edge", double at = -3) =>
+        new(new RawEvent(SourceNames.WinEvent, T0.AddSeconds(at), "foreground", new RawSubject("Window") { Ref = window, Name = title }) { App = EdgeWindow with { Title = title } },
+            [SourceNames.WinEvent], 1);
+
+    private static FusedEvent Fused(RawEvent e) => new(e, [e.Source], 1);
+
+    private static RawEvent TabLeave(double at) =>
+        new(SourceNames.Browser, T0.AddSeconds(at), "tab_leave", new RawSubject("Window")) { App = Edge with { Title = null } };
+
+    [Fact]
+    public void ATitleAloneNeverMapsAWindowToATab()
+    {
+        // the tab's title matches the window, but nothing says the window shows that tab (another tab with the same
+        // title on a site that is not allowed could be in front): no tab, no matching
+        var a = new ElementAliases(new Catalog().Web("e4"));
+        a.Learn(Tab());
+        a.Learn(Dom("click"));
+        var invoke = a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath));
+        Assert.Equal(("e4", "w9"), (invoke.Event.Subject.Ref, invoke.Event.Subject.TopLevelRef));
+        Assert.Null(a.TabOfWindow("w9"));
+    }
+
+    [Fact]
+    public void ATabThatCameToTheFrontWhileTheWindowWasInFrontMapsIt()
+    {
+        var a = new ElementAliases(new Catalog().Web("e4"));
+        a.Learn(Tab());
+        a.Apply(Foreground());
+        a.Apply(Fused(Tab()));
+        Assert.Equal("t1", a.TabOfWindow("w9"));
+        // a tab the probe does not report comes to the front (same title or not): the mapping is gone
+        a.Apply(Fused(TabLeave(-1)));
+        Assert.Null(a.TabOfWindow("w9"));
+        // a tab_activate while another application's window is in front maps nothing
+        var b = new ElementAliases(new Catalog().Web("e4"));
+        b.Learn(Tab());
+        b.Apply(new FusedEvent(new RawEvent(SourceNames.WinEvent, T0.AddSeconds(-4), "foreground", new RawSubject("Window") { Ref = "w2", Name = "Excel" }) { App = new RawApp(99, "EXCEL.EXE", "Excel") }, [SourceNames.WinEvent], 1));
+        b.Apply(Fused(Tab()));
+        Assert.Null(b.TabOfWindow("w2"));
+        // the window's title must show the tab's title as well
+        var c = new ElementAliases(new Catalog().Web("e4"));
+        c.Learn(Tab());
+        c.Apply(Foreground(title: "Other page - Microsoft Edge"));
+        c.Apply(Fused(Tab()));
+        Assert.Null(c.TabOfWindow("w9"));
+    }
+
+    [Fact]
+    public void AFusedClickMapsTheHooksWindowToThePagesTab()
+    {
+        var a = new ElementAliases(new Catalog().Web("e8"));
+        a.Learn(Tab());
+        a.Apply(Foreground(at: -10));                                  // the window and its title, nothing about tabs
+        var click = Dom("click");
+        a.Learn(click);
+        a.Apply(new FusedEvent(click with { Subject = click.Subject with { FusedWith = new RawSubject("Element") { Ref = "e4", TopLevelRef = "w9", ControlType = "Button", Name = "請求書発行" } } },
+            [SourceNames.Browser, SourceNames.Input], 1));
+        Assert.Equal("t1", a.TabOfWindow("w9"));
+        // and the id rule works for the window's other UIA elements now
+        a.Learn(Dom("focus", "e6", "Other", "other", "/Button[@AutomationId='other']"));
+        Assert.Equal("e6", a.Apply(Uia("focus", "e8", "Other", "other", "/Button[@AutomationId='other']")).Event.Subject.Ref);
+    }
+
+    [Fact]
+    public void AWindowWhoseTitleNoLongerShowsTheTabLosesTheMapping()
+    {
+        var a = Learned(new Catalog().Web("e4"), Dom("click"));
+        var other = Uia("invoke", "e4", "請求書発行", "issue", IssuePath);
+        other = other with { Event = other.Event with { App = EdgeWindow with { Title = "Settings - Microsoft Edge" } } };
+        Assert.Equal(("e4", "w9"), (a.Apply(other).Event.Subject.Ref, a.Apply(other).Event.Subject.TopLevelRef));
+        Assert.Null(a.TabOfWindow("w9"));
+    }
+
+    [Fact]
+    public void AroundAPageChangeNoIdMatching()
+    {
+        // the next document started 1 s after the UIA event: it may already show the new page
+        var a = Learned(new Catalog().Web("e4"), Dom("click", doc: "d1"), Dom("focus", "e9", doc: "d2", at: 1));
+        Assert.Equal("e4", a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath, ms: 50)).Event.Subject.Ref);
+    }
+
+    [Fact]
+    public void AnElementInsideAShadowRootIsNotMatchedById()
+    {
+        var shadow = Dom("click");
+        var a = Learned(new Catalog().Web("e4"), shadow with { Subject = shadow.Subject with { InShadow = true } });
+        Assert.Equal("e4", a.Apply(Uia("invoke", "e4", "請求書発行", "issue", IssuePath)).Event.Subject.Ref);
     }
 
     // ---- aliasing ----
@@ -164,10 +245,14 @@ public class ElementIdentityTests
         public ElementDescription? Describe(string localRef) => Map.GetValueOrDefault(localRef);
     }
 
+    /// <summary>An identity that knows the tab and, by direct evidence (the tab came to the front while the browser
+    /// window w9 was in front), that w9 shows it.</summary>
     private static ElementAliases Learned(Catalog catalog, params RawEvent[] dom)
     {
         var a = new ElementAliases(catalog);
         a.Learn(Tab());
+        a.Apply(Foreground());
+        a.Apply(Fused(Tab()));
         foreach (var e in dom) a.Learn(e);
         return a;
     }
@@ -355,7 +440,9 @@ public class ElementIdentityTests
         var saved = new List<Wintrail.Schema.ElementEntry>();
         var events = new List<RawEvent>
         {
+            Foreground().Event,
             Tab() with { Subject = Tab().Subject with { Url = "https://orders.example.com/orders/:id" } },
+            TabLeave(-0.5) with { Time = T0.AddSeconds(-4) },        // internal: never written
             Dom("click", payload: ClickWith(id: 1, name: 1, path: 1)),
             // the catalog knows e4 is the page's content; the event itself does not say so (a UIA subscription event)
             new(SourceNames.Uia, T0.AddMilliseconds(40), "invoke", new RawSubject("Element") { Ref = "e4", TopLevelRef = "w9", ControlType = "Button", AutomationId = "issue" }) { App = EdgeWindow },
@@ -378,6 +465,7 @@ public class ElementIdentityTests
         Assert.Equal((long)click["seq"]!, (long)invoke["causedBy"]!);
         Assert.Equal("sameElement", (string?)invoke["causeConfidence"]);
         foreach (var l in lines) Assert.Empty(Repo.SchemaErrors(l));
+        Assert.DoesNotContain(lines, l => (string?)l["verb"] == "tab_leave");
         Assert.Contains(saved, e => e.@ref == "e5" && e.aliases != null && e.aliases.Value.Contains("e4"));
         Assert.DoesNotContain(saved, e => e.@ref == "e4");     // never written under its own ref
     }

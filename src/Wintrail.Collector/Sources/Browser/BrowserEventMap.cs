@@ -23,10 +23,13 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
     /// <summary>Where the raw titles of AI-chat tabs go (in memory only; see <see cref="Lineage.AiTabTitles"/>).</summary>
     public Lineage.AiTabTitles? AiTitles { get; init; }
 
+    /// <summary>The service worker's "a tab the probe does not report is in front" (internal: not written).</summary>
+    public const string TabLeave = "tab_leave";
+
     public static readonly IReadOnlySet<string> Verbs = new HashSet<string>
     {
         "navigate", "tab_activate", "title_change", "click", "double_click", "invoke", "submit", "value_change", "toggle_change", "focus",
-        "itemstatus_change", "alert_show", "dialog_open", "dialog_close", "ai_prompt", "ai_answer", "copy",
+        "itemstatus_change", "alert_show", "dialog_open", "dialog_close", "ai_prompt", "ai_answer", "copy", "tab_leave",
     };
 
     /// <summary>Prompt kinds of the keyword classifier (shared/prompt-kinds.json); anything else becomes <c>other</c>.</summary>
@@ -62,6 +65,16 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
     {
         var verb = Str(ev["verb"], 40);
         if (verb == null || !Verbs.Contains(verb)) return null;
+        if (verb == TabLeave)
+        {
+            // a tab the probe does not report came to the front: no URL, no title, no tab ref — only for the recorder's
+            // window ↔ tab mapping (ElementAliases); never written
+            if (Num(ev["tab"]) is null) return null;
+            return new RawEvent(SourceNames.Browser, TimeOf(ev["t"], clock()).time, TabLeave, new RawSubject("Window"))
+            {
+                App = new RawApp(client.Pid, client.Exe, null, "Chromium"),
+            };
+        }
         var url = UrlReducer.Reduce(Str(ev["url"], 4096));
         if (url == null || !domains.AllowsUrl(url)) return null;
         if (Num(ev["tab"]) is not { } tab) return null;
@@ -254,7 +267,9 @@ public sealed class BrowserEventMap(RefRegistry refs, DomainList domains, Func<D
         return new RawSubject("Element")
         {
             Ref = r, TopLevelRef = tabRef, Name = name, ControlType = controlType, AutomationId = id,
-            IdCount = id != null && Num(el["idCount"]) is { } ic and (1 or 2) ? (int)ic : null,
+            // the page's id count; an element inside a shadow root has an id unique only there: never matched by id
+            InShadow = Bool(el["inShadow"]) == true,
+            IdCount = id != null && Bool(el["inShadow"]) != true && Num(el["idCount"]) is { } ic and (1 or 2) ? (int)ic : null,
             Path = PathStepInfo.Render(steps), Url = url,
             HasContentNames = hasContent, LabelOnlyName = hasContent ? labelName : null, LabelOnlyPath = hasContent ? labelPath : null,
         };

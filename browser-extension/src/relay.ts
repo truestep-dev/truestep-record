@@ -100,6 +100,7 @@ function element(v: unknown): ElementDesc | undefined {
   if (id) {
     d.id = redact(id);
     if (o.idCount === 1 || o.idCount === 2) d.idCount = o.idCount;
+    if (o.inShadow === true) d.inShadow = true;
   }
   if (o.sensitive === true) d.sensitive = true;
   return d;

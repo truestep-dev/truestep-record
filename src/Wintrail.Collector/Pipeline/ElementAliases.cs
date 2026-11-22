@@ -4,13 +4,11 @@ using System.Text.RegularExpressions;
 namespace Wintrail.Collector.Pipeline;
 
 /// <summary>
-/// Which browser tab a browser window shows, from the browser probe's events (docs/browser.md#one-element-identity).
-/// Conservative: a window is mapped to a tab only when exactly one tab of that browser process has a title that is the
-/// window's title, or the window's title followed by one of Chromium's literal suffixes (" - Google Chrome",
-/// " - Microsoft Edge", " and 2 more pages - Microsoft Edge", "、他 2 ページ - Microsoft Edge"; not a profile segment).
-/// Two tabs with that title (in one window or in two), or a window without a title: no mapping. Only tabs the probe
-/// reported are known (tabs of sites that are not allowed are not); the page's own name (<see cref="ElementAliases"/>)
-/// is the second check. Single-threaded (pipeline consumer).
+/// The browser probe's tabs and their titles (as recorded: redacted), per browser process, and the title rule: a window
+/// title shows a page title when it is equal, or the page title followed by one of Chromium's literal suffixes
+/// (" - Google Chrome", " - Microsoft Edge", " and 2 more pages - Microsoft Edge", "、他 2 ページ - Microsoft Edge"; not
+/// a profile segment). The title is a required check but never the evidence of which tab a window shows
+/// (<see cref="ElementAliases"/> maps windows from direct evidence). Single-threaded (pipeline consumer).
 /// </summary>
 public sealed partial class BrowserTabs
 {
@@ -41,15 +39,6 @@ public sealed partial class BrowserTabs
     /// <summary>The recorded title of a tab, or null.</summary>
     public string? TitleOf(int pid, string tabRef) =>
         _tabs.TryGetValue(pid, out var list) ? list.FirstOrDefault(x => x.Ref == tabRef)?.Title : null;
-
-    /// <summary>The tab a window of process <paramref name="pid"/> titled <paramref name="windowTitle"/> shows, or null
-    /// when that cannot be told for certain.</summary>
-    public string? TabFor(int pid, string? windowTitle)
-    {
-        if (string.IsNullOrEmpty(windowTitle) || !_tabs.TryGetValue(pid, out var list)) return null;
-        var found = list.Where(x => !string.IsNullOrEmpty(x.Title) && TitleMatches(windowTitle, x.Title)).Take(2).ToList();
-        return found.Count == 1 ? found[0].Ref : null;
-    }
 
     /// <summary>The window title shows this page title: equal, or the title followed by a Chromium window-title suffix.
     /// The page title was redacted like every title (7+ digit runs, e-mail addresses): the raw window title is compared
@@ -83,7 +72,8 @@ public sealed partial class BrowserTabs
 /// event is compared only with the document its tab showed at the event's time. Elements of iframes are not kept.</item>
 /// <item>A UI Automation element is a candidate only when it is certainly the page's web content: its path is relative
 /// to the tab's top-level document (<see cref="ElementDescription.WebContent"/>, not inside an iframe), that
-/// document's name is the tab's title, and the window maps to exactly one tab (<see cref="BrowserTabs"/>).</item>
+/// document's name is the tab's title, and there is direct evidence of the tab its window shows (a fused click, or the
+/// tab coming to the front while the window was in front; the title must match as well, but is never enough).</item>
 /// <item>Rules, strongest first: a click fused from the hook and the page whose two descriptions agree (same control
 /// type; names both empty or equal; never a Document / Pane / Window or an unnamed Group); the same AutomationId (=
 /// stable DOM id) and control type, unique among the document's elements, and the page said the id is unique in its
@@ -189,7 +179,7 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         var dom = new DomElement(r, s.ControlType, s.AutomationId,
             s.HasContentNames ? s.LabelOnlyName : s.Name,
             s.HasContentNames ? s.LabelOnlyPath : s.Path,
-            MaxCount(s.IdCount, Int(u?["automationId"]), old?.PageIdCount), Int(u?["name"]) ?? old?.PageNameCount, Int(u?["path"]) ?? old?.PagePathCount);
+            s.InShadow ? null : MaxCount(s.IdCount, Int(u?["automationId"]), old?.PageIdCount), Int(u?["name"]) ?? old?.PageNameCount, Int(u?["path"]) ?? old?.PagePathCount);
         page.Elements.RemoveAll(x => x.Ref == r);
         page.Elements.Add(dom);
         if (page.Elements.Count > MaxElementsPerDocument) page.Elements.RemoveAt(0);
@@ -200,9 +190,81 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
 
     private static int? Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
 
+    // ---- which tab a browser window shows: direct evidence only ----
+
+    private readonly Dictionary<string, string> _windowTab = [];
+    private readonly Dictionary<string, string> _windowTitle = [];
+    private (string window, int pid)? _foreground;
+
+    /// <summary>The window ↔ tab mappings made so far (tests, health).</summary>
+    public string? TabOfWindow(string windowRef) => _windowTab.GetValueOrDefault(windowRef);
+
+    /// <summary>
+    /// Evidence about which tab a browser window shows, from events in time order. Title equality is required but never
+    /// enough: a window is mapped to a tab only (a) by a click the hook (in that window) and the page (in that tab) both
+    /// reported, or (b) by the probe's <c>tab_activate</c> / <c>focus</c> / click in a tab of the browser process whose
+    /// window is in front at that moment. A <c>tab_leave</c> (a tab the probe does not report came to the front), the
+    /// window's destruction, or its title no longer matching the tab's title drop the mapping.
+    /// </summary>
+    private void Observe(FusedEvent f)
+    {
+        var e = f.Event;
+        var s = e.Subject;
+        if (s.Ref is { } w && (s.Kind is "Window" or "Dialog") && e.Source != SourceNames.Browser)
+        {
+            if (!string.IsNullOrEmpty(s.Name)) Remember(_windowTitle, w, s.Name);
+            if (e.Verb == "foreground" && e.App is { } fa) _foreground = (w, fa.Pid);
+            if (e.Verb == "window_destroy") { _windowTab.Remove(w); _windowTitle.Remove(w); }
+        }
+        if ((e.Source != SourceNames.Browser && !f.Sources.Contains(SourceNames.Browser)) || e.App is not { } app) return;
+        if (e.Verb == Sources.Browser.BrowserEventMap.TabLeave)
+        {
+            if (_foreground is { } fg && fg.pid == app.Pid) _windowTab.Remove(fg.window);
+            return;
+        }
+        if (TabOf(s) is not { } tab) return;
+        // (a) a click both sides reported: the hook's window shows the page's tab
+        if (s.FusedWith?.TopLevelRef is { } hookWindow && hookWindow.StartsWith('w')) Map(hookWindow, tab, app.Pid);
+        // (b) the tab came to the front, or the user acted in it, while a window of that browser was in front
+        else if (e.Verb is "tab_activate" or "focus" or "click" or "double_click" && _foreground is { } fg && fg.pid == app.Pid && fg.window.StartsWith('w'))
+            Map(fg.window, tab, app.Pid);
+    }
+
+    private void Map(string window, string tab, int pid)
+    {
+        // the title is required as well: the window's title must show the tab's
+        if (_windowTitle.GetValueOrDefault(window) is { } wt && _tabs.TitleOf(pid, tab) is { Length: > 0 } tt && BrowserTabs.TitleMatches(wt, tt))
+            Remember(_windowTab, window, tab);
+        else _windowTab.Remove(window);
+    }
+
+    private static void Remember(Dictionary<string, string> d, string key, string value)
+    {
+        if (d.Count > 4096 && !d.ContainsKey(key)) d.Clear();
+        d[key] = value;
+    }
+
+    /// <summary>The tab a window shows by direct evidence, while the window's title (as the event saw it) still shows
+    /// the tab's title; else null (and the mapping is dropped when the title no longer matches).</summary>
+    private string? WindowTab(string? window, RawApp app)
+    {
+        if (window == null || !_windowTab.TryGetValue(window, out var tab)) return null;
+        var title = app.Title ?? _windowTitle.GetValueOrDefault(window);
+        if (title != null && _tabs.TitleOf(app.Pid, tab) is { Length: > 0 } tt && BrowserTabs.TitleMatches(title, tt)) return tab;
+        _windowTab.Remove(window);
+        return null;
+    }
+
+    /// <summary>A new document of the tab started within 2 s after <paramref name="t"/>: around a page change the UI
+    /// Automation side may still show the old page or already the new one — no id matching then. (Applied after the
+    /// reorder hold, so a document reported up to then is known.)</summary>
+    private bool DocumentChangesAround(string tab, DateTimeOffset t) =>
+        _dom.TryGetValue(tab, out var spans) && spans.Any(x => x.Start > t && x.Start <= t + TimeSpan.FromSeconds(2));
+
     /// <summary>Applies the identity to a fused event about to be written.</summary>
     public FusedEvent Apply(FusedEvent f)
     {
+        Observe(f);
         var e = f.Event;
         var s = e.Subject;
         if (s.Kind != "Element" || s.Ref is not { } r || !r.StartsWith('e')) return f;
@@ -215,17 +277,19 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         }
         if (e.Source == SourceNames.Browser || _domRefs.Contains(r)) return f;
 
-        if (_canonical.TryGetValue(r, out var known)) return Rewrite(f, known.dom, TabOf(s));
+        if (_canonical.TryGetValue(r, out var known))
+            return Rewrite(f, known.dom, TabOf(s) ?? (e.App is { } ka ? WindowTab(s.TopLevelRef, ka) : null));
         if (e.App is not { } app || catalog?.Describe(r) is not { WebContent: true, InFrame: false } d) return f;
-        var tab = TabOf(s) ?? _tabs.TabFor(app.Pid, app.Title);
+        // without direct evidence of the tab the window shows: no tab, no matching
+        var tab = TabOf(s) ?? WindowTab(s.TopLevelRef, app);
         if (tab == null) return f;
         // the element's document must be the tab's page (not DevTools, a side panel, another tab's page): its name is
         // exactly the tab's title (both as recorded: redacted)
         if (_tabs.TitleOf(app.Pid, tab) is not { Length: > 0 } title || d.WebRootName is not { } root
             || (root != title && PrivacyFilter.Redact(root) != title))
             return f;
-        // only the document the tab showed when the UI Automation event happened
-        if (DocumentAt(tab, e.Time) is { } page && Match(s, page.Elements, UiaCounts(e)) is { } m && Alias(r, m.Ref, m.Rule))
+        // only the document the tab showed when the UI Automation event happened, not around a page change
+        if (!DocumentChangesAround(tab, e.Time) && DocumentAt(tab, e.Time) is { } page && Match(s, page.Elements, UiaCounts(e)) is { } m && Alias(r, m.Ref, m.Rule))
             return Rewrite(f, m.Ref, tab);
         return Rewrite(f, null, tab);
     }

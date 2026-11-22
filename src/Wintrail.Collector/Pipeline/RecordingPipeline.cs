@@ -88,6 +88,7 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
         {
             f = linker.Apply(enabled.Apply(identity.Apply(WithKnownPath(f, options.Elements))));
             foreach (var r in identity.TakeChanged()) elements?.Touch(r); // aliases changed: save the entry again
+            if (f.Event.Verb == Sources.Browser.BrowserEventMap.TabLeave) return; // internal: the window ↔ tab mapping only
             if (privacy.Apply(f) is not { } ok) return;
             if (apps.FirstOf(ok) is { } seen) writer.Write(encoder.Encode(seen), false);
             var o = encoder.Encode(ok);

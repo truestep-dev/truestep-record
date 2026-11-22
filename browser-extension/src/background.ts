@@ -208,10 +208,21 @@ chrome.runtime.onMessage.addListener((m: unknown, sender, sendResponse) => {
   return false;
 });
 
+/** A tab the probe does not report is now in front (another site, a new tab page, an incognito tab): only that fact,
+ * the tab id and the time go to the recorder, so it stops treating the window as showing a known tab. */
+function tabLeft(tabId: number): void {
+  const e: PageEvent = { verb: 'tab_leave', t: Date.now(), doc: '', tab: tabId, frame: 0 };
+  if (limiter.allow(tabId, Date.now())) batcher.push(e);
+}
+
 async function tabActivated(tabId: number): Promise<void> {
   if (!observing(policy, localPause)) return;
   const tab = await chrome.tabs.get(tabId).catch(() => null);
-  if (!tab?.url || tab.incognito || !allowsHost(policy, hostOf(tab.url))) return; // no url: no access to that origin
+  if (!tab) return;
+  if (!tab.url || tab.incognito || !allowsHost(policy, hostOf(tab.url))) { // no url: no access to that origin
+    tabLeft(tabId);
+    return;
+  }
   const url = reduceUrl(tab.url);
   if (!url) return;
   const e: PageEvent = { verb: 'tab_activate', t: Date.now(), doc: '', url, tab: tabId, frame: 0 };
@@ -221,6 +232,11 @@ async function tabActivated(tabId: number): Promise<void> {
 
 chrome.tabs.onActivated.addListener((info) => void tabActivated(info.tabId));
 chrome.tabs.onRemoved.addListener((tabId) => limiter.forget(tabId));
+// the active tab starts loading something else: if it is not an allowed site any more, its window shows no known tab
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.status !== 'loading' || !tab.active || !observing(policy, localPause)) return;
+  if (!tab.url || tab.incognito || !allowsHost(policy, hostOf(tab.url))) tabLeft(tabId);
+});
 chrome.windows.onFocusChanged.addListener(async (windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) return;
   const [tab] = await chrome.tabs.query({ active: true, windowId }).catch(() => [] as chrome.tabs.Tab[]);

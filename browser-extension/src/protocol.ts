@@ -4,6 +4,9 @@
 export type Verb =
   | 'navigate'
   | 'tab_activate'
+  /** Service worker: a tab the probe does not report (another site) came to the front, or the active tab left an
+   * allowed site. Only the tab id and the time; tells the recorder that its window no longer shows a known tab. */
+  | 'tab_leave'
   | 'title_change'
   | 'click'
   | 'double_click'
@@ -68,6 +71,8 @@ export interface ElementDesc {
   /** With `id`: how many elements of the document have that id (1, or 2 = two or more). The recorder matches a UI
    * Automation element to this one by id only when it is 1. */
   idCount?: number;
+  /** The element is inside a shadow root (a web component): the recorder does not match it by its id. */
+  inShadow?: boolean;
   /** Structural ancestors (landmarks, dialogs, tables, …), outermost first; at most 6. */
   path: PathStep[];
   /** Password / card / OTP-like field: its value is never sent. */

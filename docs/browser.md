@@ -118,7 +118,7 @@ polling of the page.
 | Fact | DOM signal | Verb | Notes |
 |---|---|---|---|
 | page shown | content script start (a prerendered page: once it is activated), `pageshow` (back/forward cache), Navigation API `navigatesuccess` / `popstate` / `hashchange` for single-page applications when the reduced URL (path or `#/` route) changes | `navigate` | URL reduced (below); title redacted |
-| tab activated | `chrome.tabs.onActivated`, `chrome.windows.onFocusChanged` (service worker) | `tab_activate` | only for tabs on allowed origins (the extension cannot even read other tabs' URLs: no `tabs` permission) |
+| tab activated | `chrome.tabs.onActivated`, `chrome.windows.onFocusChanged` (service worker) | `tab_activate` | only for tabs on allowed origins (the extension cannot even read other tabs' URLs: no `tabs` permission); for any other tab only `tab_leave` (tab id and time; also when the active tab starts loading a site that is not allowed), which the recorder uses for its window ↔ tab mapping and never writes |
 | title changed | `MutationObserver` on `<title>` | `title_change` | redacted like window titles; debounced 1 s |
 | mouse click | `click` with `isTrusted` and `detail ≥ 1`; time = the preceding `pointerdown` on it | `click` (`detail` 1, 3, …), `double_click` (`detail` 2, 4, …: the second press, as the input hook classifies it; the `dblclick` event is not used) | the element is described, not the pointer position; with the [replay facts](#replay-facts-of-a-click) `uniq` and `target` |
 | keyboard activation | `click` with `isTrusted` and `detail = 0` (Enter / Space on a button or link) | `invoke` | the hook already reports the key |
@@ -156,7 +156,8 @@ The content script turns the event target into a small description; nothing else
   their source (also an `aria-label` name), in the event and in the element table.
 * **tag**, **input type**, **id** — the DOM `id` only when it looks stable (no runs of 3 or more digits, no UUID / long
   hex, not a framework-generated id such as `:r1:`, `ember123`, `mui-…`), with **idCount**: whether another element of
-  the document has the same id (1, or 2 = two or more).
+  the document (or one of its open shadow roots) has the same id (1, or 2 = two or more; left out when it could not be
+  told), and **inShadow** for an element inside a shadow root.
 * **path** — a short stable path of at most 6 steps: the landmarks (`main`, `navigation`, `banner`, `contentinfo`,
   `complementary`, `search`, `region` and `form` with a name), dialogs, tables / grids, tab lists, menus and named
   groups (`fieldset`) above the element, then the element itself. No sibling indexes, no CSS classes.
@@ -347,27 +348,36 @@ different elements under one ref) is worse for a replaying consumer than two ref
 * **Paths.** UI Automation paths of web content are rebased onto the page: they start below the page's `Document`,
   the one directly under Chromium's render widget host window ([event-schema.md](event-schema.md#element-paths)).
   Browser UI and anything not recognised this way stays window-relative and is never matched.
-* **Which tab a window shows.** From the probe's events the recorder knows each browser process's tabs and their
-  (redacted) titles. A browser window shows a tab only when exactly one tab's title is the window's title, or the
-  window's title followed by one of Chromium's literal suffixes: `" - Google Chrome"`, `" - Microsoft Edge"` (also with
-  Edge's zero-width space), optionally after `" and 2 more pages"` / `"、他 2 ページ"`. A profile segment
-  (`" - Work - Microsoft Edge"`) is not accepted (the recorder does not know profile names), nor any other tail; two
-  tabs with that title, a title that is only a prefix, or a window without a title: no mapping — no tab `topLevelRef`,
-  no matching. Only tabs on allowed sites are known to the recorder, so the next check matters too:
+* **Which tab a window shows — direct evidence only.** A title is never enough (a tab on a site that is not allowed
+  is unknown to the recorder and can have the same title). A browser window (`w…`) is mapped to a tab only:
+  1. by a click both the input hook (in that window) and the page (in that tab) reported, or
+  2. by the probe's `tab_activate`, `focus` or click in a tab of that browser process while that window is the
+     foreground window (the events are compared in time order, after the reorder hold);
+
+  and only while the window's title shows the tab's title: equal, or followed by one of Chromium's literal suffixes
+  (`" - Google Chrome"`, `" - Microsoft Edge"` also with Edge's zero-width space, optionally after `" and 2 more pages"`
+  / `"、他 2 ページ"`; no profile segment, no other tail). The mapping is dropped when the window's title stops
+  showing the tab's, when the window is destroyed, and on `tab_leave`: the service worker reports (tab id and time
+  only, never written) that a tab it does not report came to the front, or that the active tab started loading a site
+  that is not allowed. Without a mapping: no tab `topLevelRef`, no matching by id, name or path (a fused click still
+  aliases: it carries both sides itself).
 * **Which page.** The UI Automation element's page `Document` must be named exactly like the tab's title (both
   redacted alike) — DevTools, side panels and other pages are not.
 * **Which document, at which time.** Per tab the recorder keeps the DOM elements of the last 5 top-level documents
   the probe reported, each with the time span it was shown (from its first event to the next document's or the next
   `navigate`). A UI Automation event is compared only with the document the tab showed at the event's time — so a
   page reported a moment later (events reach the pipeline out of order) cannot be matched with an earlier UI Automation
-  event. Elements of iframes are not kept for matching.
+  event, and a UI Automation event less than 2 s before the tab's next document started is not matched by id at all
+  (around a page change it may show either page). Elements of iframes are not kept for matching.
 * **The rules that decide**, strongest first:
   1. a click fused from the hook and the page whose descriptions agree: the same control type, and names both empty
      or equal (the page's label-only name); never a `Document`, `Pane` or `Window`, nor an unnamed `Group`. This also
      holds for a click inside an iframe (both sides reported the very same click);
   2. the same AutomationId (= the stable DOM id) and control type, unique among the document's known elements, and the
      page said the id is unique in its document: every element description carries `idCount` (1, or 2 = two or
-     more; one `querySelectorAll('[id="…"]')`), and an element without it (an older extension) is not matched by id.
+     more; `querySelectorAll('[id="…"]')` over the document and its open shadow roots, within 5 ms), and an element
+     without it (an older extension, a failed query, the budget exceeded) or inside a shadow root (`inShadow`: its id
+     is unique only there) is not matched by id.
 
   A rule by the same page-relative path or name exists, but it needs UI Automation's own count of 1 as well, and
   browsers are not counted on the desktop: **in practice only rules 1 and 2 make aliases.**

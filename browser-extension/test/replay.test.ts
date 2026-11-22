@@ -97,3 +97,21 @@ test('every description with an id says whether the id is unique in the document
   assert.equal(describe(d.querySelector('table button')!, keys).idCount, undefined); // no id
   assert.equal(idCount(d, 'a"b'), 1); // quotes in an id do not break the query
 });
+
+test('id counts include open shadow roots, and an element inside one says so', () => {
+  const doc = new JSDOM('<body><button id="x">a</button><div id="host"></div></body>').window.document;
+  const host = doc.getElementById('host')!;
+  const root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = '<button id="x">b</button><button id="y">c</button>';
+  assert.equal(idCount(doc, 'x'), 2);
+  assert.equal(idCount(doc, 'y'), 1);
+  const keys = elementKeys();
+  assert.equal(describe(root.getElementById('y')!, keys).inShadow, true);
+  assert.equal(describe(doc.getElementById('x')!, keys).inShadow, undefined);
+  // a failing query or an exhausted budget: no count (the recorder then never matches by id)
+  const broken = { querySelectorAll: () => { throw new Error('bad selector'); } } as unknown as Document;
+  assert.equal(idCount(broken, 'x'), undefined);
+  const many = new JSDOM(`<body>${'<span></span>'.repeat(600)}</body>`).window.document;
+  let t = 0;
+  assert.equal(idCount(many, 'x', () => (t += 10)), undefined);
+});
