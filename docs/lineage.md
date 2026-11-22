@@ -113,7 +113,8 @@ All additive within schema 0.2 ([event-schema.md](event-schema.md#lineage-fields
   2 minutes. A release the hook saw in the overlay counts even when the consumer has already seen the overlay close
   (tools close it on the release). An overlay that comes to the front while the left button is held (the classic
   Snipping Tool shows its capture form only once the drag has started) takes over that press when it was at most 1 s
-  earlier (the hook keeps only whether the left button is down); the consumer keeps the last press outside an overlay in
+  earlier (the hook keeps only whether the left button is down), also when the press landed on the tool's toolbar in a
+  brief flicker while the overlay stayed armed; the consumer keeps the last press outside an overlay in
   memory for that second only. Otherwise the hook
   keeps no coordinates (as before: presses only, no movement). A click without a drag is a window capture (the window
   under the point).
@@ -133,7 +134,7 @@ All additive within schema 0.2 ([event-schema.md](event-schema.md#lineage-fields
   app) puts its image on the clipboard through the clipboard user service: the owner window is the service's
   `CLIPBRDWNDCLASS` window in `svchost.exe`. Such a delegated owner is the pending capture's tool when a capture is
   pending — for an image, or recognised text of a tool that reads text — else the change is not recorded (never
-  attributed to the window in front). `clipSeq` is that update's number;
+  attributed to the window in front); within 5 s of such an image it is the service's re-render of it (an alias). `clipSeq` is that update's number;
   `imageWidth` / `imageHeight` come from the first 12 bytes of the BITMAPINFOHEADER (never pixels).
 * The capture tools' and the clipboard history's own clipboard changes are recorded **without an application** (formats
   and number only), even when the tools are not in the allow list: they hold no document content of their own.

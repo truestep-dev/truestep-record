@@ -24,7 +24,8 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
     private long _timeouts, _repeats, _optedOut;
     private ClipboardReports.Content? _previous;
     private long _copiesAtPrevious, _previousClipSeq;
-    private DateTimeOffset? _previousAt;
+    private DateTimeOffset? _previousAt, _lastDelegatedAt;
+    private long _lastDelegatedSeq;
 
     /// <summary>How long a capture tool's image waits for its pending capture (the overlay's release still in the input
     /// consumer's queue): 6 × 50 ms.</summary>
@@ -74,7 +75,13 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                     // the clipboard service holds a packaged app's content (the snipping overlay): the pending capture's
                     // tool when there is one; otherwise not recorded (never attributed to the window in front)
                     delegatedTool = context.Options.ObserveCaptures ? ClipboardLineage.DelegatedTool(pending) : null;
-                    if (delegatedTool == null) continue;
+                    if (delegatedTool == null)
+                    {
+                        // the service re-renders the tool's image under new numbers: a paste reading one links to the image
+                        if (clipSeq != 0 && _lastDelegatedSeq != 0 && ClipboardLineage.AliasDelegated(_lastDelegatedAt, t))
+                            context.Lineage.Alias(clipSeq, _lastDelegatedSeq);
+                        continue;
+                    }
                     own = 0;
                 }
                 bool maybePrintScreen = own == 0 && delegatedTool == null && pending?.Tool == ClipboardLineage.PrintScreenOwner;
@@ -116,6 +123,7 @@ public sealed class ClipboardSource(DesktopContext context) : ISource
                     continue;
                 }
                 if (partial == null) _previousClipSeq = clipSeq;
+                if (delegatedTool != null && clipSeq != 0) { _lastDelegatedSeq = clipSeq; _lastDelegatedAt = t; }
                 Health.LastEventAt = t;
                 if (clipSeq != 0) context.Lineage.NoteClipboard(clipSeq, bitmap);
                 var exeName = printScreen ? ClipboardLineage.PrintScreenOwner : exe == null ? null : Path.GetFileName(exe.Replace('\\', '/'));

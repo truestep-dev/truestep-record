@@ -77,4 +77,13 @@ public static class ClipboardLineage
     /// an alias (a paste of an emptied clipboard links to nothing).</summary>
     public static bool AliasEmpty(int previousPid, DateTimeOffset? previousAt, int pid, DateTimeOffset t) =>
         pid != 0 && pid == previousPid && previousAt is { } at && t >= at && t - at <= EmptyAliasWithin;
+
+    /// <summary>How long after a capture tool's delegated image the clipboard service's further changes are its
+    /// re-renders (VM 2026-11-22: Win+Shift+S gave 670, the paste read 675 two seconds later).</summary>
+    public static readonly TimeSpan DelegatedRenderWithin = TimeSpan.FromSeconds(5);
+
+    /// <summary>A delegated change without a pending capture: an alias of the tool's image recorded just before (its
+    /// re-render), or nothing.</summary>
+    public static bool AliasDelegated(DateTimeOffset? lastDelegatedAt, DateTimeOffset t) =>
+        lastDelegatedAt is { } at && t >= at && t - at <= DelegatedRenderWithin;
 }

@@ -80,6 +80,18 @@ public sealed class CaptureArming
         return false;
     }
 
+    /// <summary>Every tick while the overlay is in front: a press that landed just outside it (the foreground flickered
+    /// back to the tool's toolbar for a moment, VM 2026-11-22) is taken over while the button is still held. True when
+    /// it was.</summary>
+    public bool AdoptHeldPress(long foreground, DateTimeOffset now, bool buttonDown)
+    {
+        if (OverlayHwnd == 0 || foreground != OverlayHwnd || _down != null || !buttonDown) return false;
+        if (_lastPress is not { } p || now < p.t || now - p.t > AdoptWithin) return false;
+        _down = (p.x, p.y, p.t, OverlayExe);
+        _lastPress = null;
+        return true;
+    }
+
     /// <summary>Periodic check: disarms an overlay that has been armed too long.</summary>
     public void Tick(DateTimeOffset now)
     {

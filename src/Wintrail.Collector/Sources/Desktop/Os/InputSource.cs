@@ -487,6 +487,8 @@ public sealed partial class InputSource(DesktopContext context) : ISource
                 _zOrder = CaptureOs.ZOrder(new HashSet<int> { Win.Pid(fg), Environment.ProcessId });
         }
         _arming.Tick(now);
+        if (_arming.AdoptHeldPress(fg, now, Volatile.Read(ref _leftDown) == 1)) // a press the toolbar caught in a flicker
+            _zOrder = CaptureOs.ZOrder(new HashSet<int> { Win.Pid(fg), Environment.ProcessId });
         if (_arming.OverlayClosedLongAgo(now) && context.Lineage.Capture is { } p && p.Tool != ClipboardLineage.PrintScreenOwner && p.Time < now - CaptureArming.CloseGrace)
             context.Lineage.CancelCapture();
         if (_arming.OverlayHwnd == 0 && !_arming.PressPending) _zOrder = null; // a press in the overlay keeps its windows until the release

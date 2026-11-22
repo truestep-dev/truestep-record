@@ -307,6 +307,33 @@ public class LineageRecorderTests
     }
 
     [Fact]
+    public void APressCaughtByTheToolbarInAFlickerIsTakenOverWhileHeld()
+    {
+        // VM 2026-11-22 (final build): the consumer never saw the toolbar in front; the hook did, at the press
+        var a = new CaptureArming();
+        a.Foreground(0x21, isOverlay: true, "SnippingTool.exe", T0);
+        Assert.False(a.Down(false, 46, 56, T0.AddMilliseconds(500)));
+        Assert.False(a.AdoptHeldPress(0x21, T0.AddMilliseconds(510), buttonDown: false)); // released already
+        Assert.True(a.AdoptHeldPress(0x21, T0.AddMilliseconds(520), buttonDown: true));
+        Assert.False(a.AdoptHeldPress(0x21, T0.AddMilliseconds(530), buttonDown: true)); // once
+        Assert.Equal(new CaptureRect(46, 56, 266, 196), a.Up(true, 266, 196, T0.AddSeconds(2)));
+        // not when another window is in front, nor for an old press
+        var b = new CaptureArming();
+        b.Foreground(0x21, isOverlay: true, "SnippingTool.exe", T0);
+        b.Down(false, 1, 1, T0.AddMilliseconds(10));
+        Assert.False(b.AdoptHeldPress(0x99, T0.AddMilliseconds(20), buttonDown: true));
+        Assert.False(b.AdoptHeldPress(0x21, T0.AddSeconds(3), buttonDown: true));
+    }
+
+    [Fact]
+    public void TheClipboardServicesReRendersOfACaptureAreAliases()
+    {
+        Assert.True(ClipboardLineage.AliasDelegated(T0, T0.AddSeconds(2)));
+        Assert.False(ClipboardLineage.AliasDelegated(T0, T0.AddSeconds(10)));
+        Assert.False(ClipboardLineage.AliasDelegated(null, T0));
+    }
+
+    [Fact]
     public void TheClassicSnippingToolOverlayArms()
     {
         // Microsoft-Windows-SnipperCaptureForm: 0,0-640,480 on a 640x480 screen, WS_EX_TOPMOST | WS_EX_TOOLWINDOW
