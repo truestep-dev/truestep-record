@@ -46,7 +46,7 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         lock (_lock)
         {
             if (!_profiles.TryGetValue(exe, out var set)) _profiles[exe] = set = new HashSet<string>(StringComparer.Ordinal);
-            if (set.Count < 16) set.Add(Collapse(profile).Trim());
+            if (set.Count < 16) set.Add(Canonical(profile)); // compared redacted: labels reach Scrub redacted
         }
     }
 
@@ -57,16 +57,16 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     /// Any other segment is part of the page's title ("受注管理 - 受注一覧 - Microsoft Edge" is the page
     /// "受注管理 - 受注一覧", not "受注管理" in a profile "受注一覧"). Caller holds the lock.</summary>
     private bool IsProfile(string exe, string segment) =>
-        _profiles.TryGetValue(exe, out var set) && set.Contains(segment) || DefaultProfile().IsMatch(segment);
+        _profiles.TryGetValue(exe, out var set) && set.Contains(Canonical(segment)) || DefaultProfile().IsMatch(segment);
 
-    [GeneratedRegex(@"^(?:(?:Profile|Person|プロファイル|ユーザー) ?[0-9]{1,3}|Default|Personal|Work|Guest|個人|職場|仕事|ゲスト)$")]
+    [GeneratedRegex(@"^(?:(?:Profile|Person|プロファイル|ユーザー) ?[0-9]{1,3}|Default|Personal|Work|Guest|個人|職場|仕事|ゲスト|\[?InPrivate\]?|InPrivate browsing)$")]
     private static partial Regex DefaultProfile();
 
     /// <summary>The ways <paramref name="text"/> (whitespace collapsed) can show a page title, as (title part, the
     /// rest after it): the whole text; before a browser suffix (" - Microsoft Edge", after " and N more pages", after
     /// a profile's name — <see cref="IsProfile"/>); before tab-strip states (" - Audio playing", " - Part of group …").
     /// Caller holds the lock.</summary>
-    private List<(string head, string tail)> Readings(string exe, string text)
+    private List<(string head, string tail)> Readings(string exe, string text, bool lenient = false)
     {
         // with a tail first: a long title compares by its first 200 characters, which the whole text matches as well
         var list = new List<(string, string)>();
@@ -77,7 +77,8 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
             var head = MorePages().Replace(rest, "");
             list.Add((head, text[head.Length..]));
             int dash = rest.LastIndexOf(" - ", StringComparison.Ordinal);
-            if (dash > 0 && IsProfile(exe, rest[(dash + 3)..].Trim()))
+            var segment = dash > 0 ? rest[(dash + 3)..].Trim() : "";
+            if (dash > 0 && (IsProfile(exe, segment) || lenient && segment.Length is > 0 and <= 64))
             {
                 var headB = MorePages().Replace(rest[..dash], "");
                 list.Add((headB, text[headB.Length..]));
@@ -135,7 +136,9 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
             if (list.Count == 0) return label;
             var titles = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (title, site, _) in list) if (title.Length > 0 && title != site) titles[title] = site;
-            foreach (var (head, tail) in Readings(exe, text))
+            // lenient: any one segment before the browser's name may be a profile ("… - Taro - Microsoft Edge" before a
+            // fused click taught "Taro"): replacing a page title that only starts with an AI tab's title is the safer error
+            foreach (var (head, tail) in Readings(exe, text, lenient: true))
                 if (titles.TryGetValue(Canonical(head), out var site)) return site + tail;
         }
         return label;
@@ -191,7 +194,7 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
     private static partial Regex BrowserSuffix();
 
     /// <summary>States Chromium appends to a tab's accessible name in the tab strip.</summary>
-    [GeneratedRegex(@"^(?<head>.+?)(?<tail>(?: - (?:Audio playing|Audio muted|Media recording|Recording|Tab capture|Desktop capture|Sharing screen|Paused|Pinned|Crashed|Network error|Unresponsive|Bluetooth device connected|USB device connected|Serial port connected|HID device connected|VR presenting|Part of group (?:(?! - ).){0,64}|Memory usage - [0-9.,]+ ?[KMGT]?B))+)$")]
+    [GeneratedRegex(@"^(?<head>.+?)(?<tail>(?: - (?:Audio playing|Audio muted|Sleeping|Media recording|Recording|Tab capture|Desktop capture|Sharing screen|Paused|Pinned|Crashed|Network error|Unresponsive|Bluetooth device connected|USB device connected|Serial port connected|HID device connected|VR presenting|Part of group (?:(?! - ).){0,64}|Memory usage - [0-9.,]+ ?[KMGT]?B))+)$")]
     private static partial Regex TabStates();
 
     [GeneratedRegex(@"\s*(and \d+ more pages?|他 ?\d+ ?(個の)?ページ|、他 ?\d+ ?ページ|とその他 ?\d+ ?ページ)\s*$")]

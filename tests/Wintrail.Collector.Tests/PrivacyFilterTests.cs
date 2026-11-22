@@ -373,23 +373,56 @@ public class PrivacyFilterTests
     }
 
     [Fact]
-    public void AiTabTitlesReadProfilesConservativelyAndKnowTabStates()
+    public void AiTabTitlesReadProfilesLenientlyWhenScrubbingAndStrictlyWhenRecognisingAWindow()
     {
         var titles = new Sources.Lineage.AiTabTitles();
         titles.Add("msedge.exe", "受注管理", "ChatGPT");
-        // a segment after the title is a profile only when it is one Chromium makes, or one learned for the browser
+        // Scrub: any one segment before the browser's name may be a profile — a custom profile ("Taro") before a fused
+        // click taught it must not leak the conversation's title; over-replacing a page "受注管理 - 受注一覧" is accepted
         Assert.Equal("ChatGPT - Profile 1 - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - Profile 1 - Microsoft Edge"));
-        Assert.Equal("受注管理 - 受注一覧 - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - 受注一覧 - Microsoft Edge"));
+        Assert.Equal("ChatGPT - Taro - Microsoft\u200b Edge", titles.Scrub("msedge.exe", "受注管理 - Taro - Microsoft\u200b Edge"));
+        Assert.Equal("ChatGPT and 2 more pages - Taro - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 and 2 more pages - Taro - Microsoft Edge"));
+        Assert.Equal("ChatGPT - 受注一覧 - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - 受注一覧 - Microsoft Edge"));
+        Assert.Equal("受注管理 - a - b - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - a - b - Microsoft Edge")); // one segment only
+        // SiteOf (is this window the AI tab?) stays strict: a profile Chromium makes, or one learned
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "受注管理 - [InPrivate] - Microsoft Edge"));
         Assert.Null(titles.SiteOf("msedge.exe", "受注管理 - 受注一覧 - Microsoft Edge"));
-        Assert.Equal("受注管理 - Sato - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - Sato - Microsoft Edge"));
+        Assert.Null(titles.SiteOf("msedge.exe", "受注管理 - Sato - Microsoft Edge"));
         titles.NoteProfile("msedge.exe", "Sato");
-        Assert.Equal("ChatGPT - Sato - Microsoft Edge", titles.Scrub("msedge.exe", "受注管理 - Sato - Microsoft Edge"));
         Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "受注管理 - Sato - Microsoft Edge"));
         Assert.Equal("受注管理 - Sato - Google Chrome", titles.Scrub("chrome.exe", "受注管理 - Sato - Google Chrome")); // per browser
+        // learned profiles compare redacted: labels reach Scrub redacted, window titles reach SiteOf raw
+        titles.NoteProfile("msedge.exe", "taro@contoso.com");
+        titles.NoteProfile("msedge.exe", "Team 1234567");
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", "受注管理 - taro@contoso.com - Microsoft Edge"));
+        Assert.Equal("ChatGPT", titles.SiteOf("msedge.exe", PrivacyFilter.Redact("受注管理 - Team 1234567 - Microsoft Edge")));
         // the tab strip's states after the title
         Assert.Equal("ChatGPT - Audio playing", titles.Scrub("msedge.exe", "受注管理 - Audio playing"));
+        Assert.Equal("ChatGPT - Sleeping", titles.Scrub("msedge.exe", "受注管理 - Sleeping"));
         Assert.Equal("ChatGPT - Part of group 経理 - Memory usage - 120 MB", titles.Scrub("msedge.exe", "受注管理 - Part of group 経理 - Memory usage - 120 MB"));
         Assert.Equal("受注管理 - 一覧 - Audio playing", titles.Scrub("msedge.exe", "受注管理 - 一覧 - Audio playing"));
+    }
+
+    [Fact]
+    public void ARestoredAiTabsWindowWithACustomProfileLosesItsTitleOutsideTheWindow()
+    {
+        var titles = new Sources.Lineage.AiTabTitles();
+        titles.Add("msedge.exe", "Q3 plan for Sato", "ChatGPT");
+        var p = new PrivacyFilter(AiOpts(titles));
+        const string title = "Q3 plan for Sato - Taro - Microsoft\u200b Edge";
+        var fg = new RawEvent(SourceNames.WinEvent, T0, "title_change", new RawSubject("Window") { Ref = "w1", Name = title })
+        { App = new RawApp(9652, "msedge.exe", title, "Chromium"), After = new RawValue.Label(title) };
+        var r = p.Apply(F(fg))!.Event;
+        Assert.DoesNotContain("Q3 plan", r.App!.Title);
+        Assert.DoesNotContain("Q3 plan", r.Subject.Name);
+        Assert.DoesNotContain("Q3 plan", ((RawValue.Label)r.After!).Text);
+        // a conversation title holding a path under the profile directory: replaced before "~" is written
+        titles.Add("msedge.exe", @"Explain C:\Users\someone\notes.txt", "ChatGPT");
+        var tab = new RawEvent(SourceNames.Uia, T0, "focus", new RawSubject("Element") { Ref = "e9", ControlType = "TabItem", Name = @"Explain C:\Users\someone\notes.txt" })
+        { App = new RawApp(9652, "msedge.exe", "x - Microsoft Edge", "Chromium") };
+        var opts = AiOpts(titles);
+        var q = new PrivacyFilter(new PrivacyOptions { AllowedApps = opts.AllowedApps, HashKey = Key, AiTabTitles = titles, UserProfile = @"C:\Users\someone" });
+        Assert.Equal("ChatGPT", q.Apply(F(tab))!.Event.Subject.Name);
     }
 
     [Fact]

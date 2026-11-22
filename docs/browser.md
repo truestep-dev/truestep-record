@@ -193,15 +193,19 @@ The content script turns the event target into a small description; nothing else
 * **URLs inside labels** — page titles, element names, link texts here, and every UI Automation name, window title
   and element-path step the desktop sources record (the browser's tab strip, history, its address-bar dropdown) — are
   reduced conservatively, in layers:
-  1. **Safety.** A label is cut to 512 characters first and scanned once, forward by whole characters, without a URL
-     parser and without converting host names (no punycode); anything unexpected gives `[url]`. A label never stops
-     the recording.
-  2. **Queries, whatever the host.** A `?`, `#`, `&` or `;` (also `%3F`, `%23`, `%26`) in text that looks like part of
-     a URL (its run of non-space text, or an earlier one since the last `" - "`, has `/`, `.` or `:`) and that starts
-     parameters (`k=v`, `k=`) — or, for `?` / `#`, a token of 16+ URL characters — is dropped **up to the next
-     delimiter**: `" - "`, `" | "`, `" – "`, `" — "`, a line break, a quote, an angle bracket, a closing CJK bracket or
-     the end. Query values may contain spaces (`?q=sato taro`); `bit.ly/x?token=…`, `intranet/a?t=…` and
-     `server01:8080/app?t=…` lose their query without being recognised as URLs.
+  1. **Safety.** A label is cut to 512 characters first and scanned forward by whole characters, without a URL
+     parser and without converting host names (no punycode), repeatedly until it no longer changes (so reducing a
+     reduced label changes nothing); anything unexpected gives `[url]`. A label never stops the recording.
+  2. **Queries, whatever the host.** A `?`, `#`, `&` or `;` (also `%3F`, `%23`, `%26` and the small forms `﹖ ﹟ ﹠ ﹔`)
+     in text that looks like part of a URL and that starts a parameter with an ASCII key (`k=v`, `k=`) — or, for
+     `?` / `#`, a token of 16+ URL characters — is dropped **up to the next delimiter**: `" - "`, `" | "`, `" – "`,
+     `" — "`, a line break or the end; a quote, an angle bracket or a closing CJK bracket ends it too, unless more
+     parameters follow (`?name=O'Brien&token=…` goes whole). URL-like: its run of non-space text, or an earlier one
+     since the last delimiter, has `/`, `.` or the `:` of a scheme or a port (not `Re:`, `fix:`, `Meeting:` or
+     `10:30`); a single ASCII word before `?` (`intranet?sid=…`); or a query was already dropped in the label (then
+     `… - y&token=…` goes too). Query values may contain spaces (`?q=sato taro`); `bit.ly/x?token=…`,
+     `intranet/a?t=…` and `server01:8080/app?t=…` lose their query without being recognised as URLs, while
+     `Re: 見積の件 #案件=A社` and `会議室予約: 10:00-11:00 #会議室=A` stay.
   3. **URLs whose path is templated** like a page URL's (`:id`, `:name`, `:email`, `:q`): an explicit `scheme://` (any
      letter case, also full-width `ｈｔｔｐｓ：／／`; for http(s) also `http:/` and backslashes), `//host`, and
      scheme-less `localhost`, IP addresses and ASCII host names with a common top-level domain followed by a path
@@ -211,7 +215,10 @@ The content script turns the event target into a small description; nothing else
      `#/orders/:id`). A path ends at whitespace, quotes, CJK punctuation and at Japanese text glued to an ASCII
      segment (`…/48213を開く` → `…/:idを開く`); words after a space in a path (`/files/my annual report.pdf`) are kept
      as text.
-  4. **Credentials** (`user:pass@`, also `admin:p@ss@intranet.corp/x` without a scheme) are dropped.
+  4. **Credentials** (`user:pass@` before anything host-like, recognised or not: `admin:hunter2@intranet/app`,
+     `ssh deploy:Pa55w0rd@10.0.0.5`; `admin@` before a recognised host) are dropped. After a single-label host
+     (`intranet/…`, `server01:8080/…`), path segments that are long tokens (16+ letters and digits, or 20+
+     mixed-case letters) become `:id`; the paths of non-ASCII hosts are kept as written (a known limit).
   5. `javascript:` keeps nothing up to the next delimiter, `data:` only its media type.
 
   The rows of Chromium's address-bar dropdown (`OmniboxResultView` and the other `Omnibox…` classes, not the address

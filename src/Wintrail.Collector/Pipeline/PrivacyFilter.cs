@@ -319,8 +319,11 @@ public sealed partial class PrivacyFilter(PrivacyOptions options)
         // cut first (any UI Automation name can be huge): the label cap is far below it, so nothing kept is lost
         int max = Math.Max(UrlReducer.MaxLabelScan, Options.MaxTextLength + 1);
         if (s.Length > max) s = s[..(char.IsHighSurrogate(s[max - 1]) ? max - 1 : max)];
-        var r = Redact(Tilde(s));
-        return Cap(aiScrub != null && Options.AiTabTitles is { } ai ? ai.Scrub(aiScrub, r) : r);
+        // AI tab titles are compared as the extension reported them (redacted, without the profile directory as "~"),
+        // so they are replaced before the profile directory is
+        var r = Redact(s);
+        if (aiScrub != null && Options.AiTabTitles is { } ai) r = ai.Scrub(aiScrub, r);
+        return Cap(Tilde(r));
     }
 
     /// <summary>A recorded label of a browser window still shows an AI chat tab's title (kept in the value window).</summary>

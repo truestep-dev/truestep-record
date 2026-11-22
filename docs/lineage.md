@@ -181,10 +181,12 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
   name, whichever tab is in front — only a whole name, a name that is the title followed by the browser's suffix
   (" - Microsoft Edge", with " and N more pages" / a profile's name), or a tab-strip item followed by its states
   (" - Audio playing", " - Part of group …"); never part of another name ("受注一覧 - 受注管理 - Microsoft Edge"
-  and "受注管理メニュー" stay for the title "受注管理"). A segment before " - Microsoft Edge" counts as a profile's
-  name only when Chromium makes such names itself ("Profile 1", "Personal", "Work", …) or the recorder learned it
-  from a click both sides reported ("受注管理 - 受注一覧 - Microsoft Edge" is another page). Titles longer than 200
-  characters compare by their first 200. The extension's
+  and "受注管理メニュー" stay for the title "受注管理"). When names are replaced, any one segment before
+  " - Microsoft Edge" may be a profile's name (a custom profile "Taro" must not leak the title before the recorder
+  learned it), so "受注管理 - 受注一覧 - Microsoft Edge" becomes "ChatGPT - 受注一覧 - Microsoft Edge" — the safer
+  error. Recognising a window as the AI tab is strict: the segment must be a name Chromium makes itself ("Profile 1",
+  "Personal", "Work", "[InPrivate]", …) or one the recorder learned from a click both sides reported (compared
+  redacted). Titles longer than 200 characters compare by their first 200. The extension's
   report may arrive after the window's event: it is taken when the report is received, so an event still held for
   ordering (1.5 s) is recognised; an event older than that keeps the title. Otherwise, a title naming ChatGPT, Claude, Gemini or Copilot is treated the same. **Without the
   extension, or when the AI chat site is not an allowed domain** (the extension then reports nothing about it), the

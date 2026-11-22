@@ -54,19 +54,27 @@ public static partial class UrlReducer
     /// for: labels are capped at 200 characters anyway, and the scan stays linear and fast for any input.</summary>
     public const int MaxLabelScan = 512;
 
+    /// <summary>How many more passes <see cref="ReduceUrlsIn"/> makes until the label no longer changes; a label that
+    /// still changes then gives <c>[url]</c>.</summary>
+    public const int MaxPasses = 8;
+
     /// <summary>
     /// URLs inside a label (a UI Automation name, a window title, a page title, link text): browsers show history and
     /// suggestions with full query strings (Edge's address-bar dropdown: "http://host/orders?token=…"), so no label is
     /// trusted to be URL-free. Conservative, in layers (browser-extension/src/url.ts does exactly the same; both run
     /// browser-extension/test/vectors/labels.json and the generated label-fuzz.json):
     /// <list type="number">
-    /// <item><b>Safety.</b> The label is cut to <see cref="MaxLabelScan"/>; one left-to-right pass that always moves
-    /// forward by whole code points; no URL parser, no IDN conversion; anything unexpected gives <c>[url]</c>.</item>
+    /// <item><b>Safety.</b> The label is cut to <see cref="MaxLabelScan"/>; left-to-right passes that always move
+    /// forward by whole code points, repeated until the label no longer changes (at most <see cref="MaxPasses"/> more,
+    /// else <c>[url]</c>): idempotent; no URL parser, no IDN conversion; anything unexpected gives <c>[url]</c>.</item>
     /// <item><b>Queries, whatever the host.</b> A <c>?</c>, <c>#</c>, <c>&amp;</c> or <c>;</c> (also <c>%3F</c>,
-    /// <c>%23</c>, <c>%26</c>) in URL-like text (its run of non-space text so far, or an earlier run since the last
-    /// delimiter, contains <c>/</c>, <c>.</c> or <c>:</c>), followed by a parameter (<c>k=v</c>, <c>k=</c>) or, for <c>?</c> / <c>#</c>, by a token of 16+
-    /// URL characters: dropped up to the next delimiter (" - ", " | ", " – ", " — ", a line break, a quote, a
-    /// closing bracket, the end) — query values may contain spaces.</item>
+    /// <c>%23</c>, <c>%26</c>, and the small forms ﹖ ﹟ ﹠ ﹔) in URL-like text — its run of non-space text so far, or an
+    /// earlier run since the last delimiter, has <c>/</c>, <c>.</c>, a scheme's or a port's <c>:</c> (not "Re:",
+    /// "fix:", "10:30"); a single ASCII word before <c>?</c> ("intranet?sid="); or a query was already dropped in the
+    /// label — followed by a parameter with an ASCII key (<c>k=v</c>, <c>k=</c>; not "#案件=A社") or, for <c>?</c> /
+    /// <c>#</c>, by a token of 16+ URL characters: dropped up to the next delimiter (" - ", " | ", " – ", " — ", a line
+    /// break, the end; a quote, an angle bracket or a closing bracket too, unless more parameters follow it) — query
+    /// values may contain spaces and quotes.</item>
     /// <item><b>URLs whose path is templated</b> like a page URL's (<see cref="ReducePath"/>): an explicit
     /// <c>scheme://</c> (any letter case, full-width forms too; <c>http:/</c> and backslashes for http(s)),
     /// <c>//host</c>, and scheme-less <c>localhost</c>, IP addresses and ASCII host names with a common top-level
@@ -74,14 +82,29 @@ public static partial class UrlReducer
     /// are not templated. A recognised URL's query is dropped to the next delimiter, its fragment unless it is a hash
     /// route (<c>#/…</c>, reduced). A path ends at whitespace, quotes, CJK punctuation and at non-ASCII text glued to an
     /// ASCII segment ("…/48213を開く").</item>
-    /// <item><b>Credentials</b> (<c>user:pass@</c>, also scheme-less <c>admin@host/…</c>) are dropped.</item>
+    /// <item><b>Credentials</b> (<c>user:pass@</c> before anything host-like, recognised or not; <c>admin@host/…</c>
+    /// before a recognised host) are dropped.</item>
+    /// <item>Scheme-less single-label hosts with a path (<c>intranet/…</c>, <c>server01:8080/…</c>): path segments that
+    /// are long tokens (16+ letters and digits, 20+ mixed-case letters) become <c>:id</c>.</item>
     /// <item><c>javascript:</c> keeps nothing up to the next delimiter, <c>data:</c> only its media type.</item>
     /// </list>
-    /// Idempotent: reducing a reduced label gives the same label.
+    /// Not covered: text after a delimiter that has no query marker ("… - token=x"), words after a space in a path, the
+    /// paths of non-ASCII hosts (only their queries go).
     /// </summary>
     public static string ReduceUrlsIn(string label)
     {
-        try { return ScanLabel(label); }
+        try
+        {
+            // repeated until nothing changes (a removed part can make the rest read differently): idempotent
+            var current = ScanLabel(label);
+            for (int pass = 0; pass < MaxPasses; pass++)
+            {
+                var next = ScanLabel(current);
+                if (next == current) return current;
+                current = next;
+            }
+            return "[url]";
+        }
         catch (Exception) { return "[url]"; } // never let a label stop the recording
     }
 
@@ -106,10 +129,11 @@ public static partial class UrlReducer
         var f = Fold(s);
         if (f.IndexOfAny([':', '/', '\\', '?', '#', '&', ';', '%']) < 0) return s;
         var o = new System.Text.StringBuilder(s.Length);
-        int n = s.Length, i = 0, credStart = 0;
-        // runUrlish: the current run of non-space text has '/', '.', ':' or '\' (or a URL) so far; segUrlish: an
-        // earlier run did, since the last delimiter (" - ", " | ", …): text after a URL with spaces in its path
-        bool runUrlish = false, segUrlish = false;
+        int n = s.Length, i = 0, credStart = 0, credStartIn = 0, runStart = 0;
+        // runUrlish: the current run of non-space text has '/', '.', a host:port or scheme ':' or '\' (or a URL) so
+        // far; segUrlish: an earlier run did, since the last delimiter (" - ", " | ", …): text after a URL with spaces
+        // in its path; dropped: a query was dropped somewhere in the label — later parameters go too, delimiter or not
+        bool runUrlish = false, segUrlish = false, dropped = false;
         while (i < n)
         {
             if (IsSpace(s[i]))
@@ -120,40 +144,152 @@ public static partial class UrlReducer
                 o.Append(s[i]);
                 i++;
                 credStart = o.Length;
+                credStartIn = runStart = i;
                 continue;
             }
             string? r;
             int end;
             bool cred = false;
             if ((r = Opaque(s, f, i, out end)) != null || (r = SchemeUrl(s, f, i, out end)) != null
-                || (r = SlashSlashUrl(s, f, i, out end)) != null || (r = BareUrl(s, f, i, out end, out cred)) != null)
+                || (r = SlashSlashUrl(s, f, i, out end)) != null || (r = BareUrl(s, f, i, out end, out cred)) != null
+                || (r = HostPathUrl(s, f, i, out end, out cred)) != null)
             {
                 if (cred) o.Length = credStart; // "admin:pw@host/…": the user part goes
                 o.Append(r);
-                i = Math.Max(end, i + 1);
+                end = Math.Max(end, i + 1);
+                if (s.AsSpan(i, end - i).IndexOfAny("?#&") >= 0) dropped = true;
+                i = end;
                 runUrlish = true;
                 continue;
             }
             int ml = QueryMarker(f, i);
-            if (ml > 0 && (runUrlish || segUrlish) && QueryQualifies(f, i, ml))
+            if (ml > 0 && (runUrlish || segUrlish || dropped || f[i] == '?' && AsciiWord(f, runStart, i)) && QueryQualifies(f, i, ml))
             {
                 i = QueryEnd(s, i);
+                dropped = true;
                 continue;
             }
             char c = f[i];
+            // "user:password@" before anything host-like, recognised or not ("admin:hunter2@intranet/app")
+            if (c == '@' && CredentialsEnd(f, credStartIn, i) is var at and > 0)
+            {
+                o.Length = credStart;
+                i = at + 1;
+                credStartIn = i;
+                runUrlish = true;
+                continue;
+            }
             o.Append(s[i]);
             if (char.IsHighSurrogate(s[i]) && i + 1 < n && char.IsLowSurrogate(s[i + 1])) { o.Append(s[i + 1]); i += 2; }
             else i++;
-            if (c is '(' or '[' or '<' or '=' or '"' or '\'') credStart = o.Length;
-            if (c is '/' or '.' or ':' or '\\') runUrlish = true;
+            if (c is '(' or '[' or '<' or '=' or '"' or '\'') { credStart = o.Length; credStartIn = i; }
+            if (c is '/' or '.' or '\\' || c == ':' && ColonIsUrlish(f, i - 1)) runUrlish = true;
         }
         return o.ToString();
     }
 
-    /// <summary>Full-width ASCII forms (U+FF01–U+FF5E) as ASCII, one code unit each (indexes stay the same).</summary>
+    /// <summary>A ':' that belongs to a URL: a scheme's ("x:/") or a port's after a host name or address
+    /// ("server01:8080", "10.0.0.1:80") — not "Re:", "fix:", "Meeting:" or a time ("10:30").</summary>
+    private static bool ColonIsUrlish(string f, int i)
+    {
+        if (i + 1 < f.Length && f[i + 1] is '/' or '\\') return i > 0 && f[i - 1] is >= 'a' and <= 'z' or >= 'A' and <= 'Z';
+        // a scheme written without slashes ("about:blank?…", "mailto:…?subject=", "msteams:…")
+        int w = i;
+        while (w > 0 && (AsciiAlnum(f[w - 1]) || f[w - 1] is '+' or '.' or '-')) w--;
+        var word = AsciiLower(f[w..i]);
+        if (OpaqueSchemes.Contains(word) || word.StartsWith("ms-", StringComparison.Ordinal)) return true;
+        int d = i + 1;
+        while (d < f.Length && d - i <= 5 && f[d] is >= '0' and <= '9') d++;
+        if (d == i + 1 || d < f.Length && AsciiAlnum(f[d])) return false;
+        bool letterOrDot = false;
+        for (int b = i - 1; b >= 0 && (AsciiAlnum(f[b]) || f[b] is '.' or '-' or '_'); b--) letterOrDot |= !(f[b] is >= '0' and <= '9');
+        return letterOrDot;
+    }
+
+    /// <summary>Schemes written without "//": their ':' makes the text URL-like.</summary>
+    private static readonly HashSet<string> OpaqueSchemes =
+        ["about", "mailto", "tel", "sms", "sip", "msteams", "slack", "zoommtg", "skype", "blob", "view-source", "javascript", "data", "intent", "market", "webcal"];
+
+    /// <summary>The run so far is one ASCII word ("intranet" in "intranet?sid=…").</summary>
+    private static bool AsciiWord(string f, int from, int to)
+    {
+        if (to <= from || !(f[from] is >= 'a' and <= 'z' or >= 'A' and <= 'Z')) return false;
+        for (int p = from; p < to; p++) if (!(AsciiAlnum(f[p]) || f[p] is '_' or '-')) return false;
+        return true;
+    }
+
+    /// <summary>"user:password@" from <paramref name="from"/> with its first '@' at <paramref name="at"/>: the
+    /// position of the last '@' of the credentials (a password may contain '@') when a host-like character follows,
+    /// else -1. Not "mailto:".</summary>
+    private static int CredentialsEnd(string f, int from, int at)
+    {
+        if (at <= from || !(f[from] is >= 'a' and <= 'z' or >= 'A' and <= 'Z')) return -1;
+        int colon = -1;
+        for (int p = from; p < at; p++)
+        {
+            if (f[p] == ':') { colon = p; break; }
+            if (!(AsciiAlnum(f[p]) || f[p] is '.' or '_' or '%' or '+' or '~' or '-')) return -1;
+        }
+        if (colon < 0 || colon + 1 == at || AsciiLower(f[from..colon]) == "mailto") return -1;
+        // the last '@' before whitespace or a path that a host-like character follows
+        int last = -1;
+        for (int p = at; p < f.Length && p - from <= 160 && !IsSpace(f[p]) && f[p] is not ('/' or '\\'); p++)
+            if (f[p] == '@' && p + 1 < f.Length && (AsciiAlnum(f[p + 1]) || f[p + 1] == '[')) last = p;
+        return last;
+    }
+
+    /// <summary>A scheme-less single-label host with an optional port and a path ("intranet/…", "server01:8080/…"):
+    /// not a recognised URL, but its path segments that are long tokens (16+ letters and digits, or 20+ mixed-case
+    /// letters) become <c>:id</c>.</summary>
+    private static string? HostPathUrl(string s, string f, int i, out int end, out bool cred)
+    {
+        end = i;
+        cred = false;
+        if (!(f[i] is >= 'a' and <= 'z' or >= 'A' and <= 'Z')) return null;
+        if (i > 0 && (AsciiAlnum(f[i - 1]) || f[i - 1] is '_' or '.' or '-' or '/' or '\\')) return null;
+        int p = i + 1;
+        while (p < f.Length && p - i < 63 && (AsciiAlnum(f[p]) || f[p] is '_' or '-')) p++;
+        if (p < f.Length && f[p] == ':')
+        {
+            int q = p + 1;
+            while (q < f.Length && q - p <= 5 && f[q] is >= '0' and <= '9') q++;
+            if (q > p + 1) p = q;
+        }
+        if (p >= f.Length || f[p] is not ('/' or '\\')) return null;
+        int pathEnd = PathEnd(s, f, p);
+        while (pathEnd > p && f[pathEnd - 1] is '.' or ',' or ';' or ':' or '!' or ')' or ']' or '}') pathEnd--;
+        var path = f[p..pathEnd];
+        var segments = path.Split('/', '\\');
+        bool changed = false;
+        for (int k = 0; k < segments.Length; k++)
+            if (LongToken(segments[k])) { segments[k] = IdToken; changed = true; }
+        end = pathEnd;
+        cred = i > 0 && f[i - 1] == '@';
+        if (!changed) return cred ? s[i..pathEnd] : null;
+        return s[i..p] + string.Join('/', segments);
+    }
+
+    /// <summary>A path segment that is a key, not a word: 16+ letters, digits, '_' or '-' with a digit and a letter, or
+    /// 20+ letters in both cases.</summary>
+    private static bool LongToken(string seg) =>
+        seg.Length >= 16 && Token().IsMatch(seg) && seg.Any(char.IsAsciiDigit) && seg.Any(char.IsAsciiLetter)
+        || MixedLetters(seg);
+
+    /// <summary>20+ ASCII letters with upper and lower case ("AbCdEfGhIjKlMnOpQrStUv"): a generated key.</summary>
+    internal static bool MixedLetters(string seg) =>
+        seg.Length >= 20 && seg.All(char.IsAsciiLetter) && seg.Any(char.IsAsciiLetterUpper) && seg.Any(char.IsAsciiLetterLower);
+
+    /// <summary>Full-width ASCII forms (U+FF01–U+FF5E) and the small ﹖ ﹟ ﹠ ﹔ ﹦ as ASCII, one code unit each (indexes
+    /// stay the same).</summary>
     internal static string Fold(string s) => string.Create(s.Length, s, (span, src) =>
     {
-        for (int k = 0; k < src.Length; k++) span[k] = src[k] is >= '\uFF01' and <= '\uFF5E' ? (char)(src[k] - 0xFEE0) : src[k];
+        for (int k = 0; k < src.Length; k++)
+            span[k] = src[k] switch
+            {
+                >= '\uFF01' and <= '\uFF5E' => (char)(src[k] - 0xFEE0),
+                '\uFE56' => '?', '\uFE5F' => '#', '\uFE60' => '&', '\uFE54' => ';', '\uFE66' => '=', // small forms
+                _ => src[k],
+            };
     });
 
     private static bool AsciiAlnum(char c) => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9';
@@ -308,21 +444,7 @@ public static partial class UrlReducer
     /// unless a hash route; the original text when nothing changes but ASCII letter case.</summary>
     private static string Finish(string s, string f, int start, string prefix, string host, int hostEnd, string scheme, out int end)
     {
-        int n = f.Length, p = hostEnd;
-        bool segStart = true, segNonAscii = false;
-        while (p < n)
-        {
-            char c = f[p];
-            if (IsSpace(s[p]) || IsStop(s[p], c) || c is '?' or '#') break;
-            if (c is '/' or '\\') { segStart = true; segNonAscii = false; p++; continue; }
-            if (c > 0x7F)
-            {
-                if (!segStart && !segNonAscii) break; // text glued to the URL
-                segNonAscii = true;
-            }
-            segStart = false;
-            p += char.IsHighSurrogate(s[p]) && p + 1 < n && char.IsLowSurrogate(s[p + 1]) ? 2 : 1;
-        }
+        int n = f.Length, p = PathEnd(s, f, hostEnd);
         int pathEnd = p;
         string suffix = "";
         if (p < n && f[p] == '?') end = QueryEnd(s, p);
@@ -354,6 +476,28 @@ public static partial class UrlReducer
         return AsciiLower(reduced) == AsciiLower(f[start..end]) ? s[start..end] : reduced;
     }
 
+    /// <summary>Where a URL's path starting at <paramref name="p"/> ends: at whitespace, a stop character, '?', '#', or
+    /// non-ASCII text glued to an ASCII segment.</summary>
+    private static int PathEnd(string s, string f, int p)
+    {
+        int n = f.Length;
+        bool segStart = true, segNonAscii = false;
+        while (p < n)
+        {
+            char c = f[p];
+            if (IsSpace(s[p]) || IsStop(s[p], c) || c is '?' or '#') break;
+            if (c is '/' or '\\') { segStart = true; segNonAscii = false; p++; continue; }
+            if (c > 0x7F)
+            {
+                if (!segStart && !segNonAscii) break; // text glued to the URL
+                segNonAscii = true;
+            }
+            segStart = false;
+            p += char.IsHighSurrogate(s[p]) && p + 1 < n && char.IsLowSurrogate(s[p + 1]) ? 2 : 1;
+        }
+        return p;
+    }
+
     /// <summary>A query marker at <paramref name="i"/>: its length (1, or 3 for %3F / %23 / %26), else 0.</summary>
     private static int QueryMarker(string f, int i)
     {
@@ -367,11 +511,14 @@ public static partial class UrlReducer
     private static bool QueryQualifies(string f, int i, int ml)
     {
         int t = i + ml, e = t;
-        bool eq = false, token = true;
+        // eq: a parameter whose key is ASCII ("?token=", "#access_token=", "&k=") — not "#案件=A社" or "?場所=本社"
+        bool eq = false, token = true, keyAscii = true;
         while (e < f.Length && !IsSpace(f[e]))
         {
             char c = f[e];
-            if (c == '=' || c == '%' && e + 2 < f.Length && f[e + 1] == '3' && f[e + 2] is 'D' or 'd') eq = true;
+            if (c == '=' || c == '%' && e + 2 < f.Length && f[e + 1] == '3' && f[e + 2] is 'D' or 'd') eq |= keyAscii;
+            if (c is '?' or '&' or ';' or '#' or '/') keyAscii = true;
+            else if (!(AsciiAlnum(c) || c is '.' or '_' or '~' or '%' or '+' or '-' or '[' or ']' or '=')) keyAscii = false;
             if (!(AsciiAlnum(c) || c is '.' or '_' or '~' or '%' or '+' or '/' or '-')) token = false;
             e++;
         }
@@ -383,9 +530,21 @@ public static partial class UrlReducer
     /// angle bracket, a closing CJK bracket, or the end.</summary>
     private static int QueryEnd(string s, int p, bool quotes = true)
     {
-        while (p < s.Length && !DelimiterAt(s, p) && s[p] is not ('\r' or '\n' or '\u0085' or '\u2028' or '\u2029')
-               && !(quotes && s[p] is '"' or '\'' or '<' or '>' or '\u300D' or '\u300F' or '\u3011' or '\u3009' or '\u300B' or '\uFF09')) p++;
+        while (p < s.Length && !DelimiterAt(s, p) && s[p] is not ('\r' or '\n' or '\u0085' or '\u2028' or '\u2029'))
+        {
+            // a quote or bracket ends the query unless more parameters follow it ("?name=O'Brien&token=…")
+            if (quotes && s[p] is '"' or '\'' or '<' or '>' or '\u300D' or '\u300F' or '\u3011' or '\u3009' or '\u300B' or '\uFF09' && !MoreParameters(s, p + 1)) break;
+            p++;
+        }
         return p;
+    }
+
+    /// <summary>'&amp;' or '=' before the next delimiter or line break.</summary>
+    private static bool MoreParameters(string s, int p)
+    {
+        for (; p < s.Length && !DelimiterAt(s, p) && s[p] is not ('\r' or '\n' or '\u0085' or '\u2028' or '\u2029'); p++)
+            if (s[p] is '&' or '=' or '\uFF06' or '\uFF1D') return true;
+        return false;
     }
 
     /// <summary>" - ", " – ", " — ", " | " (window-title and label separators).</summary>
@@ -499,6 +658,7 @@ public static partial class UrlReducer
         if (decoded.Contains('@')) return EmailToken;
         if (Digits().IsMatch(decoded) || Uuid().IsMatch(decoded) || Hex().IsMatch(decoded)) return IdToken;
         if (decoded.Length >= 16 && Token().IsMatch(decoded) && decoded.Any(char.IsAsciiLetter) && decoded.Any(char.IsAsciiDigit)) return IdToken;
+        if (MixedLetters(decoded)) return IdToken; // "AbCdEfGhIjKlMnOpQrStUv": a generated key
         // free text: non-ASCII, spaces or long slugs are names, titles or search terms, not routes
         // free text: non-ASCII, spaces, other special characters or long slugs are names, titles or search terms
         if (!SafeSegment().IsMatch(decoded) || decoded.Length > 24) return NameToken;
