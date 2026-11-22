@@ -113,6 +113,21 @@ public sealed partial class AiTabTitles(Func<DateTimeOffset>? clock = null)
         }
     }
 
+    /// <summary>The window title shows a page title the extension reported (a strict reading equals one exactly; see
+    /// <see cref="AwaitsTitle"/>). No side effects.</summary>
+    public bool IsReported(string? browserExe, string? windowTitle)
+    {
+        if (browserExe == null || string.IsNullOrWhiteSpace(windowTitle)) return false;
+        var exe = Path.GetFileName(browserExe.Replace('\\', '/'));
+        lock (_lock)
+        {
+            var known = Known(exe, _clock());
+            foreach (var head in HeadsOf(exe, windowTitle))
+                if (known.Contains(head)) return true;
+            return false;
+        }
+    }
+
     /// <summary>The canonical strict readings of a window title (cached, bounded). Caller holds the lock.</summary>
     private string[] HeadsOf(string exe, string windowTitle)
     {

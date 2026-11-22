@@ -169,6 +169,10 @@ public sealed class Recorder : IDisposable
                 WaitForTitle = e => e.App is { Title: { } title } a && Wintrail.Collector.Sources.Desktop.ValuePolicy.IsBrowser(a.Exe)
                     && browser.HasConnection(a.Pid, a.Exe)
                     && aiTitles.AwaitsTitle(a.Exe, e.Subject.Kind is "Window" or "Dialog" ? e.Subject.Ref : e.Subject.TopLevelRef, title, TimeSpan.FromSeconds(3)),
+                // after the wait (ran out, or the window's cooldown): a title still not reported is written as the
+                // browser's name, never raw (it may be an AI chat's that the extension reports later)
+                UnreportedTitle = e => e.App is { Title: { } title } a && Wintrail.Collector.Sources.Desktop.ValuePolicy.IsBrowser(a.Exe)
+                    && browser.HasConnection(a.Pid, a.Exe) && !aiTitles.IsReported(a.Exe, title),
                 // replay facts: where the recording is made, and each application's version (docs/event-schema.md#replay-facts)
                 Environment = OperatingSystem.IsWindows() ? Wintrail.Collector.Sources.Desktop.Os.ReplayOs.Environment : null,
                 AppVersion = OperatingSystem.IsWindows() ? Wintrail.Collector.Sources.Desktop.Os.ReplayOs.AppVersion : null,

@@ -194,8 +194,12 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
   segment) waits for it, up to 3 s from when that title was first seen in that window, and the events after it wait
   with it: an event is written at most 6 s after its time (the 1.5 s ordering hold and the wait, which together are
   capped at 6 s). A window whose wait ended without the report (a page the extension never reports, such as a site
-  that is not allowed or the browser's own pages) does not wait again for 60 s, also not for its next titles. When the
-  recording is flushed before the wait ends — the value window starts or ends, a pause, a resume, the stop — such an
+  that is not allowed or the browser's own pages) does not wait again for 60 s, also not for its next titles. A title
+  the extension has not reported when its event is written — the wait ran out, or the window was in that 60 s
+  cooldown — is written as the browser's name ("Microsoft Edge"), never raw (it may be an AI chat's the extension
+  reports later); a reported title is written as it is. So, while the extension is connected, the windows of pages
+  it does not report (sites that are not allowed, the browser's own pages) are recorded with the browser's name
+  only. When the recording is flushed before the wait ends — the value window starts or ends, a pause, a resume, the stop — such an
   event is written with the browser's name ("Microsoft Edge") as its window title, never the raw title, and without
   the name of the browser's root pane in its element path. A report that comes later does not change what was
   written; a title a page shows for less than the extension's 1 s debounce is never reported (only the title after

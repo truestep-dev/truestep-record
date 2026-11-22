@@ -100,6 +100,15 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     /// it is true, at most <see cref="TitleWait"/>. Null = no wait.</summary>
     public Func<RawEvent, bool>? WaitForTitle { get; init; }
 
+    /// <summary>True for a desktop event in a browser window whose title the browser probe has not reported (while it is
+    /// connected), checked when the event is released and no longer waits (the wait ran out, or the window does not
+    /// wait during its cooldown): such an event is written with the browser's name as its title (<see cref="Untitled"/>),
+    /// never the raw one, which may be an AI chat's. Null = titles as read.</summary>
+    public Func<RawEvent, bool>? UnreportedTitle { get; init; }
+
+    private bool Unreported(Pending p) =>
+        UnreportedTitle != null && !p.Reporters.Contains(SourceNames.Browser) && p.Merged.Source != SourceNames.Browser && UnreportedTitle(p.Merged);
+
     /// <summary>The longest a desktop event waits for its browser window's title (see <see cref="WaitForTitle"/>).</summary>
     public TimeSpan TitleWait { get; init; } = TimeSpan.FromSeconds(6);
 
@@ -126,7 +135,7 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
             done.Add(p);
         }
         foreach (var p in done) _pending.Remove(p);
-        return done.Select(ToFused).ToList();
+        return done.Select(Released).ToList();
     }
 
     /// <summary>Emits everything (end of recording).</summary>
@@ -143,7 +152,14 @@ public sealed class FusionStage(TimeSpan? window = null, TimeSpan? hold = null)
     private FusedEvent Forced(Pending p)
     {
         var f = ToFused(p);
-        return AwaitsTitle(p) ? f with { Event = Untitled(f.Event) } : f;
+        return AwaitsTitle(p) || Unreported(p) ? f with { Event = Untitled(f.Event) } : f;
+    }
+
+    /// <summary>A release after the hold (and any wait): a title still not reported is written as the browser's name.</summary>
+    private FusedEvent Released(Pending p)
+    {
+        var f = ToFused(p);
+        return Unreported(p) ? f with { Event = Untitled(f.Event) } : f;
     }
 
     /// <summary>A browser's name for its windows ("Microsoft Edge"), the executable's name otherwise.</summary>

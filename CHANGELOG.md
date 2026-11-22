@@ -122,7 +122,8 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
   title the extension has not reported yet now waits for that report (up to 3 s; an event is written at most 6 s
   after its time; a window whose wait ran out does not wait again for 60 s) while the extension is connected, and a
   flush before the wait ends (value window start / end, pause, resume, stop) writes the browser's name instead of the
-  title — the window shows a new title about 1.3 s before the extension reports it, and a desktop source can
+  title, as does a title still unreported when the wait ran out or during the window's cooldown (so pages the
+  extension does not report are recorded with the browser's name only) — the window shows a new title about 1.3 s before the extension reports it, and a desktop source can
   read the title late, so an AI chat's title had been written in such events. " and N more pages", tab states and
   a profile segment are read in any order.
 - Browser windows stay linked to their tab through a page change (the window's title and the extension's report

@@ -56,6 +56,41 @@ public class TitleWaitTests
         Assert.Equal(new RawValue.Label("Microsoft Edge"), Assert.Single(t.FlushAll()).Event.After);
     }
 
+    /// <summary>A window whose wait ran out (a page the extension never reports) does not wait again for 60 s: an AI
+    /// chat opened in it meanwhile is written with the browser's name, never its raw title; a reported title is kept.</summary>
+    [Fact]
+    public void DuringAWindowsCooldownAnUnreportedTitleIsWrittenAsTheBrowsersName()
+    {
+        var clock = T0;
+        var titles = new Sources.Lineage.AiTabTitles(() => clock);
+        titles.NotePage("msedge.exe", "Dashboard");
+        var f = new FusionStage(hold: TimeSpan.FromMilliseconds(1500))
+        {
+            WaitForTitle = e => e.App is { Title: { } t } a && titles.AwaitsTitle(a.Exe, e.Subject.Ref ?? e.Subject.TopLevelRef, t, TimeSpan.FromSeconds(3)),
+            UnreportedTitle = e => e.App is { Title: { } t } a && !titles.IsReported(a.Exe, t),
+        };
+        RawEvent Fg(double s, string title) =>
+            new(SourceNames.WinEvent, T0.AddSeconds(s), "foreground", new RawSubject("Window") { Ref = "w1", Name = title }) { App = Edge with { Title = title } };
+        List<FusedEvent> At(double s) { clock = T0.AddSeconds(s); return [.. f.FlushExpired(clock)]; }
+
+        // a page the extension never reports: waits 3 s from when the wait was first asked (past the hold, at 2 s),
+        // then is written as the browser's name; the window's cooldown starts
+        f.Push(Fg(0, "New tab - Microsoft Edge"));
+        Assert.Empty(At(1.0));
+        Assert.Empty(At(2.0));
+        Assert.Empty(At(4.9));
+        var first = Assert.Single(At(5.1));
+        Assert.Equal("Microsoft Edge", first.Event.App!.Title);
+        // within the cooldown an AI chat opens: no wait, and its unreported title is not written
+        f.Push(Fg(6, Secret + " - Microsoft Edge"));
+        var chat = Assert.Single(At(7.6));
+        Assert.Equal("Microsoft Edge", chat.Event.App!.Title);
+        Assert.Equal("Microsoft Edge", chat.Event.Subject.Name);
+        // a reported title is written as it is, also within the cooldown
+        f.Push(Fg(10, "Dashboard - Microsoft Edge"));
+        Assert.Equal("Dashboard - Microsoft Edge", Assert.Single(At(11.6)).Event.App!.Title);
+    }
+
     public enum Path { Stop, ValuesOn, ValuesOff, Pause }
 
     [Theory]
