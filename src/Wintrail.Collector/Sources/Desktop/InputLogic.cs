@@ -287,10 +287,11 @@ public sealed record DialogHit(long Dialog, int Pid, string? Title, long Control
 /// <summary>Clicks in a dialog that closed before they were attributed (pure parts).</summary>
 public static class DialogClicks
 {
-    /// <summary>The press went to the dialog: it was in front under the point at the press, and is gone (or hidden)
-    /// now, while another window is under the point.</summary>
-    public static bool Applies(DialogHit? hit, long topNow, bool dialogStillShown) =>
-        hit != null && hit.Dialog != 0 && topNow != hit.Dialog && !dialogStillShown;
+    /// <summary>The press went to the dialog: it was in front under the point at the press, and another window is under
+    /// the point now — because the dialog is gone (or hidden), or because a dialog it owns (opened by the press) now
+    /// covers the point.</summary>
+    public static bool Applies(DialogHit? hit, long topNow, bool dialogStillShown, bool topOwnedByDialog = false) =>
+        hit != null && hit.Dialog != 0 && topNow != hit.Dialog && (!dialogStillShown || topOwnedByDialog);
 
     private const int BS_TYPEMASK = 0x0F;
 

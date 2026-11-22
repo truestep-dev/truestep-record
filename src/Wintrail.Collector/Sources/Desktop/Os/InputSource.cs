@@ -46,7 +46,7 @@ public sealed partial class InputSource(DesktopContext context) : ISource
     [System.Runtime.CompilerServices.InlineArray(PressTextLength)]
     internal struct PressText { private char _c; }
 
-    internal const int PressTextLength = 32;
+    internal const int PressTextLength = 64;
 
     /// <summary>What the mouse hook saw under a press in a standard dialog in front (<see cref="DialogHit"/>), as plain
     /// data. <c>Dialog</c> = 0: none.</summary>
@@ -458,8 +458,9 @@ public sealed partial class InputSource(DesktopContext context) : ISource
         topLevel = 0;
         if (context.IsPaused) return null; // paused: no element lookup (the event would be discarded anyway)
         nint top = Win.Root(Win.FromPoint(x, y));
-        // the press went to a message box that has closed since (on the release): the button seen under the press
-        if (DialogClicks.Applies(dialog, top, dialog != null && PInvoke.IsWindowVisible((HWND)(nint)dialog.Dialog)))
+        // the press went to a message box that has closed since (on the release), or to a dialog that has opened another
+        // dialog over the point since: the button seen under the press
+        if (dialog != null && DialogClicks.Applies(dialog, top, PInvoke.IsWindowVisible((HWND)(nint)dialog.Dialog), top != 0 && Win.Owner(top) == (nint)dialog.Dialog))
         {
             topLevel = (nint)dialog!.Dialog;
             return DialogClick(verb, t, dialog);
@@ -500,7 +501,7 @@ public sealed partial class InputSource(DesktopContext context) : ISource
     /// window may be gone), else its window text now.</summary>
     private DialogHit? DialogTitled(in DialogPress press)
     {
-        if (press.Dialog == 0) return null;
+        if (press.Dialog == 0 || !context.Allowed(Processes.Exe(press.Pid))) return null;
         var r = context.Refs.RecentTopLevel(press.Dialog);
         var title = r != null ? context.Refs.DialogOpenInfo(r)?.title : null;
         if (string.IsNullOrEmpty(title) && Win.IsWindow((nint)press.Dialog)) title = Win.Text((nint)press.Dialog);

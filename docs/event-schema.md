@@ -133,10 +133,13 @@ Notes:
   element can be looked up with UI Automation (the window under the point is then the owner). For a press in a
   standard dialog (`#32770`) of another process that was in front under the point, the input hook notes the dialog
   and the child window under the point with window queries that send no message (its control id, button style and,
-  for a button only, the text Windows keeps for it). When the dialog is gone or hidden by the time the click is
-  attributed, the click's subject is that button (`Button` / `CheckBox` / `RadioButton`, `automationId` = the control
+  for a button only, the text Windows keeps for it, up to 63 characters). When, by the time the click is attributed,
+  the dialog is gone or hidden, or a dialog it owns (opened by the press) covers the point, the click's subject is
+  that button (`Button` / `CheckBox` / `RadioButton`, `automationId` = the control
   id, the ref UI Automation gave it when it was seen, `topLevelRef` = the dialog) — or the dialog itself when the press
-  was not on a button — and it carries no `uniqueness` / `target` (there is no live element to read them from).
+  was not on a button — and it carries no `uniqueness` / `target` (there is no live element to read them from). Not
+  covered: dialogs of other classes (WPF, Office, TaskDialog), a dialog that was not the foreground window at the
+  press, and dialogs of applications that are not recorded.
 * `Wintrail.Schema.Verbs.input` and `Verbs.session` hold the input-family and session verb sets.
 
 #### Keyboard facts

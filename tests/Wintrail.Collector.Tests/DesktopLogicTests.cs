@@ -415,6 +415,8 @@ public class DesktopLogicTests
         Assert.False(DialogClicks.Applies(hit, topNow: 0x1F70168, dialogStillShown: true));    // still there: UI Automation finds the button
         Assert.False(DialogClicks.Applies(hit, topNow: 0x1B103C2, dialogStillShown: false));
         Assert.False(DialogClicks.Applies(null, topNow: 0x1F70168, dialogStillShown: false));
+        // the press opened another dialog (owned by this one) that now covers the point
+        Assert.True(DialogClicks.Applies(hit, topNow: 0x3C0200, dialogStillShown: true, topOwnedByDialog: true));
 
         var refs = new RefRegistry();
         var d = refs.TopLevel(0x1B103C2, dialog: true);
