@@ -9,10 +9,10 @@ using Xunit;
 namespace Wintrail.Collector.Tests;
 
 /// <summary>
-/// Regressions from the first Windows VM run (2026-11-21, WpfOrderApp, recordings wintrail-wt-default / -ime). Times and
+/// Regressions from the first recordings of a sample WPF order-entry app on Windows Server 2022. Times and
 /// refs are the real ones from events.jsonl (main window hwnd 0x1660456 = w1, MessageBox dialogs = d1, d2, …).
 /// </summary>
-public class VmRegressionTests
+public class RecordedRegressionTests
 {
     private static readonly DateTimeOffset T = new(2026, 11, 21, 4, 36, 0, TimeSpan.Zero);
     private static DateTimeOffset At(double s) => T.AddSeconds(s);
@@ -25,7 +25,7 @@ public class VmRegressionTests
 
     private static List<JsonObject> Encode(IEnumerable<RawEvent> events)
     {
-        var enc = new EventEncoder("rec-20261121-043609-abcd");
+        var enc = new EventEncoder("rec-20261201-100000-abcd");
         return events.OrderBy(e => e.Time).Select(e => enc.Encode(new FusedEvent(e, [e.Source], e.Count))).ToList();
     }
 
@@ -140,8 +140,8 @@ public class VmRegressionTests
     }
 }
 
-/// <summary>Regressions from the second VM run (wintrail-wt2-default, rec-20261121-050800-2f41).</summary>
-public class VmRegression2Tests
+/// <summary>Regressions from the second recording of the sample WPF app.</summary>
+public class RecordedRegression2Tests
 {
     private static readonly DateTimeOffset T = new(2026, 11, 21, 5, 8, 0, TimeSpan.Zero);
     private static DateTimeOffset At(double s) => T.AddSeconds(s);
@@ -179,7 +179,7 @@ public class VmRegression2Tests
         var win = InputSource.Attribute(ctx, null)!.Value;
         Assert.Equal(d2, win.subject.Ref);
 
-        var enc = new EventEncoder("rec-20261121-050800-2f41");
+        var enc = new EventEncoder("rec-20261201-110000-2f41");
         var key = enc.Encode(new FusedEvent(new RawEvent(SourceNames.Input, At(35.610), "shortcut", subject) { App = app, Payload = DesktopEvents.InputPayload("Alt+Y") }, [SourceNames.Input], 1));
         var close = enc.Encode(new FusedEvent(new RawEvent(SourceNames.WinEvent, At(35.630), "dialog_close", new RawSubject("Dialog") { Ref = d2 }) { App = App }, [SourceNames.WinEvent], 1));
         Assert.Equal("Alt+Y", (string?)key["payload"]!["keys"]);
@@ -218,9 +218,9 @@ public class VmRegression2Tests
     }
 }
 
-/// <summary>Regression from the third VM run (wintrail-wt3-default, rec-20261121-051750-66d3): elements inside the
-/// #32770 dialogs (e7 OK, e13 / e26 Yes) lost their path, which run 2 had ("/Button[@AutomationId='2']").</summary>
-public class VmRegression3Tests
+/// <summary>Regression from the third recording of the sample WPF app: elements inside the
+/// #32770 dialogs (e7 OK, e13 / e26 Yes) lost their path, which recording 2 had ("/Button[@AutomationId='2']").</summary>
+public class RecordedRegression3Tests
 {
     private const long Main = 0x1660456, Dialog = 0x2A0F12, OkButton = 0x2A0F30;
 
@@ -242,12 +242,12 @@ public class VmRegression3Tests
         Assert.Null(PathBuilder.Build([
             new AncestorFact(UiaIds.ButtonType, "2", "OK", "Button", OkButton),
             new AncestorFact(UiaIds.WindowType, null, "入力エラー", "#32770", Dialog),
-        ], 0));                                                                          // what run 3 did: no top level, no path
+        ], 0));                                                                          // what recording 3 did: no top level, no path
     }
 }
 
-/// <summary>Regressions from the fifth VM run (wintrail-wt5-default).</summary>
-public class VmRegression5Tests
+/// <summary>Regressions from the fifth recording of the sample WPF app.</summary>
+public class RecordedRegression5Tests
 {
     private static readonly DateTimeOffset T = new(2026, 11, 21, 5, 30, 0, TimeSpan.Zero);
     private static DateTimeOffset At(double s) => T.AddSeconds(s);

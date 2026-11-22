@@ -126,7 +126,7 @@ public sealed class ValuePermissionTests : IDisposable
         Assert.True(store.ValuesOnForCapture(DateTimeOffset.Now));
     }
 
-    /// <summary>Round-2 minor c: a tombstone that cannot be written is reported, the window stays ended here, captures
+    /// <summary>a tombstone that cannot be written is reported, the window stays ended here, captures
     /// do not honour it, and the recorder's poll writes the tombstone once it can.</summary>
     [Fact]
     public void AFailedTombstoneIsReportedAndRetried()
@@ -225,7 +225,7 @@ public sealed class ValuePermissionTests : IDisposable
         Assert.Equal(new string('x', 200) + "…", ((RawValue.Plain)f.Apply(Ev(T0.AddMinutes(1), new string('x', 300)))!.Event.After!).Text);
     }
 
-    /// <summary>Round-3: window-only data is flagged for the store; a browser on the value deny list gets no page text
+    /// <summary>window-only data is flagged for the store; a browser on the value deny list gets no page text
     /// and no content names even in the window.</summary>
     [Fact]
     public void WindowDataIsFlaggedAndValueDeniedBrowsersGetNoPageText()

@@ -34,8 +34,8 @@ public sealed class DesktopOptions
     /// <summary>UIA events per process per second (burst = 2x); beyond this they are dropped and counted.</summary>
     public int UiaEventRate { get; init; } = 50;
 
-    /// <summary>Record WinEvent name changes of Chromium windows (very noisy: more than half of all raw events in the
-    /// prototype run). Off by default.</summary>
+    /// <summary>Record WinEvent name changes of Chromium windows (very noisy: more than half of all raw events in a
+    /// measured Notepad / Excel / Edge session). Off by default.</summary>
     public bool ChromiumNameChanges { get; init; }
 
     /// <summary>Record value and name changes of application chrome (Office Ribbon / command bars, status bars). Off by

@@ -112,7 +112,7 @@ let ``item ids are stable across periods and content-free`` () =
         Assert.DoesNotContain("invoice", id)
         Assert.DoesNotContain("customer", id)
 
-/// Round-2 major 2: a group keeps its id while it grows and while the period slides, so an exclusion made earlier
+/// a group keeps its id while it grows and while the period slides, so an exclusion made earlier
 /// still applies; ids with an id key are keyed hashes (no names).
 [<Fact>]
 let ``an excluded group stays excluded as events arrive and the period slides`` () =

@@ -6,9 +6,9 @@ using W = Wintrail.Collector.Sources.Desktop.WinEventMap;
 
 namespace Wintrail.Collector.Tests;
 
-/// <summary>Regressions from the multi-application VM run (wintrail-wt-multi, rec-20261121-061452-d440: Notepad,
+/// <summary>Regressions from a multi-application recording (Notepad,
 /// Excel, Edge with --read-values and --folder).</summary>
-public class VmMultiAppTests
+public class MultiAppTests
 {
     private static readonly DateTimeOffset T = new(2026, 11, 21, 6, 15, 0, TimeSpan.Zero);
     private static readonly RawApp Excel = new(6300, "EXCEL.EXE", "Book1 - Excel", "Office");
@@ -144,8 +144,8 @@ public class VmMultiAppTests
     }
 }
 
-/// <summary>Follow-ups from the second multi-application run (wintrail-wt-multi2).</summary>
-public class VmMultiApp2Tests
+/// <summary>Follow-ups from the second multi-application recording.</summary>
+public class MultiApp2Tests
 {
     private static readonly DateTimeOffset T = new(2026, 11, 21, 6, 28, 0, TimeSpan.Zero);
     private static readonly RawApp Notepad = new(1488, "notepad.exe", "*Untitled - Notepad", "Win32");
@@ -206,9 +206,9 @@ public class VmMultiApp2Tests
     }
 }
 
-/// <summary>Follow-ups from the Office dialog run (wintrail-wt-multi4): formula box d3 (seq 185–191) and
+/// <summary>Follow-ups from the Office dialog recording: formula box d3 (seq 185–191) and
 /// "Want to save your changes?" d4 (seq 339–343).</summary>
-public class VmMultiApp4Tests
+public class MultiApp4Tests
 {
     private static readonly DateTimeOffset T = new(2026, 11, 21, 6, 30, 0, TimeSpan.Zero);
 
@@ -249,9 +249,9 @@ public class VmMultiApp4Tests
     }
 }
 
-/// <summary>Focus on an Office dialog's own button (multi4 old seq 187 "Yes", 341 "Save") had topLevelRef w5: Office
+/// <summary>Focus on an Office dialog's own button (Office dialog recording, old seq 187 "Yes", 341 "Save") had topLevelRef w5: Office
 /// raises the focus WinEvent on its main window, and the NetUI button has no window handle of its own.</summary>
-public class VmMultiApp4FocusTests
+public class MultiApp4FocusTests
 {
     private const long XlMain = 0xDE05B4, FormulaBox = 0x95028A, NetUiInDialog = 0x9502A0;
 
@@ -275,7 +275,7 @@ public class VmMultiApp4FocusTests
     }
 }
 
-/// <summary>Focus-jump audit (wintrail-wt4-default seq 36, wintrail-wt-ime2 seq 41): the third Shift+Tab moved the focus
+/// <summary>Focus-jump audit (two WPF app recordings, seq 36 and 41): the third Shift+Tab moved the focus
 /// back to cmbKind within 300 ms of the first visit, and fusion merged it into that earlier focus (count 2), which hid
 /// the jump. Guards against wintrail itself moving focus.</summary>
 public class FocusAuditTests
@@ -350,7 +350,7 @@ public class DialogDeepAndBuildTests
         Assert.True(buttons.Count <= DesktopEvents.MaxDialogItems);
     }
 
-    /// <summary>Save As (multi5): "Save Fields" name changes ~740 ms after dialog_open.</summary>
+    /// <summary>Save As (another multi-application recording): "Save Fields" name changes ~740 ms after dialog_open.</summary>
     [Fact]
     public void BuildUpWindowLastsUntilTheFirstInput()
     {

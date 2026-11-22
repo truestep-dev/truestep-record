@@ -202,7 +202,7 @@ public class RetentionTests
         Assert.Contains(5L, crashed);
     }
 
-    /// <summary>Round-2 minor e: when a window's values_on is gone, its values_off still bounds it with the start it
+    /// <summary>when a window's values_on is gone, its values_off still bounds it with the start it
     /// carries (payload.since).</summary>
     [Fact]
     public void AnOffWhoseOnWasPrunedStillBoundsItsWindow()
@@ -223,7 +223,7 @@ public class RetentionTests
         Assert.Contains(38L, left);
     }
 
-    /// <summary>Round-3 major: everything kept only because of the value window — browser alerts, validation and dialog
+    /// <summary>everything kept only because of the value window — browser alerts, validation and dialog
     /// texts, content names, element names — goes after the value retention: value-only verbs are deleted, other events
     /// and element entries are redacted in place.</summary>
     [Fact]

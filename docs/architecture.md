@@ -375,10 +375,10 @@ Program (mutex, consent, lock check)
   first titled window in z-order that is not the tray app's or the shell's). *Record typed values* writes
   `values.json`; the icon (`RecordingValues`) and the menu show the time left.
 
-## Prototype measurements
+## Measurements
 
-Measured with the prototype collector (WinEvents + UIA + window classes + MSAA + clipboard + files) on a Windows Server
-2022 desktop session, scripted Notepad / Excel / Edge scenario of about 3.5 minutes:
+Measured with an earlier version of the collector (WinEvents + UIA + window classes + MSAA + clipboard + files) in a
+desktop session on a 2-vCPU Windows Server 2022 VM, scripted Notepad / Excel / Edge scenario of about 3.5 minutes:
 
 | | Result |
 |---|---|
@@ -406,8 +406,8 @@ Lessons that shaped the design:
 | Text views (timeline, snapshot, digest) | implemented, golden-tested |
 | MCP server, channel push | implemented, wire-tested (channel delivery into a live Claude Code session not yet verified) |
 | Pipeline: fusion, privacy filter, encoder, store sink, JSONL export | implemented, tested |
-| Excel COM source | ported from the prototype |
-| WinEvent / UIA / MSAA / input / clipboard / file / session / responsiveness sources | ported from the prototype (see *Desktop sources*); platform-independent logic unit-tested, Windows runtime to be verified on Windows 11 |
+| Excel COM source | implemented; exercised on Windows Server 2022 |
+| WinEvent / UIA / MSAA / input / clipboard / file / session / responsiveness sources | implemented (see *Desktop sources*), exercised on Windows Server 2022; platform-independent logic unit-tested, Windows runtime to be verified on Windows 11 |
 | Element table writer | implemented (`elements` table; `elements.json` on export) |
 | SQLite store, retention, encryption at rest (DPAPI data key, AES-GCM rows) | implemented, tested on Linux with the test key provider; DPAPI to be verified on Windows |
 | Context pack (`Wintrail.Render.Context`), MCP `context`, `wintrail context`, time-boxed value recording | implemented, golden / unit tested; foreground capture and tray dialog to be verified on Windows |

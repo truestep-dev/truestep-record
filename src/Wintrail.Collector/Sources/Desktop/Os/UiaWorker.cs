@@ -170,7 +170,7 @@ internal sealed class UiaWorker : IDisposable
 internal static class Uia
 {
     /// <summary>Held during UIA client initialisation: creating / initialising two clients at once failed on Windows
-    /// Server 2022 ("Unexpected HRESULT", prototype run 2026-11-21).</summary>
+    /// Server 2022 ("Unexpected HRESULT").</summary>
     public static readonly Lock InitLock = new();
     private static CUIAutomation8? _shared;
 
