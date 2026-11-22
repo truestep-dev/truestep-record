@@ -54,9 +54,16 @@ events since #25 "invoice 1 done"  (#26..#33, 8 events, 0 coalesced)  t0=2026-12
 | `ping` | `app_responsiveness` (Slow / NotResponding with ms) |
 | `mark` | `mark` |
 | `nav` `tab` `submit` `alert` | browser probe: `navigate` `tab_activate` `submit` `alert_show` (with the live role, e.g. `alert`) |
-| `rec` | `recording_state` |
+| `rec` | `recording_state` (Started with `os "…" dpi=… screens=WxH,… <language>` when `env` was recorded) |
+| `app` | `app_seen` (`v<product version>`, `file <file version>` when it differs, `64-bit`, the technology) |
+| `busy+` / `busy-` | `busy_start` / `busy_end` (cursor `wait` / `appstarting`, the duration on `busy-`) |
 | `health` | `source_health` |
 | *verb* | any other verb is shown as-is |
+
+Replay facts ([event-schema.md](event-schema.md#replay-facts)) are shown compactly after an input's other details:
+`uniq(id=1 name=2+ path=1)` (2+ = two or more elements share the value), `[disabled]` `[offscreen]` `[readonly]`
+when the target was so, its patterns `{Invoke,Value}`, and `enabled 2.2s before` when it became enabled shortly
+before; a dialog shows its icon `(Question)` before the buttons and `default "Yes"` after them.
 
 The `kinds` argument of the MCP tools accepts either verbs or markers (`dialog_open,file~`).
 

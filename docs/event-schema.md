@@ -59,7 +59,9 @@ to "no fragment" is a single-page application's hash route (`#/orders/:id`), red
 is the same ref as the subject of that dialog's `dialog_open` / `dialog_close`, so a click inside a dialog can be tied
 to the dialog without `elements.json`: click "Save" (#15, `topLevelRef` `w7`) → `dialog_open` (#16, `subject.ref`
 `d1`, `causedBy` 15) → click "Yes" (#17, `topLevelRef` `d1`) → `dialog_close` (#18, `subject.ref` `d1`, `causedBy` 17).
-It is absent when the source does not know the top level (and on windows and dialogs themselves).
+It is absent when the source does not know the top level (and on windows and dialogs themselves). Web content of a
+browser seen through UI Automation has the browser tab's `t…` as `topLevelRef` once the tab the window shows is known
+(like the browser probe's elements; see [Element paths](#element-paths)); before that, the window's `w…`.
 
 `subject.path` depends on the subject kind:
 
@@ -94,10 +96,10 @@ verbs written or reserved today, by family:
 
 | Family | Verbs | Payload `kind` and fields |
 |---|---|---|
-| **Input facts** (the user did something) | `click` `double_click` `right_click` `key` `shortcut` `paste` `copy` `cut` | `Input`: `keys?` — never typed text, see *Keyboard facts* below. The verb carries the kind. `copy` / `cut` / `paste` also: `clipSeq?`, `via?`, `aiTurn?`, `range?` (see [Lineage fields](#lineage-fields)) |
+| **Input facts** (the user did something) | `click` `double_click` `right_click` `key` `shortcut` `paste` `copy` `cut` | `Input`: `keys?` — never typed text, see *Keyboard facts* below. The verb carries the kind. `copy` / `cut` / `paste` also: `clipSeq?`, `via?`, `aiTurn?`, `range?` (see [Lineage fields](#lineage-fields)). Clicks also: `uniqueness?`, `target?` (see [Replay facts](#replay-facts)) |
 | **Element** (UI Automation / WinEvent) | `focus` `value_change` `name_change` `toggle_change` `selection_change` `expand_change` `invoke` `itemstatus_change` `enabled_change` `structure_change` `text_change` | `Element`: `property?`, `frameworkId?` |
 | **Window** | `window_show` `window_hide` `window_destroy` `foreground` `title_change` `window_flash` | `Window`: `hwnd?`, `ownerRef?`, `modal?` |
-| **Dialog** | `dialog_open` `dialog_close` | `Dialog`: `title?`, `className?`, `buttons[]`, `text[]`, `owner?` (`{pid, exe, title?}`), `modal?` |
+| **Dialog** | `dialog_open` `dialog_close` | `Dialog`: `title?`, `className?`, `buttons[]`, `text[]`, `owner?` (`{pid, exe, title?}`), `modal?`, `icon?`, `defaultButton?` |
 | **Session** | `session_lock` `session_unlock` `remote_connect` `remote_disconnect` `console_connect` `console_disconnect` `logoff` `power_suspend` `power_resume` | `Session`: `sessionId?` |
 | **Clipboard** | `clipboard_update` | `Clipboard`: `formats[]`, `textLen?`, `textHash?`, `ownerExe?`, `clipSeq?`, `history?`, `range?` |
 | **Screen capture** (subject `Process` named after the tool) | `screen_capture` | `ScreenCapture`: `tool` `mode` `rect?` `captured[]` `clipSeq?` `imageWidth?` `imageHeight?` |
@@ -105,11 +107,13 @@ verbs written or reserved today, by family:
 | **Excel** (COM AppEvents, snake_case) | `sheet_change` `sheet_activate` `workbook_open` `new_workbook` `workbook_activate` `workbook_before_save` `workbook_after_save` `workbook_before_close` … | `Excel`: `book?` `sheet?` `address?` `cells?` `areas?` `values?` `hasFormula?` `saveAsUI?` `success?` |
 | **IME** | `ime_show` `ime_hide` `ime_change` | `Ime`: `keyboardLayout`, `imeOpen`, `conversionMode?` |
 | **Process** | `app_responsiveness` | `Responsiveness`: `state` (`Responsive` `Slow` `NotResponding`), `pingMs` |
+| | `busy_start` `busy_end` (subject: the foreground `Window` / `Dialog`) | `Busy`: `cursor` (`wait` `appstarting`), `durationMs?` (on `busy_end`); see [Replay facts](#replay-facts) |
+| | `app_seen` (subject: `Process` named after the exe) | `AppSeen`: `exe`, `fileVersion?`, `productVersion?`, `bitness?` (32 / 64), `tech?` (`AppTech`); see [Replay facts](#replay-facts) |
 | | `process_start` `process_exit` | `Process`: `exitCode?` |
 | **Browser page** (browser probe, [browser.md](browser.md)) | `navigate` `tab_activate` (subject: the tab, `Window` `t…`), `submit` `alert_show` (subject: a DOM element); also `click` `invoke` `focus` `value_change` `toggle_change` `itemstatus_change` `title_change` `dialog_open` `dialog_close` | none (`navigate`, `tab_activate`); `Element` with `frameworkId` `DOM` (`property`: `value`, `checked`, `aria-invalid`, or the live role for `alert_show`); `Input`; `Dialog` |
 | **AI chat** (browser probe, [browser.md](browser.md#ai-chats)) | `ai_prompt` `ai_answer` (subject: `AiTurn` `a…`); `copy` out of an answer (subject: the copy button or the answer element) | `AiPrompt`: `site` (origin), `promptKind` (`ocr` `transcribe` `translate` `summarize` `table` `extract` `code` `other`), `promptHash?` (32 hex, keyed), `promptText` (`ValueRepr`: `Text` only inside the value window, else `NotRead`), `attachments[]` of `{kind` (`image` `file` `clipboard_image`)`, nameHash?, size?, mtime?, clipSeq?}`; `AiAnswer`: `turnIndex`; `Input` with `aiTurn` (the turn's `a…` ref) on the copy |
 | **Recorder** | `mark` | `Mark`: `label` |
-| | `recording_state` | `Recording`: `state` (`Started` `Paused` `Resumed` `Stopped`), `reason?` |
+| | `recording_state` | `Recording`: `state` (`Started` `Paused` `Resumed` `Stopped`), `reason?`, `env?` (on `Started`: [Replay facts](#replay-facts)) |
 | | `values_on` `values_off` | `Recording`: `state` (`Started` for on, `Stopped` for off), `reason?` (on: `"15 min, until 10:20:00"`; off: `expired` `stopped` `restarted` `paused` `session` `recording stopped`), `since?` (off: the window's start). Edges of the user's time-boxed value recording ([context.md](context.md#value-recording)). `subject.ref` = `"v-<id>"` pairs the on and off of one window (a renewal writes the old window's off after the new window's on); `t` = the window's own start and end. Values of events between them (by time) may be `Text`. `actor`: `system` |
 | | `source_health` | `SourceHealth`: `source`, `state` (`Healthy` `Degraded` `Stopped` `Unavailable` `Disabled`), `dropped`, `errors`, `detail?` |
 
@@ -189,6 +193,13 @@ Keyed hashes (`promptHash`, `conversationHash`, `nameHash`) are 32 lowercase hex
 
 * The path is relative to the **top-level window** (or top-level dialog), which is **not** a step. An empty path is
   the window itself.
+* **Web content paths are Document-relative.** In a web browser (`chrome.exe`, `msedge.exe`, …), an element of a page
+  seen through UI Automation has a path relative to the page: the steps start below the innermost `Document` element
+  above it (Chromium's web content root; an iframe's content is relative to the iframe's document), not at the window,
+  and do not include Chromium's `Pane` / `Document` wrappers — the same form as the browser probe's paths
+  (`/Group[@AutomationId='invoiceForm']/Button[@AutomationId='issue']`). The `Document` itself has the empty path. Browser
+  UI (address bar, tab strip, menus) has no `Document` above it and stays window-relative. Such elements' `topLevelRef`
+  is the tab (`t…`) once known.
 * Each step is the UIA ControlType name with at most one predicate, by preference: `[@AutomationId='…']`, else
   `[@Name='…']`, else the **1-based** index among siblings of the same ControlType (`[2]` = the second), else none.
   Empty AutomationId / Name count as absent.
@@ -197,6 +208,31 @@ Keyed hashes (`promptHash`, `conversationHash`, `nameHash`) are 32 lowercase hex
   `ElementPath.render : PathStep list -> string` and `ElementPath.tryParse : string -> PathStep list option`
   (`render (tryParse s) = s` for every well-formed `s`; a parsed step carries only the one predicate the string had).
   `ElementPath.renderStep` and `ElementPath.escape` are available for single steps.
+
+### Replay facts
+
+Facts that are only observable while the user is at the screen and that a tool replaying the recording needs
+(proposed by a downstream consumer as W1, W2, W5, W6, W7). wintrail records the facts; judging whether an action is
+safe to replay is the consumer's job. All are optional and additive within 0.2.
+
+| Field | On | Meaning |
+|---|---|---|
+| `uniqueness` | `Input` of `click` / `double_click` / `right_click` | `{automationId?, name?, path?}`: how many elements in the input's scope have the same control type and the same value of that locator (the subject's `automationId`, `name`, `path`). Scope: the top-level window, or the dialog of `topLevelRef`; for web content, the page. `1` = unique, `2` = **two or more** (counting stops at 2). A locator the element does not have, or that was not counted, is absent; `uniqueness` is absent when nothing was counted. `path` counts the elements the path's steps match by their predicates (AutomationId, else Name) **ignoring sibling indexes**: it says whether the path is ambiguous without positions. Counts only: no name or value beyond what the subject already carries. |
+| `target` | `Input` of clicks | `{enabled, offscreen, readOnly?, patterns, enabledAt?}`: the target's state when it was clicked. Desktop: cached UI Automation properties `IsEnabled`, `IsOffscreen`, `Value.IsReadOnly` (value elements), and the `Is…PatternAvailable` properties as names: `Invoke` `Value` `Toggle` `SelectionItem` `ExpandCollapse` `ScrollItem` (patterns are never acquired). Web pages: `disabled` / `aria-disabled` (also a disabled fieldset), hidden or outside the viewport, `readonly` / `aria-readonly`, and the patterns Chromium exposes for the role. `enabledAt` = the time of the latest `enabled_change` from disabled to enabled of the same element earlier in the recording (desktop windows with UI Automation subscriptions: WPF, XAML; not Chromium, not Win32 / WinForms). Whether the application reacted through Invoke is already in the recording: a `click` followed by an `invoke` with `causeConfidence` `sameElement`. |
+| `icon` | `Dialog` | `Error` \| `Warning` \| `Question` \| `Information`: a standard dialog's (`#32770`, MessageBox) icon, from its icon static control (`STM_GETICON`, a query) compared with the system's shared icons; absent when it cannot be told (TaskDialog, WPF / Office dialogs, custom icons). JS dialogs have none. |
+| `defaultButton` | `Dialog` | The name of the button Enter presses: `#32770` dialogs through `DM_GETDEFID` (a query that changes nothing) → the control's text, mnemonic `&` removed. A UI label (redacted like `buttons`). Absent when unknown. |
+| `env` | `Recording` of `recording_state` `Started` | `{os, dpi?, screens[], uiLanguage?}`: the OS version string (`Microsoft Windows 10.0.26100`), the system DPI, each screen's size in pixels (`{width, height}`, rounded to 8), the UI language (`ja-JP`). No user, machine, domain or path names. |
+| `app_seen` | event, before an application's first event | Payload `AppSeen`: `exe`, `fileVersion?`, `productVersion?` (from the executable's version resource), `bitness?` (32 / 64), `tech?`. Once per executable name per recording; only for applications whose events are recorded; never a path (a version string that looks like a path is dropped). `actor` `system`; never a `causedBy`. Exports leave it out with the other recorder bookkeeping unless asked. |
+| `busy_start` / `busy_end` | event (subject: the foreground window) | The foreground application showed the wait cursor (`cursor: "wait"`) or the app-starting cursor (`"appstarting"`) for at least 300 ms. `busy_start` is dated at the first busy observation, `busy_end` at the first observation that is not busy (or when another window comes to the front), with `durationMs`. The cursor is polled every 100 ms (`GetCursorInfo`; no message to any application) and must be over a window of the foreground application. `actor` `app` (also when an input caused it; `causedBy` is kept). `app_responsiveness` is unchanged. |
+
+Desktop counting is done on the click's UI Automation worker after the element is identified: one `FindAll`
+(descendants, an AutomationId or Name condition with the control type, an id-only cache) per locator under the scope's
+root, and children-only queries along the path, within 150 ms; on a timeout the click carries no `uniqueness`, its
+`partialReason` is `uniqueness_timeout`, and that application is not counted again for a minute. Slow applications
+(responsiveness ping) are not counted. Web content of a browser whose page reports its clicks is counted by the browser
+probe in the page (with the same rules as its element descriptions; at most 2000 elements of the clicked role and 20
+ms, else left out); a click fused from both keeps the page's facts. Keys and shortcuts carry no `uniqueness` / `target`
+yet (their element comes from the focus history, without a live element to count from).
 
 ### Causality and actor
 
@@ -212,8 +248,9 @@ Keyed hashes (`promptHash`, `conversationHash`, `nameHash`) are 32 lowercase hex
   of the input or of the effect is unknown).
 * **`actor`** is derived by `Wintrail.Schema.Actor.derive` (one pure function, used by the collector), in this order:
   1. input-family events, `mark` (a bookmark the user placed), `ai_prompt` and `screen_capture` → `user`;
+     `busy_start` / `busy_end` of an application → `app`;
   2. effects with `causeConfidence` `sameElement` / `sameProcess` → `user`;
-  3. session verbs, `recording_state`, `source_health`, and Session / Recording / Source / File subjects → `system`;
+  3. session verbs, `recording_state`, `source_health`, `app_seen`, and Session / Recording / Source / File subjects → `system`;
   4. any other event of an application process → `app`;
   5. otherwise absent (unknown).
 
@@ -387,6 +424,12 @@ again later, or to generate something that acts on it — use the element table,
 }
 ```
 
+An entry may also have **`aliases`** (`["e12"]`): other refs of the same element. A web element is seen by UI
+Automation (Chromium's accessibility tree) and by the browser probe (the DOM); once the collector knows they are the
+same element ([browser.md](browser.md#one-element-identity)), the DOM ref is canonical: events of either side carry it
+from then on, and its entry lists the UI Automation ref as an alias. Events written before the match was known may
+still carry the alias; `ElementTable.tryFindCanonical` finds the canonical entry by either ref.
+
 * **`durableRef`** = `"<recordingId>:<ref>"` is the provenance: which observation this element came from. It is globally
   unique (recording ids contain no `:`; split at the last `:`).
 * **`descriptor`** is how to find the element again. Match in this order of strength: `automationId` (+ `controlType`),
@@ -403,7 +446,10 @@ again later, or to generate something that acts on it — use the element table,
 
 The collector saves the element table every minute and at the end of a recording. It lists only refs that appear in
 the recording's events (events of applications you did not allow never reach it); names and titles are redacted and capped
-like event labels. The collector computes paths without sibling enumeration, so its steps never carry `index`.
+like event labels. The collector computes paths without sibling enumeration; only when it counts a clicked element's
+`uniqueness` ([Replay facts](#replay-facts)) does it enumerate the same-type siblings of the path's predicate-less
+steps, and then fills their `index` (1-based, only where there are two or more), in the table and in later events'
+`subject.path`.
 
 ## Observation snapshot
 
@@ -460,6 +506,14 @@ last responsiveness. The fold is pure and deterministic: the same events always 
   `Clipboard` ([Lineage fields](#lineage-fields)). `ai_prompt` and `screen_capture` are `Verbs.userActs`: their `actor` is always
   `user` (rule 1 of `Actor.derive`), while they can still carry a `causedBy` (the Enter / click that sent the prompt).
   For F# consumers the `Input` and `Clipboard` cases gained fields (match them by name: `Payload.Input(keys = k)`; field order of `Input`: `keys`, `aiTurn`, `clipSeq`, `via`, `range`).
+
+* Additive within the 0.2 draft (replay facts, [Replay facts](#replay-facts)): optional `uniqueness` and `target` on
+  the `Input` payload, `icon` and `defaultButton` on `Dialog`, `env` on `Recording`; new verbs `app_seen` (payload
+  `AppSeen`) and `busy_start` / `busy_end` (payload `Busy`); the element table's optional `aliases` and the convention
+  that web content paths are Document-relative ([Element paths](#element-paths)) with the tab as `topLevelRef`.
+  `Verbs.appStates` (busy) are `app`, `Verbs.recorderFacts` (`app_seen`) are `system` and never get a `causedBy`. For F#
+  consumers the `Input`, `Dialog` and `Recording` cases gained fields at the end (match them by name) and
+  `ElementEntry` gained `aliases`.
 
 ### Stability promises
 

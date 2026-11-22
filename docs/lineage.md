@@ -34,6 +34,9 @@ capture produced an image — and joined when asked. wintrail never writes into 
 
 The Excel target accepts `Book!Sheet!B3`, `Sheet!B3`, `B3`, `[Book.xlsx]Sheet!B3` and `'Sheet name'!$B$3`; the book
 matches with or without its extension. The target is the last recorded change of a range containing that cell.
+A `--ref` target is an element's ref as the events carry it: for a web element seen both by UI Automation and by the
+browser probe that is the canonical (DOM) ref ([browser.md](browser.md#one-element-identity)); the element table's
+`aliases` name the other ref, which only events written before the two were matched carry.
 
 ## The walk
 

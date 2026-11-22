@@ -56,7 +56,7 @@ The digest adds the pages visited and the page alerts / validation errors
 | Direction | one way for events (page → recorder); the only messages towards the extension are the policy and status | the extension cannot be commanded to act; there is no message that makes it click, type, navigate or change the page |
 | Source of truth | the recorder: allowed domains, the value window, pause and JS-dialog observation come from `wintrail record` options or the tray settings; the host passes the policy to the extension on connect and on every change | one place to decide what is recorded, like the application allow list |
 | Default | nothing observed: no content script runs anywhere until a domain is allowed **and** the user granted the extension access to that domain | mirrors the application allow list |
-| Schema | no new fields for ordinary pages: schema 0.2 as it is, with new verbs (an open set) and a new ref prefix `t…` for tabs; AI chats add the `AiTurn` subject and two payloads (additive) | see [Mapping to the event schema](#mapping-to-the-event-schema), [AI chats](#ai-chats) and the open question about a `Page` subject kind |
+| Schema | schema 0.2 with additive changes only: new verbs (an open set), a new ref prefix `t…` for tabs, the replay facts of clicks; AI chats add the `AiTurn` subject and two payloads | see [Mapping to the event schema](#mapping-to-the-event-schema), [AI chats](#ai-chats) and the open question about a `Page` subject kind |
 
 ## Policy: domains, values, pause
 
@@ -120,7 +120,7 @@ polling of the page.
 | page shown | content script start (a prerendered page: once it is activated), `pageshow` (back/forward cache), Navigation API `navigatesuccess` / `popstate` / `hashchange` for single-page applications when the reduced URL (path or `#/` route) changes | `navigate` | URL reduced (below); title redacted |
 | tab activated | `chrome.tabs.onActivated`, `chrome.windows.onFocusChanged` (service worker) | `tab_activate` | only for tabs on allowed origins (the extension cannot even read other tabs' URLs: no `tabs` permission) |
 | title changed | `MutationObserver` on `<title>` | `title_change` | redacted like window titles; debounced 1 s |
-| mouse click | `click` with `isTrusted` and `detail ≥ 1`; time = the preceding `pointerdown` on it | `click` (`detail` 1, 3, …), `double_click` (`detail` 2, 4, …: the second press, as the input hook classifies it; the `dblclick` event is not used) | the element is described, not the pointer position |
+| mouse click | `click` with `isTrusted` and `detail ≥ 1`; time = the preceding `pointerdown` on it | `click` (`detail` 1, 3, …), `double_click` (`detail` 2, 4, …: the second press, as the input hook classifies it; the `dblclick` event is not used) | the element is described, not the pointer position; with the [replay facts](#replay-facts-of-a-click) `uniq` and `target` |
 | keyboard activation | `click` with `isTrusted` and `detail = 0` (Enter / Space on a button or link) | `invoke` | the hook already reports the key |
 | submit | `submit` | `submit` | the form, never its fields' values |
 | field changed | `change` | `value_change` (text fields, selects), `toggle_change` (checkbox, radio, `on` / `off`) | value only inside the value window, never for sensitive fields |
@@ -283,7 +283,7 @@ whether the adapter recognised the page.
 
 ## Mapping to the event schema
 
-No new fields; schema 0.2 as is.
+Schema 0.2 with additive optional fields only (the replay facts of clicks; [event-schema.md](event-schema.md#replay-facts)).
 
 | Field | Browser events |
 |---|---|
@@ -298,7 +298,7 @@ No new fields; schema 0.2 as is.
 | `subject.path` | an [element path](event-schema.md#element-paths) relative to the page: `/Group[@Name='Order']/Button[@Name='請求書発行']`; step predicates as usual (`@AutomationId` = stable DOM id, else `@Name`) |
 | `subject.url` | the reduced URL (with a reduced `#/` route when the page has one), on every browser event |
 | `before` / `after` | `value_change`: `after` = the value as `Plain` inside the value window (becomes `Text`), else `NotRead`; `toggle_change`: `on` / `off`; `itemstatus_change`: message or `invalid` / `Empty`; `alert_show`: the text inside the window, else `NotRead`; `dialog_open`: the message inside the window; `dialog_close`: `OK` / `Cancel` |
-| `payload` | `Element` (`property`: `value`, `checked`, `aria-invalid`, the role for `alert_show`; `frameworkId`: `DOM`); `Input` for `click`; `Dialog` (`title` = `alert` / `confirm` / `prompt`, `buttons` `["OK"]` or `["OK", "Cancel"]`, `text` empty — the message is `after`, filtered like every page text); none for `navigate` / `tab_activate` |
+| `payload` | `Element` (`property`: `value`, `checked`, `aria-invalid`, the role for `alert_show`; `frameworkId`: `DOM`); `Input` for `click` (with `uniqueness` / `target`, below); `Dialog` (`title` = `alert` / `confirm` / `prompt`, `buttons` `["OK"]` or `["OK", "Cancel"]`, `text` empty — the message is `after`, filtered like every page text); none for `navigate` / `tab_activate` |
 
 New verbs (verbs are an open set; listed in [event-schema.md](event-schema.md#verbs-and-payloads)): `navigate`,
 `tab_activate`, `submit`, `alert_show`, `ai_prompt`, `ai_answer`. Reused: `click`, `double_click`, `invoke`, `focus`,
@@ -316,6 +316,50 @@ with payload `Input` and `aiTurn` = the turn's `a…` ref.
 +12.400 #16 copy    e7 Button "Copy" from a1 (msedge.exe)
 ```
 
+### Replay facts of a click
+
+With each `click` / `double_click` the content script sends two small facts ([event-schema.md](event-schema.md#replay-facts)),
+computed in the page with the same rules as the element's description (`src/replay.ts`):
+
+* **`uniq`** → `uniqueness`: how many elements of the document have the clicked element's role and the same stable id
+  (`automationId`), the same accessible name (`name`, by `describe()`'s naming rules — outside the value window only UI
+  labels name elements, so page data never decides a count), and the same `describe()` path and own predicate (`path`).
+  Counting stops at 2; it looks at the elements of that role only, at most 2000 of them and for at most 20 ms, else
+  `uniq` is left out. Only the counts leave the page.
+* **`target`**: `enabled` (not `:disabled`, no `aria-disabled="true"` on it or an ancestor), `offscreen` (hidden, no
+  layout box, or a box outside the viewport), `readOnly` (value roles: `readonly` / `aria-readonly`), `patterns`: the UI
+  Automation patterns Chromium exposes for the role (`button` / `link` / `menuitem` → `Invoke`; `checkbox` / `switch`
+  → `Toggle`; `radio` / `option` / `tab` → `SelectionItem`; `textbox` → `Value`; `combobox` → `Value`,
+  `ExpandCollapse`; `aria-expanded` → `ExpandCollapse`). `ScrollItem` is not claimed for page elements.
+
+The service worker and the recorder accept only counts 0–2, booleans and known pattern names. `enabledAt` is not
+recorded for page elements (the probe does not observe enabled-state changes).
+
+### One element identity
+
+The same web button is seen twice: by UI Automation (Chromium's accessibility tree, through the input hook's
+`ElementFromPoint`, focus and property events) and by the page (the DOM). Without help it gets two refs (`e12` from UI
+Automation, `e40` from the probe). The recorder makes them one element:
+
+* **Paths.** UI Automation paths of web content are rebased onto the page: they start below the `Document` element,
+  like the probe's paths ([event-schema.md](event-schema.md#element-paths)). Browser UI (address bar, tab strip) stays
+  window-relative.
+* **Which tab a window shows.** From the probe's events the recorder knows each browser process's tabs, their
+  (redacted) titles and which was active last. A browser window is the tab whose title its window title starts with
+  ("<page title> - Microsoft Edge"); without a window title, the tab the user acted in last. Web-content elements seen
+  through UI Automation get that tab's `t…` as `topLevelRef`.
+* **Matching.** A UI Automation element of web content is matched against the DOM elements the probe reported for that
+  tab, in this order: the same page-relative path (and control type), else the same AutomationId (= the stable DOM id)
+  and control type, else the same name and control type when exactly one DOM element of the tab has them. Names are
+  compared only as the privacy rules keep them outside the value window (label names; a name taken from page content
+  is never used to match). A click fused from the hook and the page (below) is a match by itself.
+* **Canonical ref.** The DOM ref wins. From the moment the match is known, events of either side carry it; the UI
+  Automation ref is kept internally as an ancestor ref, so an `invoke` UI Automation reports for the clicked button is
+  `causeConfidence: sameElement`, and the element table lists it under the DOM entry's `aliases`. Events written before
+  the match (the 1.5 s reorder hold usually covers a click and its effects) may still carry the UI Automation ref.
+* Fusion, `causedBy`, lineage and the context pack all read the canonical ref (the stage runs before the privacy
+  filter, the lineage linker and the encoder).
+
 ### Fusion with the desktop sources
 
 One physical mouse click is seen twice: by the input hook (button down, element via UI Automation) and by the page
@@ -326,12 +370,14 @@ process owns the window under the pointer), within the 300 ms window, become one
 the oldest on a tie. Input facts are otherwise never merged. Fusion needs the browser's pid: when the host could not
 find the browser process (pid 0), page clicks stay separate from the hook's. The browser's description
 wins (it names the DOM element that was clicked; UI Automation's `ElementFromPoint` on web content is slower and
-coarser); the UI Automation ref is kept as an alias for `causeConfidence`, so the `invoke` that UI Automation reports
-for the same button still counts as `sameElement`. The page's `click` time is the `pointerdown` time, which is what
+coarser); the UI Automation ref becomes an alias of the page's ([One element identity](#one-element-identity)), so the
+`invoke` that UI Automation reports for the same button carries the page's ref and counts as `sameElement`. The
+page's replay facts (`uniqueness`, `target`) win over the hook's. The page's `click` time is the `pointerdown` time, which is what
 the hook records too.
 
-Other facts stay separate when both sides report them: their subjects differ (a UI Automation `focus` on `e12` and a
-DOM `focus` on `e40`), and Chromium's own accessibility events are mostly filtered as noise already.
+Other facts stay separate events when both sides report them (a UI Automation `focus` and a DOM `focus` are two
+reports), but once the elements are matched they carry the same ref; Chromium's own accessibility events are mostly
+filtered as noise already.
 
 ### Clock and ordering
 
