@@ -94,13 +94,13 @@ public class ReportCommandTests
             Assert.Equal(plain, ReportCommand.ResolveProgram("tool", dir.FullName, windows: false));
             Assert.Equal(exe, ReportCommand.ResolveProgram("tool", dir.FullName, windows: true));       // .exe added
             Assert.Equal(plain, ReportCommand.ResolveProgram(plain, "", windows: false));
-            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram(plain, "", windows: true)); // not an .exe
-            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram(cmd, "", windows: false));
-            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram(ps1, "", windows: true));
-            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram("hook.cmd", dir.FullName, windows: false));
-            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram("tool", "relative", windows: false));
-            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram("sub/tool", dir.FullName, windows: false));
-            Assert.Throws<ArgumentException>(() => ReportCommand.ResolveProgram("missing", dir.FullName, windows: false));
+            Assert.Throws<ReportCommand.RefusedArgumentException>(() => ReportCommand.ResolveProgram(plain, "", windows: true)); // not an .exe
+            Assert.Throws<ReportCommand.RefusedArgumentException>(() => ReportCommand.ResolveProgram(cmd, "", windows: false));
+            Assert.Throws<ReportCommand.RefusedArgumentException>(() => ReportCommand.ResolveProgram(ps1, "", windows: true));
+            Assert.Throws<ReportCommand.RefusedArgumentException>(() => ReportCommand.ResolveProgram("hook.cmd", dir.FullName, windows: false));
+            Assert.Throws<ReportCommand.RefusedArgumentException>(() => ReportCommand.ResolveProgram("tool", "relative", windows: false));
+            Assert.Throws<ReportCommand.RefusedArgumentException>(() => ReportCommand.ResolveProgram("sub/tool", dir.FullName, windows: false));
+            Assert.Throws<ReportCommand.RefusedArgumentException>(() => ReportCommand.ResolveProgram("missing", dir.FullName, windows: false));
         }
         finally { dir.Delete(recursive: true); }
     }

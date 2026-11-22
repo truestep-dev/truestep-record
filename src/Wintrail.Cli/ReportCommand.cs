@@ -26,11 +26,11 @@ internal static class ReportCommand
     {
         var what = a.Positional.FirstOrDefault() ?? throw new ArgumentException("report needs a kind: wintrail report quality");
         if (what != "quality") throw new ArgumentException($"unknown report: {what} (quality)");
+        var program = a.Option("--then") is { } then ? ResolveProgram(then) : null; // refused before anything is read or printed
         var lang = a.Option("--lang") ?? (CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja" ? "ja" : "en");
         var id = a.Option("--recording") ?? a.Positional.Skip(1).FirstOrDefault() ?? store.Latest()
             ?? throw new ArgumentException($"no recording under {store.Root}");
         if (!store.Reader.Exists(id)) throw new ArgumentException($"no such recording: {id}");
-        var program = a.Option("--then") is { } then ? ResolveProgram(then) : null; // refused before anything is printed
         var events = store.Reader.ReadEvents(id);
         Quality.QualityResult result;
         try { result = Quality.QualityReport.Build(id, events.Lines, store.Reader.ReadElementsJson(id), lang, events.Unreadable); }
@@ -48,6 +48,10 @@ internal static class ReportCommand
         ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msc", ".lnk", ".url", ".hta", ".scr", ".pif",
     };
 
+    /// <summary>A well-formed option whose value was refused (a --then program that is not allowed): only the reason
+    /// is printed, not the whole usage.</summary>
+    internal sealed class RefusedArgumentException(string message) : ArgumentException(message);
+
     /// <summary>The full path of the --then program: an absolute path as given, or a bare name looked up in
     /// <paramref name="pathEnv"/> (PATH; on Windows with ".exe" added when the name has no extension). Relative paths,
     /// missing files and scripts (.bat, .cmd, .ps1, ...; on Windows anything but .exe) are usage errors.</summary>
@@ -57,7 +61,7 @@ internal static class ReportCommand
         string? full = null;
         if (Path.IsPathFullyQualified(program)) full = program;
         else if (program.Length == 0 || program.IndexOfAny(['/', '\\']) >= 0)
-            throw new ArgumentException($"--then needs an absolute path or a program name on PATH, not a relative path ({program})");
+            throw new RefusedArgumentException($"--then needs an absolute path or a program name on PATH, not a relative path ({program})");
         else
         {
             var name = win && Path.GetExtension(program).Length == 0 ? program + ".exe" : program;
@@ -67,12 +71,12 @@ internal static class ReportCommand
                 var candidate = Path.Combine(dir, name);
                 if (File.Exists(candidate)) { full = candidate; break; }
             }
-            if (full == null) throw new ArgumentException($"--then: {program} was not found on PATH");
+            if (full == null) throw new RefusedArgumentException($"--then: {program} was not found on PATH");
         }
-        if (!File.Exists(full)) throw new ArgumentException($"--then: {full} does not exist");
+        if (!File.Exists(full)) throw new RefusedArgumentException($"--then: {full} does not exist");
         var ext = Path.GetExtension(full);
         if (Scripts.Contains(ext) || (win && !ext.Equals(".exe", StringComparison.OrdinalIgnoreCase)))
-            throw new ArgumentException($"--then runs programs only{(win ? " (.exe)" : "")}, not scripts such as .bat, .cmd or .ps1, whose interpreter would parse the arguments again ({full})");
+            throw new RefusedArgumentException($"--then runs programs only{(win ? " (.exe)" : "")}, not scripts such as .bat, .cmd or .ps1, whose interpreter would parse the arguments again ({full})");
         return full;
     }
 

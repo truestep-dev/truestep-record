@@ -85,6 +85,11 @@ public static class Program
                 _ => throw new ArgumentException($"unknown command: {a.Command}"),
             };
         }
+        catch (ReportCommand.RefusedArgumentException ex)
+        {
+            Console.Error.WriteLine($"wintrail: {ex.Message}"); // the reason only: the command line was understood
+            return 2;
+        }
         catch (ArgumentException ex)
         {
             Console.Error.WriteLine(ex.Message);
