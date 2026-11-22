@@ -254,6 +254,8 @@ comes from the focus history, without a live element to count from).
   (both `causedBy` 46).
 * It is a **heuristic**: the latest input within 2 s, in the same process or where either process is unknown (see
   [architecture.md](architecture.md)). Unrelated events that happen to fall in the window are attributed too.
+  The recorder's own facts and bookkeeping (`app_seen`, `recording_state`, `source_health`, `values_on`, `values_off`,
+  `mark`) and `busy_end` never get a `causedBy` (`Wintrail.Schema.Verbs.uncaused`).
 * **`causeConfidence`**, strongest first: `sameElement` (the effect is about the element the input was on, e.g. the
   `invoke` of the clicked button — also when the effect is on an ancestor of the clicked element that the collector
   looked at, e.g. the Button around a clicked Text), `sameProcess` (same process), `timeWindowOnly` (only the time matched; the process

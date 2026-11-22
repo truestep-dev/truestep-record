@@ -28,6 +28,10 @@ selection, not on a target, and are left out).
 | `partialSpan` — spans with many partial events | partial events (`partial: true`) are grouped while consecutive ones are at most 60 s apart; a group is listed when some 60 s window inside it holds 3 or more | repeat the steps of this span more slowly |
 | `sourceHealth` — spans in which a source had new errors or drops, or could not see | per source, a `source_health` tick whose `errors` or `dropped` counter went up since the previous tick of that source, or whose state is `Unavailable` or `Stopped`, opens (or extends) a span; the next tick without either closes it (or the end of the recording). A `Degraded` state alone does not count: a source stays Degraded after its first error. `Disabled` (turned off by the settings) never counts | repeat the steps of this span (a source could not see everything) |
 
+The recorder's bookkeeping (`source_health`, `recording_state`, `values_on` / `values_off`, `mark`, `app_seen`) is never
+an effect: a `causedBy` that an older recorder gave it is ignored by every rule (it is not a time-only effect, and it
+does not give its input an effect).
+
 **Identified anyway** (not listed as `noHandle`):
 
 * a typing burst (`key` without `keys`): it goes wherever the focus is;
