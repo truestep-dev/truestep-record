@@ -394,3 +394,8 @@ let ``the focus of another application is not the current focus`` () =
     // a child process hosted in the window in front (WebView2): its element's window is the foreground window
     let webview = Some { pid = 77; exe = "msedgewebview2.exe"; title = None; tech = None }
     Assert.Single(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) webview "Search" "w50" ]))) |> ignore
+    // a web page's element (the browser extension): its top level is the tab, the browser's window is in front
+    let edge = Some { pid = 6120; exe = "msedge.exe"; title = Some "Orders - Edge"; tech = None }
+    let edgeFg = { fg with app = edge; subject = { fg.subject with ref = Some "w54"; name = Some "Orders - Edge" } }
+    Assert.Single(focusItems (now (evs @ [ edgeFg; focusIn (last.seq + 2L) edge "Amount" "t1" ]))) |> ignore
+    Assert.Empty(focusItems (now (evs @ [ fg; focusIn (last.seq + 2L) edge "Amount" "t1" ])))      // Notepad in front

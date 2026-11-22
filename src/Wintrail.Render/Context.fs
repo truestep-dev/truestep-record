@@ -624,6 +624,11 @@ let private nowSection (c: Ctx) (capture: ForegroundCapture option) =
         | None -> true
         | Some g ->
             match f.subject.topLevelRef, g.subject.ref with
+            // a web page's element lives in a tab (`t…`), not in a window: it is in front when its browser process is
+            | Some top, Some _ when top.StartsWith "t" ->
+                match g.app, f.app with
+                | Some fg, Some a -> a.pid = fg.pid
+                | _ -> false
             | Some top, Some fg -> top = fg
             | _ ->
                 match g.app, f.app with
