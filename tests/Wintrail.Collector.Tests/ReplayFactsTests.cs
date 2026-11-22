@@ -274,21 +274,36 @@ public class ReplayFactsTests
         Assert.Null(DialogFacts.NearestIcon(between, system));
         Assert.Null(DialogFacts.NearestIcon([], system));
         Assert.Equal(0, DialogFacts.Distance(warning, warning));
+        // between Information and Question (a blue disc each) the nearest must be clearly nearer: else no icon
+        Assert.Equal("Question", DialogFacts.NearestIcon([("Information", 10.0), ("Question", 1.0), ("Warning", 40.0), ("Error", 40.0)]));
+        Assert.Null(DialogFacts.NearestIcon([("Information", 7.0), ("Question", 2.0), ("Warning", 40.0), ("Error", 40.0)]));   // margin 5 < 8
+        Assert.Null(DialogFacts.NearestIcon([("Information", 11.0), ("Question", 6.0), ("Warning", 40.0), ("Error", 40.0)]));  // not half as far
+        Assert.Equal("Warning", DialogFacts.NearestIcon([("Information", 30.0), ("Question", 31.0), ("Warning", 2.0), ("Error", 6.5)]));
+        Assert.StartsWith("dialog icon: size=48 byHandle=False Information=10.0 Question=1.0 -> Question",
+            DialogFacts.IconDiagnostic(48, false, [("Information", 10.0), ("Question", 1.0)], "Question"));
         Assert.Equal(255, DialogFacts.Distance([0x000000u], [0xFFFFFFu]));
     }
 
     /// <summary>A message box with only OK reports no default id that names a control (its OK button is IDCANCEL):
-    /// a standard dialog's single button is its default.</summary>
+    /// its single button is its default — only for a message box whose DM_GETDEFID answered, and only when every
+    /// button is known.</summary>
     [Fact]
-    public void SingleButtonOfAStandardDialogIsItsDefault()
+    public void SingleButtonOfAMessageBoxIsItsDefault()
     {
-        Assert.Equal("OK", DialogFacts.DefaultButton(null, ["OK"]));
-        Assert.Equal("No", DialogFacts.DefaultButton("No", ["Yes", "No"]));
-        Assert.Null(DialogFacts.DefaultButton(null, ["Yes", "No"]));
-        Assert.Null(DialogFacts.DefaultButton(" ", []));
+        var box = new DialogQuery(null, null, DefIdAnswered: true, MessageBox: true);
         DialogChild[] ok = [new(UiaIds.ButtonType, "OK"), new(UiaIds.TextType, "Enter a customer name")];
-        Assert.Equal("OK", (string?)DesktopEvents.DialogPayload("Input error", "#32770", ok, App, true)["defaultButton"]);
-        Assert.Null(DesktopEvents.DialogPayload("Save", "NUIDialog", ok, App, true)["defaultButton"]);  // only #32770
+        DialogChild[] yesNo = [new(UiaIds.ButtonType, "Yes"), new(UiaIds.ButtonType, "No")];
+        Assert.Equal("OK", DialogFacts.DefaultButton(box, ok));
+        Assert.Equal("No", DialogFacts.DefaultButton(box with { DefaultButton = "No" }, yesNo));
+        Assert.Null(DialogFacts.DefaultButton(box, yesNo));
+        Assert.Null(DialogFacts.DefaultButton(box with { DefIdAnswered = false }, ok));   // DM_GETDEFID timed out
+        Assert.Null(DialogFacts.DefaultButton(box with { MessageBox = false }, ok));      // another kind of dialog
+        Assert.Null(DialogFacts.DefaultButton(box, [.. ok, new(UiaIds.ButtonType, " ")])); // a button without a name
+        var many = Enumerable.Range(0, DesktopEvents.MaxDialogItems).Select(i => new DialogChild(UiaIds.TextType, "t" + i)).Append(ok[0]).ToList();
+        Assert.Null(DialogFacts.DefaultButton(box, many));                                // cut at the item limit
+        Assert.Equal("OK", (string?)DesktopEvents.DialogPayload("Input error", "#32770", ok, App, true, box)["defaultButton"]);
+        Assert.Null(DesktopEvents.DialogPayload("Input error", "#32770", ok, App, true)["defaultButton"]);   // not queried
+        Assert.Null(DesktopEvents.DialogPayload("Save", "NUIDialog", ok, App, true, box)["defaultButton"]);  // only #32770
     }
 
     [Fact]
@@ -298,7 +313,7 @@ public class ReplayFactsTests
         var w = new WindowFact(0x500, "#32770", "Confirm", App, 0x400, true);
         var e = DesktopEvents.Window(SourceNames.WinEvent, T0, "dialog_open", w, refs,
             [new DialogChild(UiaIds.ButtonType, "Yes"), new DialogChild(UiaIds.ButtonType, "No"), new DialogChild(UiaIds.TextType, "Delete order 12345678?")],
-            App, ("Question", "Send to a@b.example"));
+            App, new DialogQuery("Question", "Send to a@b.example"));
         var p = new PrivacyFilter(new PrivacyOptions { AllowedApps = new(StringComparer.OrdinalIgnoreCase) { "*" } });
         var o = new EventEncoder("rec-x").Encode(p.Apply(new FusedEvent(e, [e.Source], 1))!);
         Assert.Equal("Question", (string?)o["payload"]!["icon"]);

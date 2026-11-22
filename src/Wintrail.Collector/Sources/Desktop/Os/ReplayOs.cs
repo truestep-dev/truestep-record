@@ -44,15 +44,76 @@ internal static class ReplayOs
         return d;
     });
 
-    /// <summary>The system icons as pictures (<see cref="DialogFacts.NearestIcon"/>).</summary>
-    private static readonly Lazy<List<(string name, uint[] pixels)>> IconPictures = new(() =>
-        [.. Icons.Value.Select(kv => (kv.Value, Picture(kv.Key))).Where(p => p.Item2.Length > 0)]);
-
-    /// <summary>An icon drawn at <see cref="DialogFacts.IconSize"/> on white into a bitmap of this process (no window is
-    /// drawn on, the icon is not changed): its pixels as 0x00RRGGBB, or empty when it cannot be drawn.</summary>
-    private static uint[] Picture(nint icon)
+    /// <summary>The cursor shape now as a busy cursor name ("wait" / "appstarting"), or null; and the root window under
+    /// it (the busy cursor belongs to the application whose window the pointer is over).</summary>
+    public static (string? cursor, nint rootUnder) BusyCursor()
     {
-        const int size = DialogFacts.IconSize;
+        var ci = new CURSORINFO();
+        unsafe { ci.cbSize = (uint)sizeof(CURSORINFO); }
+        if (!PInvoke.GetCursorInfo(ref ci) || (ci.flags & CURSORINFO_FLAGS.CURSOR_SHOWING) == 0) return (null, 0);
+        var (wait, appStarting) = Cursors.Value;
+        nint h = ci.hCursor;
+        string? name = h == 0 ? null : h == wait ? "wait" : h == appStarting ? "appstarting" : null;
+        return (name, name == null ? 0 : Win.Root(Win.FromPoint(ci.ptScreenPos.X, ci.ptScreenPos.Y)));
+    }
+
+    /// <summary>The system icons loaded at a size and drawn as pictures (<see cref="DialogFacts.NearestIcon"/>), per size.</summary>
+    private static readonly Dictionary<int, List<(string name, uint[] pixels)>> IconPictures = [];
+    private static readonly Lock IconLock = new();
+
+    private static List<(string name, uint[] pixels)> SystemPictures(int size)
+    {
+        lock (IconLock)
+        {
+            if (IconPictures.TryGetValue(size, out var list)) return list;
+            list = [];
+            unsafe
+            {
+                foreach (var (id, name) in DialogFacts.SystemIcons)
+                {
+                    // the OEM icon at this size (a copy of ours, destroyed after drawing); else the shared one, scaled
+                    var h = PInvoke.LoadImage(default, (PCWSTR)(char*)id, GDI_IMAGE_TYPE.IMAGE_ICON, size, size, IMAGE_FLAGS.LR_DEFAULTCOLOR);
+                    if (!h.IsNull)
+                    {
+                        try { list.Add((name, Picture((nint)h.Value, size))); }
+                        finally { PInvoke.DestroyIcon((HICON)(nint)h.Value); }
+                    }
+                    else if (Icons.Value.FirstOrDefault(kv => kv.Value == name).Key is var shared and not 0)
+                        list.Add((name, Picture(shared, size)));
+                }
+            }
+            list.RemoveAll(p => p.pixels.Length == 0);
+            if (IconPictures.Count > 16) IconPictures.Clear();
+            return IconPictures[size] = list;
+        }
+    }
+
+    /// <summary>The size (pixels per side) of an icon, from its bitmaps (GetIconInfo); 0 when it cannot be read.</summary>
+    private static int IconSizeOf(nint icon)
+    {
+        unsafe
+        {
+            ICONINFO info;
+            if (!PInvoke.GetIconInfo((HICON)icon, &info)) return 0;
+            try
+            {
+                var bmp = !info.hbmColor.IsNull ? info.hbmColor : info.hbmMask;
+                BITMAP bm;
+                if (PInvoke.GetObject((HGDIOBJ)(nint)bmp, sizeof(BITMAP), &bm) == 0) return 0;
+                return bm.bmWidth;
+            }
+            finally
+            {
+                if (!info.hbmColor.IsNull) PInvoke.DeleteObject((HGDIOBJ)(nint)info.hbmColor);
+                if (!info.hbmMask.IsNull) PInvoke.DeleteObject((HGDIOBJ)(nint)info.hbmMask);
+            }
+        }
+    }
+
+    /// <summary>An icon drawn at <paramref name="size"/> on white into a bitmap of this process (no window is drawn on,
+    /// the icon is not changed): its pixels as 0x00RRGGBB, or empty when it cannot be drawn.</summary>
+    private static uint[] Picture(nint icon, int size)
+    {
         unsafe
         {
             var dc = PInvoke.CreateCompatibleDC(default);
@@ -90,23 +151,17 @@ internal static class ReplayOs
         }
     }
 
-    /// <summary>The cursor shape now as a busy cursor name ("wait" / "appstarting"), or null; and the root window under
-    /// it (the busy cursor belongs to the application whose window the pointer is over).</summary>
-    public static (string? cursor, nint rootUnder) BusyCursor()
-    {
-        var ci = new CURSORINFO();
-        unsafe { ci.cbSize = (uint)sizeof(CURSORINFO); }
-        if (!PInvoke.GetCursorInfo(ref ci) || (ci.flags & CURSORINFO_FLAGS.CURSOR_SHOWING) == 0) return (null, 0);
-        var (wait, appStarting) = Cursors.Value;
-        nint h = ci.hCursor;
-        string? name = h == 0 ? null : h == wait ? "wait" : h == appStarting ? "appstarting" : null;
-        return (name, name == null ? 0 : Win.Root(Win.FromPoint(ci.ptScreenPos.X, ci.ptScreenPos.Y)));
-    }
+    /// <summary>Set (to 1) to write each dialog icon's size and distances to the diagnostics log (never into events), to
+    /// calibrate <see cref="DialogFacts.MaxIconDistance"/> and the margins on a real machine.</summary>
+    public const string IconDiagnosticsVariable = "WINTRAIL_DIAG_ICONS";
 
-    /// <summary>W5: a standard dialog's (<c>#32770</c>) icon and default button name. Queries with a 100 ms timeout
-    /// each; null where they did not answer or there is none. The icon is the system icon with the static's icon handle,
-    /// else the one its picture shows (a message box can show its own copy of a system icon).</summary>
-    public static (string? icon, string? defaultButton) DialogFactsOf(nint dialog)
+    private static readonly bool IconDiagnostics = System.Environment.GetEnvironmentVariable(IconDiagnosticsVariable) == "1";
+
+    /// <summary>W5: a standard dialog's (<c>#32770</c>) icon and default button name, and what the single-button rule
+    /// needs (<see cref="DialogQuery"/>). Queries with a 100 ms timeout each; null where they did not answer or there is
+    /// none. The icon is the system icon with the static's icon handle, else the one its picture shows at its own size
+    /// (a message box can show its own copy of a system icon).</summary>
+    public static DialogQuery DialogFactsOf(nint dialog, Action<string>? log = null)
     {
         string? icon = null, dflt = null;
         nint iconStatic = PInvoke.GetDlgItem((HWND)dialog, DialogFacts.MessageBoxIconId);
@@ -117,15 +172,31 @@ internal static class ReplayOs
                 h = (nint)hIcon;
             if (h == 0 && PInvoke.SendMessageTimeout((HWND)iconStatic, DialogFacts.STM_GETIMAGE, (WPARAM)(nuint)DialogFacts.IMAGE_ICON, default, SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG, 100, out var hImage) != 0)
                 h = (nint)hImage;
-            if (h != 0) icon = DialogFacts.IconName(h, Icons.Value) ?? DialogFacts.NearestIcon(Picture(h), IconPictures.Value);
+            if (h != 0)
+            {
+                icon = DialogFacts.IconName(h, Icons.Value);
+                if (icon == null || IconDiagnostics)
+                {
+                    int size = IconSizeOf(h) is var n and >= 16 and <= 256 ? n : DialogFacts.IconSize;
+                    var distances = DialogFacts.IconDistances(Picture(h, size), SystemPictures(size));
+                    var byPicture = DialogFacts.NearestIcon(distances);
+                    if (IconDiagnostics) log?.Invoke(DialogFacts.IconDiagnostic(size, icon != null, distances, icon ?? byPicture));
+                    icon ??= byPicture;
+                }
+            }
         }
-        if (PInvoke.SendMessageTimeout((HWND)dialog, DialogFacts.DM_GETDEFID, default, default, SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG, 100, out var r) != 0
-            && DialogFacts.DefaultId((long)r) is { } id)
+        bool answered = false;
+        if (PInvoke.SendMessageTimeout((HWND)dialog, DialogFacts.DM_GETDEFID, default, default, SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG, 100, out var r) != 0)
         {
-            nint button = PInvoke.GetDlgItem((HWND)dialog, id);
-            if (button != 0) dflt = DialogFacts.ButtonName(Win.Text(button));
+            answered = true;
+            if (DialogFacts.DefaultId((long)r) is { } id)
+            {
+                nint button = PInvoke.GetDlgItem((HWND)dialog, id);
+                if (button != 0) dflt = DialogFacts.ButtonName(Win.Text(button));
+            }
         }
-        return (icon, dflt);
+        bool messageBox = iconStatic != 0 || PInvoke.GetDlgItem((HWND)dialog, 1) != 0 || PInvoke.GetDlgItem((HWND)dialog, 2) != 0;
+        return new DialogQuery(icon, dflt, answered, messageBox);
     }
 
     /// <summary>W6 app_seen: file / product version from the executable's version resource and the process bitness.</summary>

@@ -92,3 +92,8 @@ ChildWindowFromPointEx
 ScreenToClient
 GetDlgCtrlID
 InternalGetWindowText
+LoadImage
+DestroyIcon
+GetIconInfo
+GetObject
+BITMAP

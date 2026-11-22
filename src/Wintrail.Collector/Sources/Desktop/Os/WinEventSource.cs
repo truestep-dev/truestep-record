@@ -270,7 +270,7 @@ public sealed class WinEventSource(DesktopContext context) : ISource
         var ownerApp = ownerRoot != 0 ? Processes.App(Win.Pid(ownerRoot), ownerRoot) : null;
         var t = action == DialogReports.Action.FillIn ? first.t : f.T; // same time: fused into the held first report
         // replay facts of a standard dialog: icon and default button (two queries that change nothing)
-        var facts = partial == null && WinEventMap.IsDialogClass(f.RootClass) && f.RootClass == "#32770" ? ReplayOs.DialogFactsOf(w) : default;
+        var facts = partial == null && WinEventMap.IsDialogClass(f.RootClass) && f.RootClass == "#32770" ? ReplayOs.DialogFactsOf(w, _opt.Log) : default;
         var e = DesktopEvents.Window(SourceNames.WinEvent, t, "dialog_open", fact, context.Refs, children, ownerApp, facts);
         context.Refs.DialogOpened(e.Subject.Ref!);
         if (action == DialogReports.Action.Emit) context.Refs.NoteDialogOpen(e.Subject.Ref!, t, fact.Title);
