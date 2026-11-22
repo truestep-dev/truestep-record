@@ -194,7 +194,7 @@ internal static class Uia
         }
     }
 
-    private static readonly int[] ElementProps =
+    internal static readonly int[] ElementProps =
     [
         UiaIds.RuntimeId, UiaIds.ProcessId, UiaIds.ControlType, UiaIds.Name, UiaIds.AutomationId, UiaIds.ClassName,
         UiaIds.IsPassword, UiaIds.NativeWindowHandle, UiaIds.FrameworkId, UiaIds.IsValuePatternAvailable,
