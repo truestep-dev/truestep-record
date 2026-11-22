@@ -194,8 +194,11 @@ public sealed class RecordingPipeline(IReadOnlyList<ISource> sources, PipelineOp
             // what was observed inside the window (also what is still in the channel) is written before its end
             if (drain) Drain(_ => true);
             EmitAll(fusion.FlushAll());
-            Cut();                      // a value typed within the last 1.5 s is not known to be settled: not read
             var end = new[] { at, w.Until, options.Values?.ExpiresAt ?? at }.Min();
+            // like a lock: what the watermark settles up to the window's end (everything observed is drained and
+            // flushed above), then the rest is cut — a value typed within the last 1.5 s (plus how late the sources
+            // were) before the end is not known to be settled: not read
+            Cut(upTo: end < w.StartedAt ? w.StartedAt : end);
             // `since` = the window's start, so the window is known even if its values_on is pruned first
             Recorder("values_off", new JsonObject
             {

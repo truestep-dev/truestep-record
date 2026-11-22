@@ -149,8 +149,10 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   * a **cut** settles nothing: when the window ends (expiry, `wintrail values --stop`, a renewal), at a lock, sign-out
     or sleep, at a pause, at the recording's stop, when the clock steps (it moved more than 0.2 s differently from the
     time that passed, either way), and when a source has been stuck for **15 s** (it is then reported *Degraded* in
-    `source_health` and no longer waited for), a value whose 1.5 s had not passed is written as *not read*. So **the
-    last value typed within 1.5 s (plus how late the sources were) before a cut may be unrecorded**.
+    `source_health` and no longer waited for), a value whose 1.5 s had not passed is written as *not read*. At the
+    window's end (also `wintrail values --stop`), a lock, sign-out, sleep and a pause, what the watermark settles up to
+    that moment (the moment minus how late the sources were, never later than it) is decided first, then the rest is
+    cut. So **the last value typed within 1.5 s (plus how late the sources were) before a cut may be unrecorded**.
   * The time that decides is a **watermark**: the time before which no event can still come — the clock minus the
     reorder hold (1.5 s) and the largest delay of a source in the last minute, and no later than the oldest event the
     fusion stage still holds or a source has stamped but not written yet (UI Automation calls can take seconds; only
