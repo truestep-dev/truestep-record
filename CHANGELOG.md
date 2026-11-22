@@ -114,3 +114,28 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 - `source_health` and the other recorder bookkeeping never get a `causedBy`; the quality report ignores such causes.
 - Context pack: the keyboard focus under *Current situation* is shown only when it is in the foreground window.
 - `wintrail --version` / `-V` (also after a command).
+
+### Fixed (re-verification on a real machine)
+
+- AI chat titles in Edge windows with several tabs (`"<title> and 1 more page - Profile 1 - Microsoft Edge"`, also
+  `、他 N ページ` / `他 N 個のページ` and Chrome's forms): a desktop event whose browser window title shows a page
+  title the extension has not reported yet now waits for that report (up to 3 s, once per title) while the extension
+  is connected — the window shows a new title about 1.3 s before the extension reports it, and a desktop source can
+  read the title late, so an AI chat's title had been written in such events. " and N more pages", tab states and
+  a profile segment are read in any order.
+- Browser windows stay linked to their tab through a page change (the window's title and the extension's report
+  arrive in either order) and on an AI chat tab recorded as the site's name: a title that does not match suspends the
+  link instead of dropping it; window titles and web roots are also compared with AI tab titles replaced.
+- Message boxes: a click on OK of an Information / Warning / Error box (which plays a sound and stays a window under
+  the point a moment after its elements are gone) is attributed to the box's button, not to the control underneath.
+- Message-box icons are compared also with the shell's stock icons (`SHGetStockIconInfo`) and
+  `LoadIconWithScaleDown`, not only the user32 icons, whose pictures differ from what message boxes show;
+  `WINTRAIL_DIAG_ICONS=1` logs the distance to each picture source.
+- Value window: at its end (`wintrail values --stop`, expiry, renewal) the watermark up to the end settles values
+  before the rest is cut, as at a lock or pause; a value typed 3 s before the stop is no longer lost.
+- Wording: the consent text, the value-window balloon, the READMEs and the privacy docs say that values and document
+  contents are never recorded outside a value window you start, and that inside it they are recorded as text
+  (settled, card / My Number / e-mail masked, kept 7 days).
+- `wintrail report quality --then`: a refused program prints only the reason, not the usage.
+- Context pack: the application in front and the keyboard focus are kept under the size limit in every template
+  (the improve template had dropped them); the application in front is named by its window's latest title.
