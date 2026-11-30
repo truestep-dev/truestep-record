@@ -244,8 +244,9 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
             _foreground = (window, fg.pid, DateTimeOffset.MinValue);
     }
 
-    private void Observe(FusedEvent f)
+    private void Observe(FusedEvent f, out string? tabBeforeShortcut)
     {
+        tabBeforeShortcut = null;
         var e = f.Event;
         var s = e.Subject;
         if (e.App is not { } app) return;
@@ -281,6 +282,8 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
                 || s.ControlType == "TabItem" && !s.WebContent && (e.Verb == "selection_change"
                     || s.IsSelected == false && e.Verb is "click" or "double_click"))
             {
+                // Attribute the shortcut to its target before it changes the active tab.
+                if (chord != null) tabBeforeShortcut = WindowTab(w, app, e.Time);
                 DropLink(w);
                 _tabSwitch = _foreground?.window == w
                     ? new TabSwitch(w, e.Time, app.Title ?? _windowTitle.GetValueOrDefault(w), chord is "Ctrl+W" or "Ctrl+F4") : null;
@@ -489,7 +492,7 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
     /// <summary>Applies the identity to a fused event about to be written.</summary>
     public FusedEvent Apply(FusedEvent f)
     {
-        Observe(f);
+        Observe(f, out var tabBeforeShortcut);
         var e = f.Event;
         var s = e.Subject;
         if (s.Kind != "Element" || s.Ref is not { } r || !r.StartsWith('e')) return f;
@@ -503,7 +506,7 @@ public sealed class ElementAliases(IElementCatalog? catalog = null) : IElementAl
         if (e.Source == SourceNames.Browser || _domRefs.Contains(r)) return f;
 
         if (e.App is not { } app) return f;
-        var tab = TabOf(s) ?? WindowTab(s.TopLevelRef, app, e.Time);
+        var tab = TabOf(s) ?? tabBeforeShortcut ?? WindowTab(s.TopLevelRef, app, e.Time);
         if (tab == null) return f;
         if (_canonical.TryGetValue(r, out var known))
             return known.tab == tab ? Rewrite(f, known.dom, tab) : f;

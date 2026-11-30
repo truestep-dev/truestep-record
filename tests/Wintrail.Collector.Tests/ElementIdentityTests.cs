@@ -289,7 +289,30 @@ public class ElementIdentityTests
 
     [Theory]
     [InlineData("Ctrl+Tab")]
+    [InlineData("Ctrl+Shift+Tab")]
+    [InlineData("Ctrl+PageUp")]
+    [InlineData("Ctrl+PageDown")]
+    [InlineData("Ctrl+W")]
+    [InlineData("Ctrl+F4")]
+    [InlineData("Ctrl+T")]
+    [InlineData("Ctrl+Shift+T")]
+    [InlineData("Ctrl+D1")]
+    [InlineData("Ctrl+D2")]
+    [InlineData("Ctrl+D3")]
+    [InlineData("Ctrl+D4")]
+    [InlineData("Ctrl+D5")]
+    [InlineData("Ctrl+D6")]
+    [InlineData("Ctrl+D7")]
+    [InlineData("Ctrl+D8")]
+    [InlineData("Ctrl+D9")]
     [InlineData("Ctrl+NumPad1")]
+    [InlineData("Ctrl+NumPad2")]
+    [InlineData("Ctrl+NumPad3")]
+    [InlineData("Ctrl+NumPad4")]
+    [InlineData("Ctrl+NumPad5")]
+    [InlineData("Ctrl+NumPad6")]
+    [InlineData("Ctrl+NumPad7")]
+    [InlineData("Ctrl+NumPad8")]
     [InlineData("Ctrl+NumPad9")]
     public void SameTitleDashboardSwitchesWithMissingLeaveKeepInputOnTheCorrectTab(string chord)
     {
@@ -308,14 +331,16 @@ public class ElementIdentityTests
         Check("key", "e7", 700, "e7", "w9");
         Assert.Empty(a.AliasesOf("e7"));
 
-        a.Apply(DashboardInput("shortcut", "e7", 1000, chord: "Ctrl+Shift+Tab"));
+        var unreported = a.Apply(DashboardInput("shortcut", "e7", 1000, chord: "Ctrl+Shift+Tab")).Event.Subject;
+        Assert.Equal(("e7", "w9"), (unreported.Ref, unreported.TopLevelRef));
         var activate = TitledTab("t1", "Dashboard", at: 1.2);
         a.Learn(activate);
         a.Apply(Fused(activate));
         Check("key", "e4", 1300, "e20", "t1");
 
         // Another switch has no title event or browser activation. Even a reused UIA ref stays window-scoped.
-        a.Apply(DashboardInput("shortcut", "e4", 2000, chord: chord));
+        var reported = a.Apply(DashboardInput("shortcut", "e4", 2000, chord: chord)).Event.Subject;
+        Assert.Equal(("e20", "t1"), (reported.Ref, reported.TopLevelRef));
         Check("focus", "e4", 2100, "e4", "w9");
         Check("click", "e7", 2200, "e7", "w9");
         Check("key", "e7", 2300, "e7", "w9");
@@ -451,10 +476,48 @@ public class ElementIdentityTests
         if (activateAt < 1.2) a.Apply(Fused(activation));
         a.Apply(Caption(DashboardCaption, 1.2));
         var focus = a.Apply(DashboardInput("focus", "e4", 1250)).Event.Subject;
-        if (activateAt >= 1.2) a.Apply(Fused(activation));
-        var shortcut = a.Apply(DashboardInput("shortcut", "e4", 4500, chord: "Ctrl+C")).Event.Subject;
+        if (activateAt is >= 1.2 and <= 1.6) a.Apply(Fused(activation));
+        var shortcut = a.Apply(DashboardInput("shortcut", "e4", 1600, chord: "Ctrl+D1")).Event.Subject;
         Assert.Equal((expected == "t1" ? "e20" : "e4", expected), (focus.Ref, focus.TopLevelRef));
-        Assert.Equal(expected, shortcut.TopLevelRef);
+        Assert.Equal((expected == "t1" ? "e20" : "e4", expected), (shortcut.Ref, shortcut.TopLevelRef));
+    }
+
+    [Fact]
+    public void TheFirstShortcutAfterClosingAnUnreportedSameTitleTabTargetsTheRemainingTab()
+    {
+        // Reduced from Edge evidence #394–#410 (2026-11-23): Ctrl+W on the unreported Dashboard's Go, focus back on the
+        // reported tab's Go, Tab, a click into q, the late tab activation, then Ctrl+1 while q has focus.
+        const string single = "Dashboard - Profile 1 - Microsoft​ Edge";
+        var a = LinkedDashboard();
+        FusedEvent Go(string verb, string raw, int ms, string title, string? chord = null) =>
+            Fused(new RawEvent(chord == null ? SourceNames.Uia : SourceNames.Input, T0.AddMilliseconds(ms), verb,
+                new RawSubject("Element") { Ref = raw, TopLevelRef = "w9", AutomationId = "go", Name = "Go", ControlType = "Button" })
+            { App = EdgeWindow with { Title = title }, Payload = chord == null ? null : new JsonObject { ["keys"] = chord } });
+
+        Assert.Equal("e20", a.Apply(DashboardInput("key", "e4", 0)).Event.Subject.Ref);
+        a.Apply(Caption("New tab and 1 more page - Profile 1 - Microsoft Edge", 0.2));
+        a.Apply(Caption(DashboardCaption, 0.4));
+        Assert.Equal("w9", a.Apply(Go("click", "e8", 600, DashboardCaption)).Event.Subject.TopLevelRef);
+
+        a.Apply(Go("shortcut", "e8", 1000, single, chord: "Ctrl+W"));
+        var goFocus = Dom("focus", "e22", "Go", "go", "/Group/Button[@AutomationId='go']", at: 1.018) with { App = Edge with { Title = "Dashboard" } };
+        a.Learn(goFocus);
+        a.Apply(Fused(goFocus));
+        a.Apply(Caption(single, 1.038));
+        a.Apply(Go("focus", "e9", 1089, single));
+        a.Apply(Go("key", "e9", 1185, single, chord: "Tab"));
+        var click = Dom("click", "e20", "Search", "q", QPath, "Edit", at: 1.364) with { App = Edge with { Title = "Dashboard" } };
+        a.Learn(click);
+        a.Apply(new FusedEvent(click with { Subject = click.Subject with { FusedWith = new RawSubject("Element") { Ref = "e4", TopLevelRef = "w9", ControlType = "Edit", AutomationId = "q" } } },
+            [SourceNames.Uia, SourceNames.Browser, SourceNames.Input], 1));
+        var focus = a.Apply(DashboardInput("focus", "e4", 1438, title: single)).Event.Subject;
+        var activation = TitledTab("t1", "Dashboard", 1.792);
+        a.Learn(activation);
+        a.Apply(Fused(activation));
+
+        var shortcut = a.Apply(DashboardInput("shortcut", "e4", 2716, title: single, chord: "Ctrl+D1")).Event.Subject;
+        Assert.Equal(("e20", "t1"), (focus.Ref, focus.TopLevelRef));
+        Assert.Equal(("e20", "t1"), (shortcut.Ref, shortcut.TopLevelRef));
     }
 
     [Fact]
