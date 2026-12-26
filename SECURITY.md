@@ -14,7 +14,7 @@ what we want to hear about:
 
 Please **do not open a public issue**. Report it privately through GitHub's private vulnerability reporting:
 go to the repository's **Security** tab and choose **Report a vulnerability**
-(<https://github.com/cuzic/truestep-record/security/advisories/new>).
+(<https://github.com/truestep-dev/truestep-record/security/advisories/new>).
 
 Include what you observed, the steps or a recording that shows it (remove anything personal first), the truestep-record
 version or commit, and the Windows and browser versions. We will acknowledge the report, keep you informed and credit
