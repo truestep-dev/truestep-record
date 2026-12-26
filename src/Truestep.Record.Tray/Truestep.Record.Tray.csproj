@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- `truestep-record-tray`: the resident notification-area app (WinForms). Runs the recorder in-process.
+       The logic lives in Truestep.Record.Tray.Core (tested anywhere); this project is only the Windows UI. -->
+  <PropertyGroup>
+    <!-- single-file publish (-p:PublishSingleFile=true): native libraries (SQLite e_sqlite3) go inside the exe too -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>truestep-record-tray</AssemblyName>
+    <RootNamespace>Truestep.Record.Tray</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationVisualStyles>true</ApplicationVisualStyles>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Truestep.Record.Tray.Core/Truestep.Record.Tray.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The tray app may use ordinary WinForms on its OWN windows; the banned list still keeps it from acting on the
+         observed applications (focus, patterns, actions). -->
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="../../BannedSymbols.txt" />
+  </ItemGroup>
+
+</Project>

@@ -1,16 +1,18 @@
 # Changelog
 
-All notable changes to wintrail are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
+All notable changes to truestep-record are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions will follow [Semantic Versioning](https://semver.org/) once a first release is tagged. Before 1.0 any
 release may contain breaking changes (see [docs/event-schema.md](docs/event-schema.md#versioning) for the schema).
 
 ## [Unreleased]
 
+Renamed from the old name wintrail to truestep-record (Truestep brand): projects and namespaces `Truestep.Record.*`, executables `truestep-record*`, environment variables `TRUESTEP_RECORD_*`, data directory `truestep-record`, database `record.db`. No compatibility with the old name.
+
 First public version (pre-alpha). Event schema **0.2 (draft)**.
 
 ### Recorder
 
-- `wintrail record`: records allowed applications as semantic events — WinEvents, UI Automation, MSAA, input facts
+- `truestep-record record`: records allowed applications as semantic events — WinEvents, UI Automation, MSAA, input facts
   (clicks, keys and shortcuts as facts, never typed text), clipboard, files in listed folders, session lock / unlock,
   application responsiveness, Excel COM (cell and sheet changes, saves).
 - Fusion of duplicate observations, causality (`causedBy` with a confidence), privacy filter (allowlist, masked values
@@ -34,7 +36,7 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 
 ### Tray app
 
-- `wintrail-tray`: notification-area app that records in the background, with a first-run consent dialog, pause,
+- `truestep-record-tray`: notification-area app that records in the background, with a first-run consent dialog, pause,
   marks, settings, start at sign-in, export, delete all data; Japanese and English UI.
 - The Japanese and English consent dialogs show whether value reading is off or on and which configured
   applications may have values recorded as text.
@@ -46,16 +48,16 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 
 ### Context pack and value window
 
-- "Ask an AI" context pack (`wintrail context`, tray, MCP `context`): goal, what is in front, recent steps, related
+- "Ask an AI" context pack (`truestep-record context`, tray, MCP `context`): goal, what is in front, recent steps, related
   data, blind spots, each line marked observed / inferred and citing event numbers.
 - A requested foreground capture is never dropped by the size budget: it is shortened (the outer levels first, at
   least 15 elements, with a note saying how many were left out) before items of its own or heavier sections go; a
-  window of wintrail itself is never read (`own-window`).
-- Time-boxed value recording (`wintrail values --for <min>`, tray): typed values as text for a limited time only.
+  window of truestep-record itself is never read (`own-window`).
+- Time-boxed value recording (`truestep-record values --for <min>`, tray): typed values as text for a limited time only.
 
 ### Browser extension (Chrome / Edge)
 
-- Manifest V3 extension, native-messaging host (`wintrail-browser-host`) and `wintrail browser install`: page facts
+- Manifest V3 extension, native-messaging host (`truestep-record-browser-host`) and `truestep-record browser install`: page facts
   of allowed web sites (reduced URLs, clicks on named controls, submits, validation errors, alerts, JS dialogs).
 - AI chats (ChatGPT, Claude, Gemini, Copilot web): prompt sent (kind, keyed hash, attachments), answer written, copy
   from an answer — the prompt text only inside the value window.
@@ -89,23 +91,23 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 
 ### Lineage
 
-- `wintrail lineage` and MCP `lineage`: where a value came from — paste, copy, clipboard sequence numbers, AI answer
+- `truestep-record lineage` and MCP `lineage`: where a value came from — paste, copy, clipboard sequence numbers, AI answer
   and prompt (browser and desktop AI apps), screen captures and OCR tools — each step certain / inferred / unknown.
 
 ### Reports and exports
 
-- Observation quality report (`wintrail report quality`, MCP `quality`, tray notice): steps observed too thinly to
+- Observation quality report (`truestep-record report quality`, MCP `quality`, tray notice): steps observed too thinly to
   reuse.
 - Exports: JSONL (as stored, plus `elements.json`), OCEL 2.0 and IEEE 1849 XES for process mining.
 
 ### MCP server
 
-- `wintrail-mcp` (stdio, read-only): `recordings`, `events`, `snapshot`, `digest`, `wait_for`, `context`, `lineage`,
+- `truestep-record-mcp` (stdio, read-only): `recordings`, `events`, `snapshot`, `digest`, `wait_for`, `context`, `lineage`,
   `quality`; optional Claude Code channel notifications (`--channels`).
 
 ### Packaging
 
-- `dotnet publish` no longer leaves the libraries' XML documentation (`Wintrail.*.xml`) next to the executables; the
+- `dotnet publish` no longer leaves the libraries' XML documentation (`Truestep.Record.*.xml`) next to the executables; the
   release workflow fails if any is there.
 
 ### Fixed (pre-release check on a real machine)
@@ -124,7 +126,7 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
 - XES: events within a trace are in time order (late Excel COM events broke the order).
 - `source_health` and the other recorder bookkeeping never get a `causedBy`; the quality report ignores such causes.
 - Context pack: the keyboard focus under *Current situation* is shown only when it is in the foreground window.
-- `wintrail --version` / `-V` (also after a command).
+- `truestep-record --version` / `-V` (also after a command).
 
 ### Fixed (re-verification on a real machine)
 
@@ -144,13 +146,13 @@ First public version (pre-alpha). Event schema **0.2 (draft)**.
   the point a moment after its elements are gone) is attributed to the box's button, not to the control underneath.
 - Message-box icons (changed, pending calibration on a real machine; not yet confirmed fixed): the icon static's
   picture is compared also with the shell's stock icons (`SHGetStockIconInfo`) and `LoadIconWithScaleDown`, not
-  only the user32 icons, which were 35–50 apart from what message boxes show; `WINTRAIL_DIAG_ICONS=1` logs the
+  only the user32 icons, which were 35–50 apart from what message boxes show; `TRUESTEP_RECORD_DIAG_ICONS=1` logs the
   distance to each picture source.
-- Value window: at its end (`wintrail values --stop`, expiry, renewal) the watermark up to the end settles values
+- Value window: at its end (`truestep-record values --stop`, expiry, renewal) the watermark up to the end settles values
   before the rest is cut, as at a lock or pause; a value typed 3 s before the stop is no longer lost.
 - Wording: the consent text, the value-window balloon, the READMEs and the privacy docs say that values and document
   contents are recorded as text only inside a value window you start or in applications you allowlisted for values,
   and that in a window they are recorded as text (settled, card / My Number / e-mail masked, kept 7 days by default).
-- `wintrail report quality --then`: a refused program prints only the reason, not the usage.
+- `truestep-record report quality --then`: a refused program prints only the reason, not the usage.
 - Context pack: the application in front and the keyboard focus are kept under the size limit in every template
   (the improve template had dropped them); the application in front is named by its window's latest title.

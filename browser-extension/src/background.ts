@@ -9,9 +9,9 @@ import { redact } from './redact.ts';
 import { hostOf, reduceUrl } from './url.ts';
 import { adapterFor } from './ai/adapters.ts';
 
-const HOST = 'com.wintrail.browser';
-const CONTENT_ID = 'wintrail-content';
-const DIALOGS_ID = 'wintrail-dialogs';
+const HOST = 'com.truestep.record.browser';
+const CONTENT_ID = 'truestep-record-content';
+const DIALOGS_ID = 'truestep-record-dialogs';
 
 let port: chrome.runtime.Port | null = null;
 let policy: Policy = OFF;

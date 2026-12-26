@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    truestep-record-mcp: stdio MCP server that lets Claude read the local recording (pull) and, optionally, receive
+    selected events as Claude Code channel notifications (push). Read-only: it never controls applications.
+    Cross-platform (net10.0): it only reads the store (Truestep.Record.Store) and legacy events.jsonl.
+  -->
+  <PropertyGroup>
+    <!-- single-file publish (-p:PublishSingleFile=true): native libraries (SQLite e_sqlite3) go inside the exe too -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>truestep-record-mcp</AssemblyName>
+    <RootNamespace>Truestep.Record.Mcp</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Store.fs" />
+    <Compile Include="Observe.fs" />
+    <Compile Include="Channels.fs" />
+    <Compile Include="Server.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Console" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Truestep.Record.Schema/Truestep.Record.Schema.fsproj" />
+    <ProjectReference Include="../Truestep.Record.Render/Truestep.Record.Render.fsproj" />
+    <ProjectReference Include="../Truestep.Record.Store/Truestep.Record.Store.csproj" />
+  </ItemGroup>
+
+</Project>

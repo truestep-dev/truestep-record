@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- `truestep-record-browser-host`: the native-messaging host the browser starts per extension connection (docs/browser.md).
+       Relays between stdio and the recorder's pipe; nothing else. -->
+  <PropertyGroup>
+    <!-- single-file publish (-p:PublishSingleFile=true): native libraries (SQLite e_sqlite3) go inside the exe too -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>truestep-record-browser-host</AssemblyName>
+    <RootNamespace>Truestep.Record.BrowserHost</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Truestep.Record.Browser/Truestep.Record.Browser.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="../../BannedSymbols.txt" />
+  </ItemGroup>
+
+</Project>

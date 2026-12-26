@@ -1,8 +1,8 @@
 # Event schema
 
-A recording is exchanged as `events.jsonl` (one event per line, UTF-8; `wintrail export`) and `elements.json` (the
-element table; `wintrail export --elements`). The local store keeps each event's JSON line unchanged (see
-[architecture.md](architecture.md#storage)), so an export is byte for byte what the collector encoded. The F# types in `src/Wintrail.Schema` are the reference definition; `schema/wintrail-event.schema.json`
+A recording is exchanged as `events.jsonl` (one event per line, UTF-8; `truestep-record export`) and `elements.json` (the
+element table; `truestep-record export --elements`). The local store keeps each event's JSON line unchanged (see
+[architecture.md](architecture.md#storage)), so an export is byte for byte what the collector encoded. The F# types in `src/Truestep.Record.Schema` are the reference definition; `schema/truestep-record-event.schema.json`
 (JSON Schema draft 2020-12) describes the same shapes and is kept in sync by tests (enum and payload-case sets are
 compared by reflection; every sample and every payload case is validated and round-tripped byte for byte).
 
@@ -20,7 +20,7 @@ Current version: **`schemaVersion` = "0.2"** (draft, under discussion with downs
 * Times are ISO 8601 local times with offset (`2026-12-01T09:00:04.21+09:00`); fractional seconds have no trailing zeros.
 * Text is written as-is (no `\uXXXX` escaping of non-ASCII).
 
-`Wintrail.Schema.Json.options` is the `JsonSerializerOptions` that implements these rules (FSharp.SystemTextJson).
+`Truestep.Record.Schema.Json.options` is the `JsonSerializerOptions` that implements these rules (FSharp.SystemTextJson).
 
 ## The event
 
@@ -34,7 +34,7 @@ Current version: **`schemaVersion` = "0.2"** (draft, under discussion with downs
 | `app` | `{pid, exe, title?, tech?}` | `exe` is a file name, never a path; `tech` is `AppTech` |
 | `subject` | `{kind, ref?, topLevelRef?, name?, controlType?, automationId?, className?, path?, url?, conversationHash?, turnIndex?}` | what the event is about (`conversationHash` / `turnIndex`: `AiTurn` subjects only) |
 | `verb` | string | snake_case action (open set, see below) |
-| `actor` | `"user"` \| `"app"` \| `"system"` | who acted, derived by wintrail (absent = unknown); see *Causality and actor* |
+| `actor` | `"user"` \| `"app"` \| `"system"` | who acted, derived by truestep-record (absent = unknown); see *Causality and actor* |
 | `before`, `after` | `ValueRepr` | for changes |
 | `causedBy` | integer | `seq` of the **input-family** event that most likely caused this one |
 | `causeConfidence` | `"sameElement"` \| `"sameProcess"` \| `"timeWindowOnly"` | how `causedBy` was attributed; only present with `causedBy` |
@@ -143,7 +143,7 @@ Notes:
   was not on a button — and it carries no `uniqueness` / `target` (there is no live element to read them from). Not
   covered: dialogs of other classes (WPF, Office, TaskDialog), a dialog that was not the foreground window at the
   press, and dialogs of applications that are not recorded.
-* `Wintrail.Schema.Verbs.input` and `Verbs.session` hold the input-family and session verb sets.
+* `Truestep.Record.Schema.Verbs.input` and `Verbs.session` hold the input-family and session verb sets.
 
 #### Keyboard facts
 
@@ -194,7 +194,7 @@ most 3; an application that is not recorded is `{"exe": "(not recorded app)"}`);
 update; `imageWidth` / `imageHeight` from the bitmap header (never pixels).
 
 Keyed hashes (`promptHash`, `conversationHash`, `nameHash`) are 32 lowercase hex characters without a prefix
-(`AiHash` in `Wintrail.Browser`; docs/browser.md#ai-chats); they are not the `hmac:` value hashes.
+(`AiHash` in `Truestep.Record.Browser`; docs/browser.md#ai-chats); they are not the `hmac:` value hashes.
 
 ### Element paths
 
@@ -230,14 +230,14 @@ Keyed hashes (`promptHash`, `conversationHash`, `nameHash`) are 32 lowercase hex
 ### Replay facts
 
 Facts that are only observable while the user is at the screen and that a tool replaying the recording needs
-(requested by a downstream consumer). wintrail records the facts; judging whether an action is
+(requested by a downstream consumer). truestep-record records the facts; judging whether an action is
 safe to replay is the consumer's job. All are optional and additive within 0.2.
 
 | Field | On | Meaning |
 |---|---|---|
 | `uniqueness` | `Input` of `click` / `double_click` / `right_click` | `{automationId?, name?, path?, scope?}`: how many elements in the input's scope have the same control type and the same value of that locator (the subject's `automationId`, `name`, `path`). `1` = unique, `2` = **two or more** (counting stops at 2); never 0 (a locator whose own element was not found is left out). `scope`: `window` (the whole top-level window or dialog), `container` (the largest ancestor whose subtree was small enough to read; duplicates outside it are not seen), `page` (the browser probe, in the page), `skipped-large` (the element is inside a list, tree, grid or table: deliberately not counted, no counts). A locator the element does not have, or that was not counted, is absent; `uniqueness` is absent when nothing was counted. `path` counts the elements the path's steps match by their predicates (AutomationId, else Name) **ignoring sibling indexes** (only with scope `window` or `page`): it says whether the path is ambiguous without positions. Counts only: no name or value beyond what the subject already carries. |
 | `target` | `Input` of clicks | `{enabled, offscreen?, readOnly?, patterns, enabledAt?}`: the target's state when it was clicked. Desktop: cached UI Automation properties `IsEnabled`, `IsOffscreen` (absent when the provider did not report it), `Value.IsReadOnly` (value elements), and the `Is…PatternAvailable` properties as names: `Invoke` `Value` `Toggle` `SelectionItem` `ExpandCollapse` `ScrollItem` (patterns are never acquired). Web pages: `disabled` / `aria-disabled` (also a disabled fieldset), hidden or outside the viewport, `readonly` / `aria-readonly`, and the patterns Chromium exposes for the role. `enabledAt` = the time of the latest `enabled_change` from disabled to enabled of the same element (under any of its refs) earlier in the recording (desktop windows with UI Automation subscriptions: WPF, XAML; not Chromium, not Win32 / WinForms). Whether the application reacted through Invoke is already in the recording: a `click` followed by an `invoke` with `causeConfidence` `sameElement`. |
-| `icon` | `Dialog` | `Error` \| `Warning` \| `Question` \| `Information`: a standard dialog's (`#32770`, MessageBox) icon, from its icon static control (`STM_GETICON`, else `STM_GETIMAGE`; queries) compared with the system's shared icons — by handle, else by picture: a message box can show its own copy of a system icon, so the icon is drawn at its own size (from its bitmaps) into a bitmap of the recorder and compared pixel by pixel with the system icons loaded at that size from every place Windows keeps them — the shell's stock icons (`SHGetStockIconInfo`, what message boxes show on current Windows), `LoadIconWithScaleDown`, the user32 OEM and shared icons — and drawn the same way (per icon the nearest of its pictures; the nearest icon, when it is close and clearly nearer than the next — between Information and Question, which differ only in the glyph, by a wider margin); absent when it cannot be told (TaskDialog, WPF / Office dialogs, custom icons, too close to call). JS dialogs have none. With the environment variable `WINTRAIL_DIAG_ICONS=1` the recorder writes each icon's size and distances (per icon, and per picture source in brackets) to its diagnostics log (never into events), to check the thresholds on a machine. |
+| `icon` | `Dialog` | `Error` \| `Warning` \| `Question` \| `Information`: a standard dialog's (`#32770`, MessageBox) icon, from its icon static control (`STM_GETICON`, else `STM_GETIMAGE`; queries) compared with the system's shared icons — by handle, else by picture: a message box can show its own copy of a system icon, so the icon is drawn at its own size (from its bitmaps) into a bitmap of the recorder and compared pixel by pixel with the system icons loaded at that size from every place Windows keeps them — the shell's stock icons (`SHGetStockIconInfo`, what message boxes show on current Windows), `LoadIconWithScaleDown`, the user32 OEM and shared icons — and drawn the same way (per icon the nearest of its pictures; the nearest icon, when it is close and clearly nearer than the next — between Information and Question, which differ only in the glyph, by a wider margin); absent when it cannot be told (TaskDialog, WPF / Office dialogs, custom icons, too close to call). JS dialogs have none. With the environment variable `TRUESTEP_RECORD_DIAG_ICONS=1` the recorder writes each icon's size and distances (per icon, and per picture source in brackets) to its diagnostics log (never into events), to check the thresholds on a machine. |
 | `defaultButton` | `Dialog` | The name of the button Enter presses: `#32770` dialogs through `DM_GETDEFID` (a query that changes nothing) → the control's text, mnemonic `&` removed; a message box (it has the icon static — a `Static` control with `SS_ICON` — or an OK / Cancel control and no input control: edit, rich edit, list, combo, tree, date / time picker, up-down, IP address; never with a child dialog, a property sheet's page) whose `DM_GETDEFID` answered without naming a control (an OK-only box: its OK button is IDCANCEL) and that has a single button → that button; not when the query timed out, the dialog's items were cut at 30, or a button has no name. A UI label (redacted like `buttons`). Absent when unknown. |
 | `env` | `Recording` of `recording_state` `Started` | `{os, dpi?, screens[], uiLanguage?}`: the OS version string (`Microsoft Windows 10.0.26100`), the system DPI, each screen's size in pixels (`{width, height}`, rounded to 8), the UI language (`ja-JP`). No user, machine, domain or path names. |
 | `app_seen` | event, before an application's first event | Payload `AppSeen`: `exe`, `fileVersion?`, `productVersion?` (from the executable's version resource, read off the pipeline's thread when the application's first event arrives; written without them when they are not there in time), `bitness?` (32 / 64), `tech?`. Once per executable name per recording; only for applications whose events are recorded; never a path (a version string that looks like a path is dropped). `actor` `system`; never a `causedBy`. Exports leave it out with the other recorder bookkeeping unless asked. |
@@ -270,12 +270,12 @@ comes from the focus history, without a live element to count from).
 * It is a **heuristic**: the latest input within 2 s, in the same process or where either process is unknown (see
   [architecture.md](architecture.md)). Unrelated events that happen to fall in the window are attributed too.
   The recorder's own facts and bookkeeping (`app_seen`, `recording_state`, `source_health`, `values_on`, `values_off`,
-  `mark`) and `busy_end` never get a `causedBy` (`Wintrail.Schema.Verbs.uncaused`).
+  `mark`) and `busy_end` never get a `causedBy` (`Truestep.Record.Schema.Verbs.uncaused`).
 * **`causeConfidence`**, strongest first: `sameElement` (the effect is about the element the input was on, e.g. the
   `invoke` of the clicked button — also when the effect is on an ancestor of the clicked element that the collector
   looked at, e.g. the Button around a clicked Text), `sameProcess` (same process), `timeWindowOnly` (only the time matched; the process
   of the input or of the effect is unknown).
-* **`actor`** is derived by `Wintrail.Schema.Actor.derive` (one pure function, used by the collector), in this order:
+* **`actor`** is derived by `Truestep.Record.Schema.Actor.derive` (one pure function, used by the collector), in this order:
   1. input-family events, `mark` (a bookmark the user placed), `ai_prompt` and `screen_capture` → `user`;
      `busy_start` / `busy_end` of an application → `app`;
   2. effects with `causeConfidence` `sameElement` / `sameProcess` → `user`;
@@ -496,7 +496,7 @@ last responsiveness. The fold is pure and deterministic: the same events always 
 * **MAJOR** changes may rename, remove or re-type anything.
 * `SchemaVersion.isReadable v` is true when `v` has the same major as the reader. Readers skip (and report) lines of
   another major version; the MCP server does this.
-* The JSON Schema's `$id` carries the version (`urn:wintrail:schema:event:0.2`) and describes exactly that version
+* The JSON Schema's `$id` carries the version (`urn:truestep:record:schema:event:0.2`) and describes exactly that version
   (`additionalProperties: false`), so it is suitable for validating what *this* version writes.
 
 ### Changes in 0.2 (breaking, allowed before 1.0)
@@ -557,13 +557,13 @@ last responsiveness. The fold is pure and deterministic: the same events always 
 * The text format ([text-format.md](text-format.md)) is a separate, looser contract: it is meant for language models and
   may change between minor versions (changes are visible in the golden files).
 
-## Depending on `Wintrail.Schema`
+## Depending on `Truestep.Record.Schema`
 
 Other tools (for example a program that turns recordings into automation definitions) can reference the
-`Wintrail.Schema` assembly instead of re-declaring the shapes:
+`Truestep.Record.Schema` assembly instead of re-declaring the shapes:
 
 ```fsharp
-open Wintrail.Schema
+open Truestep.Record.Schema
 let events = System.IO.File.ReadLines path |> Json.parseJsonl          // Event list
 let table  = Json.deserialize<ElementTable> (System.IO.File.ReadAllText elementsPath)
 for e in events do
@@ -596,7 +596,7 @@ for e in events do
 4. **`actor` edge cases:** `mark` is `user` (the user placed it) although its subject is the recording; a value change
    without a recorded input is `app` (we cannot tell typing from programmatic changes without the input); an effect
    with only `timeWindowOnly` confidence is not attributed to the user (it is `app` with an application process, else
-   `system` / unknown). Whether `recording_state` changes the user triggered (`wintrail pause`) should be `user` is open.
+   `system` / unknown). Whether `recording_state` changes the user triggered (`truestep-record pause`) should be `user` is open.
 5. **Causality window:** app-less events (e.g. `clipboard_update`, `recording_state`) within 2 s of an input get
    `causedBy` with `timeWindowOnly`; the collector does not exclude system verbs from attribution yet.
 6. **Explicit "not read" vs. absent:** `before`/`after` = `"NotRead"` says "a value exists but was not read"; absent

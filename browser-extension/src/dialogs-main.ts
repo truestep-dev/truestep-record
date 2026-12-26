@@ -4,9 +4,9 @@
 // prompt's input is never reported.
 
 (() => {
-  const EVENT = 'wintrail-dialog';
+  const EVENT = 'truestep-record-dialog';
   // injected twice when a page is open both at registration and through executeScript: wrap once
-  const marker = Symbol.for('wintrail.dialogs');
+  const marker = Symbol.for('truestep-record.dialogs');
   const flagged = window as unknown as Record<symbol, boolean>;
   if (flagged[marker]) return;
   flagged[marker] = true;

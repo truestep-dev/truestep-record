@@ -1,9 +1,9 @@
 # Text format
 
-What a language model reads through `wintrail-mcp` (and what `wintrail view` prints). It is designed to be cheap in
+What a language model reads through `truestep-record-mcp` (and what `truestep-record view` prints). It is designed to be cheap in
 tokens, unambiguous, and safe to quote. The format is fixed by golden files in
-`tests/Wintrail.Render.Tests/golden/`; a change to the format is a change to what the model sees, so it is reviewed
-as a diff of those files (`WINTRAIL_UPDATE_GOLDEN=1 dotnet test` regenerates them).
+`tests/Truestep.Record.Render.Tests/golden/`; a change to the format is a change to what the model sees, so it is reviewed
+as a diff of those files (`TRUESTEP_RECORD_UPDATE_GOLDEN=1 dotnet test` regenerates them).
 
 ## Timeline
 

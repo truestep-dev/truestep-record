@@ -1,5 +1,5 @@
 name: Feature request
-description: An idea for something wintrail should observe, report or export.
+description: An idea for something truestep-record should observe, report or export.
 labels: [enhancement]
 body:
   - type: textarea

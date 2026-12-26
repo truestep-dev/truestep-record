@@ -1,69 +1,69 @@
 {
   "description": "Keyed AI-chat hashes (docs/browser.md#ai-chats); run by the extension (test/ai.test.ts) and the recorder (BrowserLibraryTests). 'key' = AiHash.DeriveKey(installationKey).",
   "installationKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
-  "key": "74kQk/PUOwdPsSZNIFbR+uPe8amTo1dCx/lbZ4yQu6g=",
+  "key": "kdWBDXEzQCKxEPHAAuQ4mtmhsNwhML6lqeWNmiz6Oxo=",
   "cases": [
     {
       "fn": "prompt",
       "text": "この画像の文字を読み取って",
-      "hash": "a66f5c8fc92279a4838243b4beba9793"
+      "hash": "075bcc5987b4a2a5089119c82056bb89"
     },
     {
       "fn": "prompt",
       "text": "  この画像の文字を\n\n読み取って  ",
-      "hash": "cec225b83f96a55bd07f75c56c674912"
+      "hash": "77389e722257a724cc2f7e353343e6d6"
     },
     {
       "fn": "prompt",
       "text": "この画像の文字を　読み取って",
-      "hash": "cec225b83f96a55bd07f75c56c674912"
+      "hash": "77389e722257a724cc2f7e353343e6d6"
     },
     {
       "fn": "prompt",
       "text": "Summarize\tthis\r\n",
-      "hash": "c6e65cb2a2b500092639fc3a5313482b"
+      "hash": "777048b066b3d7996dbc940459b26972"
     },
     {
       "fn": "prompt",
       "text": "é",
-      "hash": "9017b3a2dd9bf00ff2d1fd23a6571851"
+      "hash": "4bdb754708a08aaf85aa78a7dad0a2d3"
     },
     {
       "fn": "prompt",
       "text": "é",
-      "hash": "9017b3a2dd9bf00ff2d1fd23a6571851"
+      "hash": "4bdb754708a08aaf85aa78a7dad0a2d3"
     },
     {
       "fn": "prompt",
       "text": "﻿hi",
-      "hash": "b650e58466a50682eeedd3188ec587a5"
+      "hash": "631d4409edfe396a17de9f80fb26db95"
     },
     {
       "fn": "conversation",
       "site": "https://chatgpt.com",
       "id": "6743a1b2-0c4d-8000-9e5f-123456789abc",
-      "hash": "676bcc93861bf2baae2e5fea291e2007"
+      "hash": "3a614f2f8aa144124846700467a89647"
     },
     {
       "fn": "conversation",
       "site": "https://claude.ai",
       "id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
-      "hash": "754b27b73a763233a440a82de4ab5a6b"
+      "hash": "3d5d524da40f9363883246eecc4728b3"
     },
     {
       "fn": "name",
       "name": "請求書.png",
-      "hash": "e09acccd8bd1855e7f9100264d54c5d6"
+      "hash": "b3fea03e350b0098168cc247a8ec9cf6"
     },
     {
       "fn": "name",
       "name": "é.pdf",
-      "hash": "78d62375718a4a460c04b8a90ac40f2f"
+      "hash": "3b27f685f4cfc0347d300a3a235add58"
     },
     {
       "fn": "name",
       "name": "scan 2026-12-01.jpg",
-      "hash": "ec1ae5a795122359ba9351a3811dc37b"
+      "hash": "e5db4ac5abb49881422d08f24b3d651c"
     }
   ]
 }

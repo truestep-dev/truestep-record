@@ -14,9 +14,9 @@ as every other event — fused, filtered, numbered and linked by cause like the 
    service worker ── policy (allowed domains, value window, pause), URL reduction, title redaction,
         │            rate limit (per tab and total), batching (250 ms / 50 events)
         │ Native Messaging: stdio, 4-byte little-endian length + UTF-8 JSON
-   wintrail-browser-host.exe ── started by the browser per connection; relays, counts what it must drop
-        │ named pipe \\.\pipe\wintrail-browser-<user SID>  (current user only, both ends checked)
-   recorder (`wintrail record` or the tray app)
+   truestep-record-browser-host.exe ── started by the browser per connection; relays, counts what it must drop
+        │ named pipe \\.\pipe\truestep-record-browser-<user SID>  (current user only, both ends checked)
+   recorder (`truestep-record record` or the tray app)
      BrowserSource : ISource ── validates, maps to RawEvent, sends the policy
         │ Channel<RawEvent>
      FusionStage ─▶ PrivacyFilter (domain + value checks again) ─▶ EventEncoder ─▶ store
@@ -24,7 +24,7 @@ as every other event — fused, filtered, numbered and linked by cause like the 
 
 ## What it looks like
 
-`samples/browser-sample.jsonl` rendered by `wintrail view` (outside the value window, so no page text):
+`samples/browser-sample.jsonl` rendered by `truestep-record view` (outside the value window, so no page text):
 
 ```text
 +2.100 #2   tab     t1 "受注一覧 - 受注管理" "https://orders.example.com/orders" (msedge.exe)
@@ -42,7 +42,7 @@ as every other event — fused, filtered, numbered and linked by cause like the 
 ```
 
 The digest adds the pages visited and the page alerts / validation errors
-(`tests/Wintrail.Render.Tests/golden/digest-browser.txt`).
+(`tests/Truestep.Record.Render.Tests/golden/digest-browser.txt`).
 
 ## Decisions
 
@@ -50,17 +50,17 @@ The digest adds the pages visited and the page alerts / validation errors
 |---|---|---|
 | Who writes the store | the recorder only | the store has one writer (`recorder.lock`); events need fusion, the privacy filter, `seq` and `causedBy` like every other event |
 | Recorder not running | the host drops events and counts them; the extension is told so and stops observing | no second writer, no buffering of page data outside the recorder |
-| Native host | a separate small executable, `wintrail-browser-host.exe` (`src/Wintrail.BrowserHost`) | the browser starts it by the absolute path in the host manifest and passes only the caller origin, so a subcommand of `wintrail.exe` would need argument sniffing; a separate exe keeps the code that runs on every browser start small and free of the collector (no UI Automation, no COM, no store) |
-| Host ↔ recorder | named pipe `wintrail-browser-<SID>`, created by the recorder with `PipeOptions.CurrentUserOnly` (the ACL admits the current user only); the host connects with `CurrentUserOnly` too, so it refuses a pipe created by another user (squatting) | local, per user, no port, no network code |
+| Native host | a separate small executable, `truestep-record-browser-host.exe` (`src/Truestep.Record.BrowserHost`) | the browser starts it by the absolute path in the host manifest and passes only the caller origin, so a subcommand of `truestep-record.exe` would need argument sniffing; a separate exe keeps the code that runs on every browser start small and free of the collector (no UI Automation, no COM, no store) |
+| Host ↔ recorder | named pipe `truestep-record-browser-<SID>`, created by the recorder with `PipeOptions.CurrentUserOnly` (the ACL admits the current user only); the host connects with `CurrentUserOnly` too, so it refuses a pipe created by another user (squatting) | local, per user, no port, no network code |
 | Framing | the same on both legs: 4-byte little-endian length + UTF-8 JSON object; at most 1 MB per message (the browser's limit), events per batch ≤ 100 | one parser, tested on Linux |
 | Direction | one way for events (page → recorder); the only messages towards the extension are the policy and status | the extension cannot be commanded to act; there is no message that makes it click, type, navigate or change the page |
-| Source of truth | the recorder: allowed domains, the value window, pause and JS-dialog observation come from `wintrail record` options or the tray settings; the host passes the policy to the extension on connect and on every change | one place to decide what is recorded, like the application allow list |
+| Source of truth | the recorder: allowed domains, the value window, pause and JS-dialog observation come from `truestep-record record` options or the tray settings; the host passes the policy to the extension on connect and on every change | one place to decide what is recorded, like the application allow list |
 | Default | nothing observed: no content script runs anywhere until a domain is allowed **and** the user granted the extension access to that domain | mirrors the application allow list |
 | Schema | schema 0.2 with additive changes only: new verbs (an open set), a new ref prefix `t…` for tabs, the replay facts of clicks; AI chats add the `AiTurn` subject and two payloads | see [Mapping to the event schema](#mapping-to-the-event-schema), [AI chats](#ai-chats) and the open question about a `Page` subject kind |
 
 ## Policy: domains, values, pause
 
-* **Allowed domains** — `wintrail record --allow-domain orders.example.com,*.intra.example` (repeatable), tray:
+* **Allowed domains** — `truestep-record record --allow-domain orders.example.com,*.intra.example` (repeatable), tray:
   *Settings… → Web sites to record*. `example.com` is that host only; `*.example.com` is `example.com` and every
   subdomain. Scheme (`http` / `https`) and port are not part of the match. There is no "all sites" wildcard.
 * **The extension attaches nothing elsewhere.** It has no host permissions at install time
@@ -87,8 +87,8 @@ The digest adds the pages visited and the page alerts / validation errors
 
   The window is the same one the desktop sources use: `RecorderConfig.ValuePermission`, by default the data
   directory's `values.json` (`RecordingStore.Values`), started from the tray (*Record typed values* → 5 / 15 / 30
-  min), `wintrail values --for <min>` or `wintrail record --values-for <min>`, and stopped by *Stop recording values*,
-  `wintrail values --stop`, pause, screen lock / sign-out / sleep / disconnect, or the end of the recording. Every
+  min), `truestep-record values --for <min>` or `truestep-record record --values-for <min>`, and stopped by *Stop recording values*,
+  `truestep-record values --stop`, pause, screen lock / sign-out / sleep / disconnect, or the end of the recording. Every
   start, renewal and end raises `Changed`, so the host pushes the new policy at once (expiry is caught by the policy
   poll and by the end time in the policy). The recording carries `values_on` / `values_off` around it
   ([context.md](context.md#value-recording)).
@@ -101,11 +101,11 @@ The digest adds the pages visited and the page alerts / validation errors
   data is flagged in the store and redacted after the value retention (7 days). A context pack ([context.md](context.md)) shows the page in front (title and
   reduced URL), submits, validation messages and alerts — with their text only when it was recorded in a window.
 
-  In code the window is `IValuePermission` (`Wintrail.Collector.Pipeline`: `IsActive(at)`, `ExpiresAt`, `Changed`),
+  In code the window is `IValuePermission` (`Truestep.Record.Collector.Pipeline`: `IsActive(at)`, `ExpiresAt`, `Changed`),
   passed as `RecorderConfig.ValuePermission`; `ValuePermission` is a minimal implementation. The `BrowserSource`
-  sends a new policy as soon as `Changed` fires and polls once a second (natural expiry, pause). `wintrail record`
+  sends a new policy as soon as `Changed` fires and polls once a second (natural expiry, pause). `truestep-record record`
   has no switch for the window: from the command line the probe records facts only.
-* **Pause** — `wintrail pause` (or the tray) pauses the probe too (the policy says `paused`; the content scripts stop
+* **Pause** — `truestep-record pause` (or the tray) pauses the probe too (the policy says `paused`; the content scripts stop
   sending). The options page has its own *Pause in this browser* switch, kept in the extension's local storage.
 * **JS dialogs** (`alert` / `confirm` / `prompt`) — off by default; `--browser-dialogs` (tray: *Observe JS dialogs*).
   See [JS dialogs](#js-dialogs-main-world-trade-off).
@@ -324,7 +324,7 @@ browser (*Save page as → Webpage, Complete*), serve the saved folder from a lo
 host name (a `hosts` entry `127.0.0.1 chatgpt.com` and a local HTTPS server with a self-signed certificate, or simpler:
 allow `localhost` and temporarily add `localhost` to the adapter's `hosts` in a development build), then type into the
 saved composer and click its buttons: the saved page has no scripts that answer, so simulate the answer by editing the
-DOM in DevTools (add an assistant message, remove the stop button) and watch `wintrail view`. The options page shows
+DOM in DevTools (add an assistant message, remove the stop button) and watch `truestep-record view`. The options page shows
 whether the adapter recognised the page.
 
 ## Mapping to the event schema
@@ -510,7 +510,7 @@ reports still fuse and nothing is written ahead of the click.
 ## Security
 
 * **Who may talk to the host:** the host manifest's `allowed_origins` lists only the ids given to
-  `wintrail browser install` (`--dev`: the unpacked development extension, whose fixed public `key` gives it the id
+  `truestep-record browser install` (`--dev`: the unpacked development extension, whose fixed public `key` gives it the id
   `ckcakckinlmhlnhmdoeehhnlnoifjmap`; `--extension-id`: e.g. a store build). The browser enforces the list, and the
   host checks its caller's origin against the registered manifests again and exits otherwise.
 * **Who may talk to the recorder:** the pipe admits the current user only (`PipeOptions.CurrentUserOnly` on both
@@ -518,7 +518,7 @@ reports still fuse and nothing is written ahead of the click.
   the recorder. On Windows the recorder also checks the client process (`GetNamedPipeClientProcessId`): its image
   must be a host executable named in the installed manifests — the ones the browsers' registry keys point at (as the
   host checks; when Chrome and Edge point at different manifests, either is accepted), else
-  `<data dir>\browser\com.wintrail.browser.json` — and
+  `<data dir>\browser\com.truestep.record.browser.json` — and
   the hello must name an extension id that manifest allows; other clients are disconnected and counted
   (`hosts refused` in `source_health`).
 * **One recorder per user on the pipe:** the recorder creates the pipe with `FirstPipeInstance` and always keeps a
@@ -558,20 +558,20 @@ reports still fuse and nothing is written ahead of the click.
 ## Install
 
 ```text
-wintrail browser install   [--host <path to wintrail-browser-host.exe>] [--dev] [--extension-id <id>]...
-wintrail browser uninstall
-wintrail browser status
+truestep-record browser install   [--host <path to truestep-record-browser-host.exe>] [--dev] [--extension-id <id>]...
+truestep-record browser uninstall
+truestep-record browser status
 ```
 
-* `install` writes the host manifest `com.wintrail.browser.json` to `<data dir>\browser\` and registers it for both
+* `install` writes the host manifest `com.truestep.record.browser.json` to `<data dir>\browser\` and registers it for both
   browsers under the current user:
-  `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.wintrail.browser` and
-  `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.wintrail.browser` (default value = manifest path). No
-  administrator rights. The host path defaults to `wintrail-browser-host.exe` next to `wintrail.exe`. At least one
+  `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.truestep.record.browser` and
+  `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.truestep.record.browser` (default value = manifest path). No
+  administrator rights. The host path defaults to `truestep-record-browser-host.exe` next to `truestep-record.exe`. At least one
   extension is required: `--dev` for the unpacked development extension, `--extension-id` for others.
 * Load the extension: `cd browser-extension && npm ci && npm run build`, then *Extensions → Developer mode → Load
   unpacked* → `browser-extension/dist`. Open the extension's options page and press *Grant access* after allowing
-  domains in wintrail. When the running recorder stops allowing a domain, the extension gives its access back (it
+  domains in truestep-record. When the running recorder stops allowing a domain, the extension gives its access back (it
   remembers the recorder's last domains in its local storage, so this also works after the service worker or the
   browser restarted).
 * `status` shows whether the keys and the manifest are in place, which host path and extension ids they name, and
@@ -592,5 +592,5 @@ npm test           # node:test (+ jsdom for describing elements)
 npm run typecheck
 ```
 
-The C# parts (`Wintrail.Browser`: framing, policy, domain matching, URL reduction; `Wintrail.BrowserHost`; the
+The C# parts (`Truestep.Record.Browser`: framing, policy, domain matching, URL reduction; `Truestep.Record.BrowserHost`; the
 recorder's `BrowserSource`) are tested on Linux with a real named pipe (Unix domain socket under .NET).

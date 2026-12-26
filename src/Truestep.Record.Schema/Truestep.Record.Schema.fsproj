@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Truestep.Record.Schema: the public contract of a truestep-record recording (event, element table, snapshot) and its JSON encoding.
+    Pure F#, no Windows dependency (net10.0). Other tools may depend on this assembly; see docs/event-schema.md for the
+    versioning and stability rules.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>Truestep.Record.Schema</PackageId>
+    <Description>Event schema and JSON encoding of truestep-record recordings.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Event.fs" />
+    <Compile Include="Elements.fs" />
+    <Compile Include="ElementPath.fs" />
+    <Compile Include="Snapshot.fs" />
+    <Compile Include="Json.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FSharp.SystemTextJson" />
+  </ItemGroup>
+
+</Project>

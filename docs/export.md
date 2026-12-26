@@ -1,23 +1,23 @@
 # Export for process mining
 
-`wintrail export` turns a recording into an event log that process-mining tools read:
+`truestep-record export` turns a recording into an event log that process-mining tools read:
 
 ```text
-wintrail export [<id>] --out events.jsonl                       # default: the recording's events, unchanged (JSONL)
+truestep-record export [<id>] --out events.jsonl                       # default: the recording's events, unchanged (JSONL)
                        [--elements elements.json]                # jsonl only: also the element table
-wintrail export [<id>] --format ocel --out log.json             # OCEL 2.0 JSON (object-centric)
-wintrail export [<id>] --format xes  --out log.xes [--case window|day]   # IEEE 1849 XES (one case notion)
+truestep-record export [<id>] --format ocel --out log.json             # OCEL 2.0 JSON (object-centric)
+truestep-record export [<id>] --format xes  --out log.xes [--case window|day]   # IEEE 1849 XES (one case notion)
                        [--include-recorder]                      # keep recording_state / source_health / app_seen
 ```
 
-The code is `src/Wintrail.Export` (F#, depends on `Wintrail.Schema` only; `Export.ocel` / `Export.xes` for F#,
+The code is `src/Truestep.Record.Export` (F#, depends on `Truestep.Record.Schema` only; `Export.ocel` / `Export.xes` for F#,
 `Exporter.Export` for C#). The CLI reads the events and the element table through the store's reader
-(`IRecordingReader`, also legacy `events.jsonl` recordings), so all three formats see the same, decrypted events. The output is fixed by golden files in `tests/Wintrail.Export.Tests/golden`.
+(`IRecordingReader`, also legacy `events.jsonl` recordings), so all three formats see the same, decrypted events. The output is fixed by golden files in `tests/Truestep.Record.Export.Tests/golden`.
 What an export may contain is in [privacy.md](privacy.md#exports).
 
 ## Which events
 
-One exported event per wintrail event, in recording order, **except** the recorder's own bookkeeping
+One exported event per truestep-record event, in recording order, **except** the recorder's own bookkeeping
 (`recording_state`, `source_health`, `app_seen`), which is left out unless `--include-recorder` is given. Everything else is kept,
 including session events (`session_lock`, `power_suspend`, ...: they explain gaps) and `partial` events.
 
@@ -66,7 +66,7 @@ workbook are related. IME, session, process, recording and source subjects are n
 
 ### `causedBy`
 
-OCEL 2.0 has no event-to-event relationships. wintrail's `causedBy` is mapped twice:
+OCEL 2.0 has no event-to-event relationships. truestep-record's `causedBy` is mapped twice:
 
 1. **Attribute.** Every event with a cause carries `causedBy` = the OCEL id of the input event
    (`rec-…#46`) and `causeConfidence`. Nothing is lost, and a tool can join on it.
@@ -117,8 +117,8 @@ Payload fields of these events are event attributes: `clipSeq`, `via`, `aiTurn`,
 
 ### Validation
 
-The tests validate the export with a structural validator (`tests/Wintrail.Export.Tests/OcelValidator.fs` plus
-`ocel/ocel20-structure.schema.json`), written for wintrail from the text of the OCEL 2.0 specification (section 8):
+The tests validate the export with a structural validator (`tests/Truestep.Record.Export.Tests/OcelValidator.fs` plus
+`ocel/ocel20-structure.schema.json`), written for truestep-record from the text of the OCEL 2.0 specification (section 8):
 the four arrays and their shapes, unique type names and ids, declared event / object types, relationships to existing
 objects, and attributes declared for their type with a value of the declared type. The "official" JSON schema is not
 vendored: ocel-standard.org publishes none, and the copy in common use ships with pm4py (AGPL-3.0).

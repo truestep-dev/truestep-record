@@ -1,0 +1,27 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Truestep.Record.Browser/Truestep.Record.Browser.csproj" />
+    <Project Path="src/Truestep.Record.BrowserHost/Truestep.Record.BrowserHost.csproj" />
+    <Project Path="src/Truestep.Record.Cli/Truestep.Record.Cli.csproj" />
+    <Project Path="src/Truestep.Record.Collector/Truestep.Record.Collector.csproj" />
+    <Project Path="src/Truestep.Record.Com/Truestep.Record.Com.csproj" />
+    <Project Path="src/Truestep.Record.Export/Truestep.Record.Export.fsproj" />
+    <Project Path="src/Truestep.Record.Mcp/Truestep.Record.Mcp.fsproj" />
+    <Project Path="src/Truestep.Record.Render/Truestep.Record.Render.fsproj" />
+    <Project Path="src/Truestep.Record.Schema/Truestep.Record.Schema.fsproj" />
+    <Project Path="src/Truestep.Record.Store/Truestep.Record.Store.csproj" />
+    <Project Path="src/Truestep.Record.Tray/Truestep.Record.Tray.csproj" />
+    <Project Path="src/Truestep.Record.Tray.Core/Truestep.Record.Tray.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Truestep.Record.Browser.Tests/Truestep.Record.Browser.Tests.csproj" />
+    <Project Path="tests/Truestep.Record.Collector.Tests/Truestep.Record.Collector.Tests.csproj" />
+    <Project Path="tests/Truestep.Record.Com.Tests/Truestep.Record.Com.Tests.csproj" />
+    <Project Path="tests/Truestep.Record.Export.Tests/Truestep.Record.Export.Tests.fsproj" />
+    <Project Path="tests/Truestep.Record.Mcp.Tests/Truestep.Record.Mcp.Tests.fsproj" />
+    <Project Path="tests/Truestep.Record.Render.Tests/Truestep.Record.Render.Tests.fsproj" />
+    <Project Path="tests/Truestep.Record.Schema.Tests/Truestep.Record.Schema.Tests.fsproj" />
+    <Project Path="tests/Truestep.Record.Store.Tests/Truestep.Record.Store.Tests.csproj" />
+    <Project Path="tests/Truestep.Record.Tray.Tests/Truestep.Record.Tray.Tests.csproj" />
+  </Folder>
+</Solution>

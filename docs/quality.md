@@ -10,7 +10,7 @@ and it judges the **observation**, not what any downstream tool would make of it
 something else make their own judgement (and can be called afterwards, see [`--then`](#cli)).
 
 ```text
-wintrail report quality [--recording <id>] [--lang ja|en] [--json] [--then <program>] [--then-arg <arg>]...
+truestep-record report quality [--recording <id>] [--lang ja|en] [--json] [--then <program>] [--then-arg <arg>]...
 ```
 
 Also: the MCP tool `quality(lang, recording)` (read-only), and the tray app after *Stop recording*.
@@ -91,8 +91,8 @@ by app:
 ```
 
 `--lang ja` gives the same rows with Japanese headings and hints (`観測品質: … 要確認 8 件`). The format is fixed by
-golden files (`tests/Wintrail.Render.Tests/golden/quality-*`), over the samples and the fixture
-`tests/Wintrail.Render.Tests/fixtures/quality.jsonl`, which has one case of every kind.
+golden files (`tests/Truestep.Record.Render.Tests/golden/quality-*`), over the samples and the fixture
+`tests/Truestep.Record.Render.Tests/fixtures/quality.jsonl`, which has one case of every kind.
 
 ## JSON
 
@@ -116,13 +116,13 @@ and the descriptions of spans follow `--lang`.
 
 ## CLI
 
-`wintrail report quality` reports the latest recording unless `--recording <id>` is given; `--lang` defaults to the
+`truestep-record report quality` reports the latest recording unless `--recording <id>` is given; `--lang` defaults to the
 UI language. The exit code is 0 whether or not there are rows.
 
 **`--then <program>`** runs an external program after the report is printed, for a tool that wants to look at the
 recording next (for example to import it).
 
-* `<program>` is an absolute path, or a bare name that wintrail looks up in `PATH` itself (absolute `PATH` entries
+* `<program>` is an absolute path, or a bare name that truestep-record looks up in `PATH` itself (absolute `PATH` entries
   only, never the current directory; on Windows `.exe` is added to a name without an extension). Relative paths are
   refused.
 * Only programs are run: on Windows the file must be an `.exe`; `.bat`, `.cmd`, `.ps1`, `.vbs`, `.js`, `.wsf` and
@@ -131,26 +131,26 @@ recording next (for example to import it).
   anything is printed.
 * The program gets the `--then-arg` values (repeatable, in order) and then the recording id, each as its own argument
   (`ProcessStartInfo.ArgumentList`, no shell), so the recording id is passed as data. The environment adds
-  `WINTRAIL_HOME` (the data directory) and `WINTRAIL_RECORDING`. Standard input and output are inherited; `wintrail`
+  `TRUESTEP_RECORD_HOME` (the data directory) and `TRUESTEP_RECORD_RECORDING`. Standard input and output are inherited; `truestep-record`
   returns the program's exit code (1 if it cannot be started).
 
 ```text
-wintrail report quality --then mytool --then-arg import --then-arg --from-wintrail
-# runs: mytool import --from-wintrail rec-20261201-130000-q4w1
+truestep-record report quality --then mytool --then-arg import --then-arg --from-truestep-record
+# runs: mytool import --from-truestep-record rec-20261201-130000-q4w1
 ```
 
-The program is whatever the user named on the command line; wintrail does not ship or configure one.
+The program is whatever the user named on the command line; truestep-record does not ship or configure one.
 
 ## Tray app
 
 *Stop recording* stops the recording and builds its report in the tray's language, over the events since the
 recording's last start (`recording_state` Started), with at most 20 rows per kind (the rest is counted). If it has
 rows, a balloon says "観測品質: n 件の要確認" / "Observation quality: n to check"; clicking it, or the menu item
-*Observation quality: n to check — open*, writes the report to `%TEMP%\wintrail\wintrail-quality-<id>.txt` and opens
+*Observation quality: n to check — open*, writes the report to `%TEMP%\truestep-record\truestep-record-quality-<id>.txt` and opens
 it. Only one such file is kept (older ones are deleted on each write); like the timeline file it holds element names
 and is deleted on exit, sign-out and *Delete all data*. *Start recording* starts a new recording and hides the item;
 *Delete all data* starts recording again only if it was recording before. The logic (`TrayQuality`, `TrayMenuState`)
-is in `Wintrail.Tray.Core` and tested on every platform.
+is in `Truestep.Record.Tray.Core` and tested on every platform.
 
 ## Newer recordings
 

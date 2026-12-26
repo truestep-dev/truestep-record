@@ -7,7 +7,7 @@
     <!-- Windows-only projects (net10.0-windows) must still build on Linux/macOS CI. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Deterministic>true</Deterministic>
-    <Authors>wintrail contributors</Authors>
+    <Authors>truestep-record contributors</Authors>
     <Copyright>Copyright (c) 2026 Tomoya Kawanishi</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
@@ -15,7 +15,7 @@
     <IsTestProject Condition="$(MSBuildProjectDirectory.Replace('\', '/').Contains('/tests/'))">true</IsTestProject>
   </PropertyGroup>
 
-  <!-- Publish: the XML documentation of the libraries (Wintrail.Schema / Render / Export.xml) is for IDEs, not for the
+  <!-- Publish: the XML documentation of the libraries (Truestep.Record.Schema / Render / Export.xml) is for IDEs, not for the
        published programs; without this a single-file publish leaves it next to the executables. -->
   <PropertyGroup>
     <PublishDocumentationFile>false</PublishDocumentationFile>

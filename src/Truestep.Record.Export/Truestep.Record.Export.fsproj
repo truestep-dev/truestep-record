@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Truestep.Record.Export: a recording as a process-mining event log (OCEL 2.0 JSON, IEEE 1849 XES).
+    Not part of Truestep.Record.Render (the text views a language model reads): different readers, a different stability
+    contract (the formats are external standards) and no shared code. Pure F# on net10.0, depends on Schema only.
+    The output is fixed by golden tests (tests/Truestep.Record.Export.Tests/golden). See docs/export.md.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Common.fs" />
+    <Compile Include="Ocel.fs" />
+    <Compile Include="Xes.fs" />
+    <Compile Include="Exporter.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Truestep.Record.Schema/Truestep.Record.Schema.fsproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- `truestep-record` command. Builds anywhere; `record` runs on Windows only. -->
+  <PropertyGroup>
+    <!-- single-file publish (-p:PublishSingleFile=true): native libraries (SQLite e_sqlite3) go inside the exe too -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>truestep-record</AssemblyName>
+    <RootNamespace>Truestep.Record.Cli</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- per-monitor DPI aware (v2), like the tray app: UI Automation coordinates and the recording env in physical pixels -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Truestep.Record.Collector/Truestep.Record.Collector.csproj" />
+    <ProjectReference Include="../Truestep.Record.Render/Truestep.Record.Render.fsproj" />
+    <ProjectReference Include="../Truestep.Record.Export/Truestep.Record.Export.fsproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
+    <AdditionalFiles Include="../../BannedSymbols.txt" />
+    <InternalsVisibleTo Include="Truestep.Record.Collector.Tests" />
+  </ItemGroup>
+
+</Project>

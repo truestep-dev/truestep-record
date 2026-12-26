@@ -10,7 +10,7 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="4.14.0" />
     <!-- UIA3 COM interop (tlbimp of UIAutomationCore), the same layer FlaUI.UIA3 builds on. -->
     <PackageVersion Include="Interop.UIAutomationClient" Version="10.19041.0" />
-    <!-- Local store (src/Wintrail.Store). Microsoft.Data.Sqlite (MIT) pulls SQLitePCLRaw.bundle_e_sqlite3 2.1.x
+    <!-- Local store (src/Truestep.Record.Store). Microsoft.Data.Sqlite (MIT) pulls SQLitePCLRaw.bundle_e_sqlite3 2.1.x
          (Apache-2.0) with the SQLite engine (public domain). ProtectedData: the DPAPI wrapper. -->
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.14" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.14" />

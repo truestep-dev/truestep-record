@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Runs on Linux: no Windows / Excel needed (reflection + managed stand-ins). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <!-- Independent oracle: CsWin32 generates the COM interfaces from Windows metadata INTO THIS TEST ASSEMBLY only. -->
+    <PackageReference Include="Microsoft.Windows.CsWin32" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Truestep.Record.Com/Truestep.Record.Com.csproj" />
+    <ProjectReference Include="../../src/Truestep.Record.Collector/Truestep.Record.Collector.csproj" />
+  </ItemGroup>
+
+</Project>

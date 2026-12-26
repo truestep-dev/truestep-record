@@ -1,31 +1,31 @@
-M:System.Runtime.InteropServices.Marshal.FinalReleaseComObject(System.Object);Never. RCWs are shared per COM identity; use IComOwner<T>.Dispose (Wintrail.Com) which releases exactly one count.
-M:System.Runtime.InteropServices.Marshal.ReleaseComObject(System.Object);Use an owner from Wintrail.Com (ComRef<T> / ComScope) instead of releasing by hand.
-M:System.Runtime.InteropServices.Marshal.GetObjectForIUnknown(System.IntPtr);Use Wintrail.Com.Com.CreateFromIUnknown (returns an owner).
-M:System.Runtime.InteropServices.Marshal.GetUniqueObjectForIUnknown(System.IntPtr);Use Wintrail.Com.Com.CreateUniqueFromIUnknown (returns an owner).
-M:System.Runtime.InteropServices.Marshal.GetTypedObjectForIUnknown(System.IntPtr,System.Type);Use Wintrail.Com.Com.CreateFromIUnknown.
-M:System.Runtime.InteropServices.Marshal.GetObjectForNativeVariant(System.IntPtr);Use Wintrail.Com.Dispatch (object results come back as owners).
-M:System.Runtime.InteropServices.Marshal.GetObjectForNativeVariant``1(System.IntPtr);Use Wintrail.Com.Dispatch (object results come back as owners).
-M:System.Runtime.InteropServices.Marshal.Release(System.IntPtr);Raw refcounting belongs in Wintrail.Com (NativeComPtr).
-M:System.Runtime.InteropServices.Marshal.AddRef(System.IntPtr);Raw refcounting belongs in Wintrail.Com (NativeComPtr).
-M:Interop.UIAutomationClient.IUIAutomationElement.SetFocus;wintrail observes: never move the focus of the observed application.
-M:Interop.UIAutomationClient.IUIAutomationElement.GetCurrentPattern(System.Int32);wintrail never acquires control patterns (their methods act on the application; reading patterns can trigger providers). Use cached properties.
-M:Interop.UIAutomationClient.IUIAutomationElement.GetCurrentPatternAs(System.Int32,System.Guid@);wintrail never acquires control patterns. Use cached properties.
-M:Interop.UIAutomationClient.IUIAutomationElement.GetCachedPattern(System.Int32);wintrail never acquires control patterns. Use cached properties.
-M:Interop.UIAutomationClient.IUIAutomationElement.GetCachedPatternAs(System.Int32,System.Guid@);wintrail never acquires control patterns. Use cached properties.
-M:Interop.UIAutomationClient.IUIAutomationInvokePattern.Invoke;wintrail observes: never act on the observed application.
-M:Interop.UIAutomationClient.IUIAutomationExpandCollapsePattern.Expand;wintrail observes: never act on the observed application.
-M:Interop.UIAutomationClient.IUIAutomationExpandCollapsePattern.Collapse;wintrail observes: never act on the observed application.
-M:Interop.UIAutomationClient.IUIAutomationSelectionItemPattern.Select;wintrail observes: never act on the observed application.
-M:Interop.UIAutomationClient.IUIAutomationSelectionItemPattern.AddToSelection;wintrail observes: never act on the observed application.
-M:Interop.UIAutomationClient.IUIAutomationSelectionItemPattern.RemoveFromSelection;wintrail observes: never act on the observed application.
-M:Interop.UIAutomationClient.IUIAutomationTogglePattern.Toggle;wintrail observes: never act on the observed application.
-M:Interop.UIAutomationClient.IUIAutomationValuePattern.SetValue(System.String);wintrail observes: never act on the observed application.
-M:Interop.UIAutomationClient.IUIAutomationLegacyIAccessiblePattern.DoDefaultAction;wintrail observes: never act on the observed application.
-M:Interop.UIAutomationClient.IUIAutomationLegacyIAccessiblePattern.Select(System.Int32);wintrail observes: never act on the observed application.
-M:Interop.UIAutomationClient.IUIAutomationLegacyIAccessiblePattern.SetValue(System.String);wintrail observes: never act on the observed application.
-M:Interop.UIAutomationClient.IUIAutomationScrollItemPattern.ScrollIntoView;wintrail observes: never act on the observed application.
-M:Interop.UIAutomationClient.IAccessible.accSelect(System.Int32,System.Object);wintrail observes: never move the selection or focus of the observed application.
-M:Interop.UIAutomationClient.IAccessible.accDoDefaultAction(System.Object);wintrail observes: never act on the observed application.
-M:Interop.UIAutomationClient.IAccessible.set_accValue(System.Object,System.String);wintrail observes: never change the observed application.
-M:Windows.Win32.UI.Accessibility.IAccessible.accSelect(System.Int32,System.Object);wintrail observes: never move the selection or focus of the observed application.
-M:Windows.Win32.UI.Accessibility.IAccessible.accDoDefaultAction(System.Object);wintrail observes: never act on the observed application.
+M:System.Runtime.InteropServices.Marshal.FinalReleaseComObject(System.Object);Never. RCWs are shared per COM identity; use IComOwner<T>.Dispose (Truestep.Record.Com) which releases exactly one count.
+M:System.Runtime.InteropServices.Marshal.ReleaseComObject(System.Object);Use an owner from Truestep.Record.Com (ComRef<T> / ComScope) instead of releasing by hand.
+M:System.Runtime.InteropServices.Marshal.GetObjectForIUnknown(System.IntPtr);Use Truestep.Record.Com.Com.CreateFromIUnknown (returns an owner).
+M:System.Runtime.InteropServices.Marshal.GetUniqueObjectForIUnknown(System.IntPtr);Use Truestep.Record.Com.Com.CreateUniqueFromIUnknown (returns an owner).
+M:System.Runtime.InteropServices.Marshal.GetTypedObjectForIUnknown(System.IntPtr,System.Type);Use Truestep.Record.Com.Com.CreateFromIUnknown.
+M:System.Runtime.InteropServices.Marshal.GetObjectForNativeVariant(System.IntPtr);Use Truestep.Record.Com.Dispatch (object results come back as owners).
+M:System.Runtime.InteropServices.Marshal.GetObjectForNativeVariant``1(System.IntPtr);Use Truestep.Record.Com.Dispatch (object results come back as owners).
+M:System.Runtime.InteropServices.Marshal.Release(System.IntPtr);Raw refcounting belongs in Truestep.Record.Com (NativeComPtr).
+M:System.Runtime.InteropServices.Marshal.AddRef(System.IntPtr);Raw refcounting belongs in Truestep.Record.Com (NativeComPtr).
+M:Interop.UIAutomationClient.IUIAutomationElement.SetFocus;truestep-record observes: never move the focus of the observed application.
+M:Interop.UIAutomationClient.IUIAutomationElement.GetCurrentPattern(System.Int32);truestep-record never acquires control patterns (their methods act on the application; reading patterns can trigger providers). Use cached properties.
+M:Interop.UIAutomationClient.IUIAutomationElement.GetCurrentPatternAs(System.Int32,System.Guid@);truestep-record never acquires control patterns. Use cached properties.
+M:Interop.UIAutomationClient.IUIAutomationElement.GetCachedPattern(System.Int32);truestep-record never acquires control patterns. Use cached properties.
+M:Interop.UIAutomationClient.IUIAutomationElement.GetCachedPatternAs(System.Int32,System.Guid@);truestep-record never acquires control patterns. Use cached properties.
+M:Interop.UIAutomationClient.IUIAutomationInvokePattern.Invoke;truestep-record observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationExpandCollapsePattern.Expand;truestep-record observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationExpandCollapsePattern.Collapse;truestep-record observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationSelectionItemPattern.Select;truestep-record observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationSelectionItemPattern.AddToSelection;truestep-record observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationSelectionItemPattern.RemoveFromSelection;truestep-record observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationTogglePattern.Toggle;truestep-record observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationValuePattern.SetValue(System.String);truestep-record observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationLegacyIAccessiblePattern.DoDefaultAction;truestep-record observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationLegacyIAccessiblePattern.Select(System.Int32);truestep-record observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationLegacyIAccessiblePattern.SetValue(System.String);truestep-record observes: never act on the observed application.
+M:Interop.UIAutomationClient.IUIAutomationScrollItemPattern.ScrollIntoView;truestep-record observes: never act on the observed application.
+M:Interop.UIAutomationClient.IAccessible.accSelect(System.Int32,System.Object);truestep-record observes: never move the selection or focus of the observed application.
+M:Interop.UIAutomationClient.IAccessible.accDoDefaultAction(System.Object);truestep-record observes: never act on the observed application.
+M:Interop.UIAutomationClient.IAccessible.set_accValue(System.Object,System.String);truestep-record observes: never change the observed application.
+M:Windows.Win32.UI.Accessibility.IAccessible.accSelect(System.Int32,System.Object);truestep-record observes: never move the selection or focus of the observed application.
+M:Windows.Win32.UI.Accessibility.IAccessible.accDoDefaultAction(System.Object);truestep-record observes: never act on the observed application.

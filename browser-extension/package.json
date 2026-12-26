@@ -1,8 +1,8 @@
 {
-  "name": "wintrail-browser-extension",
+  "name": "truestep-record-browser-extension",
   "version": "0.1.0",
   "private": true,
-  "description": "wintrail browser probe: Chrome / Edge (MV3) extension that feeds privacy-filtered page events to the local wintrail recorder",
+  "description": "Truestep Record browser probe: Chrome / Edge (MV3) extension that feeds privacy-filtered page events to the local truestep-record recorder",
   "license": "MIT",
   "type": "module",
   "scripts": {

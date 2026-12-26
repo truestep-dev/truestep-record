@@ -13,12 +13,12 @@ import { AiObserver, type AiHealth } from './ai/observer.ts';
 
 declare global {
   // eslint-disable-next-line no-var
-  var __wintrailProbe: boolean | undefined; // isolated world: invisible to the page
+  var __truestepRecordProbe: boolean | undefined; // isolated world: invisible to the page
 }
 
 (() => {
-  if (globalThis.__wintrailProbe) return; // injected again (registration + executeScript)
-  globalThis.__wintrailProbe = true;
+  if (globalThis.__truestepRecordProbe) return; // injected again (registration + executeScript)
+  globalThis.__truestepRecordProbe = true;
 
   const doc = Math.random().toString(36).slice(2, 10);
   const keyOf = elementKeys();

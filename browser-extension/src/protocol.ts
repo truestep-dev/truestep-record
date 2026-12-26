@@ -148,7 +148,7 @@ export interface ContentPolicy {
 }
 
 export const DIALOG_EVENT
- = 'wintrail-dialog';
+ = 'truestep-record-dialog';
 
 /** The verb of a DOM `click` by its `detail` (the press count): 0 = keyboard activation (`invoke`), 2, 4, … = the
  * second press of a double click (`double_click`, as the input hook classifies it), otherwise `click`. The `dblclick`

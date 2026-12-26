@@ -1,6 +1,6 @@
 // URL reduction: origin + path, query and fragment dropped, identifier- and name-like path segments templated; a hash
 // route (`#/…`, `#!/…`) is kept as a reduced path of its own, so single-page applications that route in the fragment
-// still show which page is open. The recorder does the same again (src/Wintrail.Browser/UrlReducer.cs); both are
+// still show which page is open. The recorder does the same again (src/Truestep.Record.Browser/UrlReducer.cs); both are
 // tested against test/vectors/url.json.
 
 export const ID_TOKEN = ':id';

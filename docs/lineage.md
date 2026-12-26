@@ -1,10 +1,10 @@
 # Lineage: where a value came from
 
-"Where did the value in Excel 請求一覧!B3 come from?" — wintrail answers this from the recording, without reading the
+"Where did the value in Excel 請求一覧!B3 come from?" — truestep-record answers this from the recording, without reading the
 value, the clipboard text or any file:
 
 ```text
-$ wintrail lineage --excel "請求書管理!請求一覧!B3" --lang en
+$ truestep-record lineage --excel "請求書管理!請求一覧!B3" --lang en
 14:03 "請求一覧"!$B$3 ("請求書管理.xlsx") ← 14:03 pasted ← copied from chatgpt.com Button "コピーする" ← AI answer in chatgpt.com, turn 3 ← prompt (OCR) ← pasted image ← 14:00 screen capture of OrderApp.exe "受注入力 - 受注管理"
 
 #16 14:03:11 value written to "請求一覧"!$B$3 ("請求書管理.xlsx") in EXCEL.EXE (string, 12 chars, masked)
@@ -18,19 +18,19 @@ $ wintrail lineage --excel "請求書管理!請求一覧!B3" --lang en
                 ← [certain: same clipboard sequence number] #4 14:00:09 screen capture (region, Snipping overlay) of OrderApp.exe "受注入力 - 受注管理"
 ```
 
-(`samples/lineage-sample.jsonl`; golden files `tests/Wintrail.Render.Tests/golden/lineage-*`.)
+(`samples/lineage-sample.jsonl`; golden files `tests/Truestep.Record.Render.Tests/golden/lineage-*`.)
 
 The provenance is tracked **at operation time** — which content went onto the clipboard, which paste used it, which
-capture produced an image — and joined when asked. wintrail never writes into your files and never reads their content.
+capture produced an image — and joined when asked. truestep-record never writes into your files and never reads their content.
 
 ## Asking
 
 | Where | How |
 |---|---|
-| CLI | `wintrail lineage --excel "Book!Sheet!B3" \| --seq <n> \| --ref <eNN> [--lang ja\|en] [--json] [--recording <id>]` |
+| CLI | `truestep-record lineage --excel "Book!Sheet!B3" \| --seq <n> \| --ref <eNN> [--lang ja\|en] [--json] [--recording <id>]` |
 | MCP | tool `lineage(excel \| seq \| ref, lang?, recording?)` — read-only, from the recording only |
 | Context pack | "Related data" shows a lineage line under typed values and pasted values when it reaches a copy, an AI turn or a capture ([context.md](context.md)) |
-| F# | `Wintrail.Render.Lineage.build ja events target` → a `Node` tree; `render`, `summary`, `answer` (text or JSON) |
+| F# | `Truestep.Record.Render.Lineage.build ja events target` → a `Node` tree; `render`, `summary`, `answer` (text or JSON) |
 
 The Excel target accepts `Book!Sheet!B3`, `Sheet!B3`, `B3`, `[Book.xlsx]Sheet!B3` and `'Sheet name'!$B$3`; the book
 matches with or without its extension. The target is the last recorded change of a range containing that cell.
@@ -118,7 +118,7 @@ All additive within schema 0.2 ([event-schema.md](event-schema.md#lineage-fields
   memory for that second only. Otherwise the hook
   keeps no coordinates (as before: presses only, no movement). A click without a drag is a window capture (the window
   under the point).
-* Windows under the region: the top-level windows in z-order at the press (the overlay's process and wintrail
+* Windows under the region: the top-level windows in z-order at the press (the overlay's process and truestep-record
   excluded; minimized and cloaked windows skipped), sampled on a 16×16 grid so that a window hidden behind another
   does not count where it is hidden; the largest three. Applications that are not recorded (not allowed, password
   managers) appear as `{"exe": "(not recorded app)"}` with nothing else. Titles are redacted like every title.
@@ -138,7 +138,7 @@ All additive within schema 0.2 ([event-schema.md](event-schema.md#lineage-fields
   `imageWidth` / `imageHeight` come from the first 12 bytes of the BITMAPINFOHEADER (never pixels).
 * The capture tools' and the clipboard history's own clipboard changes are recorded **without an application** (formats
   and number only), even when the tools are not in the allow list: they hold no document content of their own.
-  `wintrail record --no-capture-lineage` (tray: settings) turns all of this off.
+  `truestep-record record --no-capture-lineage` (tray: settings) turns all of this off.
 * A clipboard change that holds no format at all (Excel empties and re-renders its delayed formats after a paste) is
   not recorded; when the same process owned the content before it and it follows within 2 s, its number is an alias
   of that content, so a paste reading it still links; otherwise it is dropped without an alias.
@@ -154,7 +154,7 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
   prompt box; to be verified on Windows); Enter in any other field is nothing, and so is Enter in an empty composer
   unless images were pasted. The candidate is **confirmed** by at most two checks, 300 ms and 1.2 s after it (each only
   if the app answers a ping): the composer is now empty. Only the emptiness is used — UI Automation has no length
-  property, and reading it through TextPattern would mean acquiring a control pattern, which wintrail never does, so the
+  property, and reading it through TextPattern would mean acquiring a control pattern, which truestep-record never does, so the
   value is read and dropped at once. Only a confirmed candidate becomes
   `ai_prompt`, with the time of the Enter / click; an Enter that commits an IME composition or inserts a line break,
   or a refused send, leaves the composer filled and gives nothing (no turn; pasted images stay for the next prompt). The focused element's value (the
@@ -217,7 +217,7 @@ ChatGPT, Claude and Microsoft Copilot desktop apps (when allowed):
 
 ## Keyed hashes
 
-`promptHash`, `conversationHash` and `nameHash` are `AiHash` (Wintrail.Browser): HMAC-SHA256 under
+`promptHash`, `conversationHash` and `nameHash` are `AiHash` (Truestep.Record.Browser): HMAC-SHA256 under
 `AiHash.DeriveKey(installation hash key)`, lowercase hex of the first 16 bytes, over NFC text with whitespace runs
 collapsed (prompts), `site + "|" + id` (conversations) or the file name (attachments). The same derived key is sent to
 the browser extension (`hashKey` in the policy message) and used by the desktop AI-app observer. Vectors:

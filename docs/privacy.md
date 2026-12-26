@@ -1,12 +1,12 @@
 # Privacy
 
-wintrail records **your own** work, on **your own** PC, during a period **you** start, for **your own** use. The design
+truestep-record records **your own** work, on **your own** PC, during a period **you** start, for **your own** use. The design
 goal is that a recording is useful for understanding work patterns while containing as little personal content as
 possible, and that you stay in control of it.
 
 ## What is never recorded
 
-* **Screenshots or screen images.** There is no capture code. When *you* take a screen capture, wintrail records that
+* **Screenshots or screen images.** There is no capture code. When *you* take a screen capture, truestep-record records that
   you did, the region and the windows under it — never the image (see [Lineage](#lineage)).
 * **Keystroke contents.** Input is recorded as the *fact* of a click, key press, paste or shortcut. For shortcuts the key
   combination is kept (`Ctrl+S`); typed characters are not (see [Keyboard](#keyboard)).
@@ -26,7 +26,7 @@ possible, and that you stay in control of it.
 
 | Setting | Default | Change with |
 |---|---|---|
-| Applications recorded | **none** (command line); the tray app proposes Excel, Word, PowerPoint, Outlook, Edge, Chrome, Explorer and Notepad in its consent dialog and records nothing until you agree | `wintrail record --allow EXCEL.EXE,notepad.exe` (`*` = all); tray: *Settings…* |
+| Applications recorded | **none** (command line); the tray app proposes Excel, Word, PowerPoint, Outlook, Edge, Chrome, Explorer and Notepad in its consent dialog and records nothing until you agree | `truestep-record record --allow EXCEL.EXE,notepad.exe` (`*` = all); tray: *Settings…* |
 | Applications never recorded | password managers (KeePass, KeePassXC, 1Password, Bitwarden) | — (always excluded) |
 | Folders for file events | **none** | `--folder <dir>` (repeatable) |
 | Reading field / cell values | **off** (`NotRead`) | `--read-values` |
@@ -37,7 +37,7 @@ possible, and that you stay in control of it.
 | How long events are kept | **30 days**, and at most **1 GB** (oldest events first) | `--retain-days <n>`, `--max-size-mb <n>` (0 = no limit) |
 | How long values recorded during a value-recording period are kept | **7 days** | `--value-retain-days <n>` (0 = like other events); tray: `valueRetainDays` |
 | Web sites recorded by the browser extension | **none**; no content script runs on any site until it is allowed **and** you granted the extension access to it | `--allow-domain orders.example.com,*.intra.example`; tray: *Settings…* |
-| Page text and field values in the browser | **never**, except during the time-boxed value window (then by the value rule), and never for password / card / OTP-like fields | tray: *Record typed values*; `wintrail values --for <min>` |
+| Page text and field values in the browser | **never**, except during the time-boxed value window (then by the value rule), and never for password / card / OTP-like fields | tray: *Record typed values*; `truestep-record values --for <min>` |
 | Encryption at rest | **on** (event and element JSON; see [Encryption at rest](#encryption-at-rest)) | — |
 
 ## Keyboard
@@ -83,7 +83,7 @@ A value that was read is recorded as `{"kind":"Masked","valueType":"string","len
   key, so its hashes never match.
 * Without the key, hashes cannot be brute-forced the way plain SHA-256 of short values could. Whoever holds both a
   recording *and* `key.bin` can test guesses — keep both on your machine.
-* `wintrail purge` (everything) deletes `key.bin` too: hashes in old exports can no longer be linked to new
+* `truestep-record purge` (everything) deletes `key.bin` too: hashes in old exports can no longer be linked to new
   recordings.
 
 Text that *is* kept (UI labels, window titles, dialog titles / buttons / texts, item status such as validation messages,
@@ -97,14 +97,14 @@ digits (phone, account and card numbers) become `[number]`, and every string is 
 (" - ", a line break, a quote), whether or not the host is recognised; credentials in URLs are dropped. The rows of
 a Chromium browser's address-bar dropdown (history, open tabs, search suggestions) and everything inside them are
 recorded without names, and element paths carry no names from the dropdown down. The only
-payload strings left as they are are identifiers wintrail produces itself (window handles, refs, keyed hashes,
+payload strings left as they are are identifiers truestep-record produces itself (window handles, refs, keyed hashes,
 keyboard layout ids, cell addresses). The recorder's own diagnostics (`source_health` details, error messages) also
 lose anything that looks like a path (`C:\…`, `\\server\…`, `~\…`, `file:`), which becomes `[path]`.
 
 ## Value recording for a limited time
 
-You can let wintrail keep typed values **as text** for a period you choose (tray: *Record typed values* → 5 / 15 /
-30 minutes; `wintrail values --for <min>`; `wintrail record --values-for <min>`; at most 60 minutes). It exists for
+You can let truestep-record keep typed values **as text** for a period you choose (tray: *Record typed values* → 5 / 15 /
+30 minutes; `truestep-record values --for <min>`; `truestep-record record --values-for <min>`; at most 60 minutes). It exists for
 asking an AI about what you are doing ([context.md](context.md#value-recording)).
 
 * **Off unless you turn it on, every time.** It ends by itself at the chosen time, and early on *Stop*, pause, screen
@@ -116,7 +116,7 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
   that crashed is not honoured by captures (only while a recorder runs, or in the process that granted it). Every
   grant, including a renewal, gets its own `values_on`. Granting and ending are serialized (an end after a grant
   wins). If the tombstone cannot be written, the window is still ended in that process, captures do not honour the
-  file, `wintrail values --stop` exits non-zero, and the recorder rewrites the tombstone on every poll until it
+  file, `truestep-record values --stop` exits non-zero, and the recorder rewrites the tombstone on every poll until it
   succeeds. `values_off` carries the window's start, so its span is known even after its `values_on` was pruned.
 * **Visible.** The tray icon turns into a red dot with a white ring; menu and tooltip show *Recording typed values (n
   min left)*. The recording carries `values_on` / `values_off` events at the edges, so every reader knows which span
@@ -157,11 +157,11 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
     typing, Delete, Ctrl+Z, a paste followed by typing) makes the value before it *not read*; a change reported out of
     order (not later than one already seen for the field), or older than the time the recorder had already passed,
     is never settled. A later change decides nothing by itself: only the time does;
-  * a **cut** settles nothing: when the window ends (expiry, `wintrail values --stop`, a renewal), at a lock, sign-out
+  * a **cut** settles nothing: when the window ends (expiry, `truestep-record values --stop`, a renewal), at a lock, sign-out
     or sleep, at a pause, at the recording's stop, when the clock steps (it moved more than 0.2 s differently from the
     time that passed, either way), and when a source has been stuck for **15 s** (it is then reported *Degraded* in
     `source_health` and no longer waited for), a value whose 1.5 s had not passed is written as *not read*. At the
-    window's end (also `wintrail values --stop`), a lock, sign-out, sleep and a pause, what the watermark settles up to
+    window's end (also `truestep-record values --stop`), a lock, sign-out, sleep and a pause, what the watermark settles up to
     that moment (the moment minus how late the sources were, never later than it) is decided first, then the rest is
     cut. So **the last value typed within 1.5 s (plus how late the sources were) before a cut may be unrecorded**.
   * The time that decides is a **watermark**: the time before which no event can still come — the clock minus the
@@ -180,7 +180,7 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
     a card or My Number: up to 11 digits, and digit groups without a valid check digit (`4111 1111`,
     `2026 1122 0000`), cannot be told from order numbers, dates or amounts and are kept as typed. `--allow-values`
     applications keep their values as before (the label rule, not held).
-* **Stored like everything else** — encrypted in `wintrail.db` — but kept for **7 days** only
+* **Stored like everything else** — encrypted in `record.db` — but kept for **7 days** only
   (`--value-retain-days`). Every event that holds something kept only because of the window — a value as text, page
   text from the browser (alerts, validation and dialog messages), names the browser probe takes from page content —
   is flagged in a clear-text column (`has_values`, a yes / no, no content), and so is every element-table entry seen
@@ -194,7 +194,7 @@ asking an AI about what you are doing ([context.md](context.md#value-recording))
 * **Rows written before the flag existed.** The store notes when it got the flag (`meta.values_flag_since`). Older value
   changes inside a window (found by the `values_on` / `values_off` markers) are deleted by the recorder's retention
   only when they hold a value as text — never a masked or unread value — and never for `--allow-values`
-  applications. `wintrail prune` (which does not know the `--allow-values` list) leaves them to the recorder.
+  applications. `truestep-record prune` (which does not know the `--allow-values` list) leaves them to the recorder.
 * **The value deny list applies to browsers too.** A browser on it (`--value-deny msedge.exe`) gets no page text and no
   content names, even in the window.
 * **In a web browser, values come from the browser extension only.** The desktop sources (UI Automation, MSAA) never
@@ -210,7 +210,7 @@ A context pack ([context.md](context.md)) is a Markdown text built from the reco
 chat. It contains what the recording contains (titles, labels, dialog texts, file names — quoted) and nothing else,
 except:
 
-* **The window in front, read on demand** when you ask for it (tray checkbox, `wintrail context --capture-foreground`):
+* **The window in front, read on demand** when you ask for it (tray checkbox, `truestep-record context --capture-foreground`):
   its UI structure, read once with the recorder's read-only rules, only for allowed applications. Outside value
   recording only labels are shown (buttons, menus, tabs, titles, column headers, the labels of inputs); list rows,
   cells, text and anything inside a document are left out. Those names and typed values are included **only while
@@ -223,18 +223,18 @@ What you do with the pack — paste it into a cloud service — is your decision
 editable box, with a checkbox per section and item to leave things out). *Copy* (tray) and `--copy` (CLI) mark the
 clipboard content as not to be kept in Windows clipboard history and not to be synced to the cloud clipboard
 (`CanIncludeInClipboardHistory` / `CanUploadToCloudClipboard` = 0); clipboard tools you run yourself still see it,
-and wintrail's own recorder records that copy as formats only.
+and truestep-record's own recorder records that copy as formats only.
 
-**Feedback.** When you edit a pack before copying, or leave items out, wintrail stores a note locally: template,
+**Feedback.** When you edit a pack before copying, or leave items out, truestep-record stores a note locally: template,
 language, minutes, the ids of the items left out (ids never contain screen text), character counts and the ids of the
 sections you edited, whether a capture was included, and your goal. Never the pack's text or your edits. It is kept in
 the store's `feedback` table, encrypted like events (the goal is your own text), pruned with the events' retention and
-deleted by `wintrail purge`; `wintrail feedback` shows it.
+deleted by `truestep-record purge`; `truestep-record feedback` shows it.
 
 ## Encryption at rest
 
 Values are already masked or hashed before they are stored, but window titles, dialog texts, element names and file
-paths are kept (redacted) and are sensitive. The store (`wintrail.db`) therefore encrypts every event and element-table
+paths are kept (redacted) and are sensitive. The store (`record.db`) therefore encrypts every event and element-table
 entry with AES-256-GCM under a per-installation **data key**. On Windows the data key is kept in `data.key`, encrypted
 with DPAPI for the current Windows user (`CryptProtectData`, CurrentUser scope).
 
@@ -242,25 +242,25 @@ What this protects against:
 
 * **Other users of the PC** who can read your profile's files (an administrator browsing it, a backup, a shared
   disk): they get ciphertext; DPAPI will not unprotect your data key for another account.
-* **Copied files** — `wintrail.db` with or without `data.key` taken to another machine (a lost backup, a synced
+* **Copied files** — `record.db` with or without `data.key` taken to another machine (a lost backup, a synced
   folder, an image of the disk read elsewhere) cannot be decrypted without your Windows credentials.
 * **Tampering with event content** — the encrypted JSON of an event is bound to its recording id and `seq` (the
   AES-GCM associated data), so a modified row, or one copied or moved to another recording or position, fails
   authentication and is left out (and counted) instead of being shown as if it had been recorded. This is narrower
   than it sounds: the clear-text columns (see *Metadata* below: time, verb, executable, …) are not authenticated and
   can be edited without detection, and **deleting rows is not detected** (nor is truncating a recording). Whoever can
-  write `wintrail.db` can remove events, but cannot forge or alter their content without the data key.
+  write `record.db` can remove events, but cannot forge or alter their content without the data key.
 
 What it does **not** protect against:
 
 * **Anything running as you, while you are logged in.** DPAPI unprotects the key for any process of the same user —
-  that is how `wintrail view` and `wintrail-mcp` read the store. Malware in your session, or a person using your
+  that is how `truestep-record view` and `truestep-record-mcp` read the store. Malware in your session, or a person using your
   unlocked session, can read the recording. Lock your screen; this is the same boundary as your other files. An
   administrator who can act as you (run code in your session, or use domain DPAPI backup keys) is not stopped either.
 * **Metadata.** For queries and retention, these columns are stored in clear text: time, `seq`, verb, actor,
   executable file name (`EXCEL.EXE`), the short refs (`e12`, `w3`) and `causedBy`. They show *when* and *in which
   applications* you worked, not what was on the screen.
-* **Exports.** `wintrail export` (and the tray's *Export*) decrypts the store with the data key and writes plain
+* **Exports.** `truestep-record export` (and the tray's *Export*) decrypts the store with the data key and writes plain
   (unencrypted) JSONL, OCEL or XES; protect exported files yourself.
 * **The hash key** (`key.bin`, used for value hashes) is not encrypted: whoever can read your files can use it to test
   guesses against hashed values, as before.
@@ -274,7 +274,7 @@ protects nothing.
 The browser probe ([browser.md](browser.md)) is an extension for Chrome and Edge that reports facts from web pages
 to the running recorder. Filtering happens in the extension **and again** in the recorder:
 
-* **Only allowed web sites.** Nothing is observed until a site is allowed in wintrail and you granted the extension
+* **Only allowed web sites.** Nothing is observed until a site is allowed in truestep-record and you granted the extension
   access to it in the browser. Other sites never get the content script; tabs of other sites are not even read. No
   private (incognito) windows.
 * **Facts, not content.** Navigation (page title and reduced URL), clicks, submits, focus, field changes (the fact),
@@ -407,11 +407,11 @@ content:**
 
 ## Exports
 
-`wintrail export --format ocel|xes` ([export.md](export.md)) re-arranges a recording for process-mining tools. It
+`truestep-record export --format ocel|xes` ([export.md](export.md)) re-arranges a recording for process-mining tools. It
 **never adds anything that is not already in the recording**:
 
-* It reads only that recording's events and element table — from the encrypted store (`wintrail.db`, decrypted with
-  the data key, as `wintrail view` does) or from a legacy `events.jsonl` / `elements.json` — and nothing else: no live
+* It reads only that recording's events and element table — from the encrypted store (`record.db`, decrypted with
+  the data key, as `truestep-record view` does) or from a legacy `events.jsonl` / `elements.json` — and nothing else: no live
   UI, no other files, no `key.bin`. Nothing is re-read, un-masked or looked up.
 * Values keep their form: `Masked` stays masked (type, `len` and — only when recorded — the keyed `hash`); a password
   field's value stays length-only. Only values the recording holds as `Text` (labels, item status, values of
@@ -426,26 +426,26 @@ content:**
 The tests check this: every string value in an OCEL or XES export of the sample is a recorded string, a join of
 recorded strings, a derived id, a verb + recorded name, a time or a structural word.
 
-An export is a copy: it does not follow `wintrail purge`, and hashes in it can be linked by whoever holds `key.bin` of
+An export is a copy: it does not follow `truestep-record purge`, and hashes in it can be linked by whoever holds `key.bin` of
 the same installation. Treat it like the recording.
 
 ## You stay in control
 
 | Action | Command |
 |---|---|
-| See exactly what was recorded | `wintrail view` (the same text Claude sees), or `wintrail export --out events.jsonl` |
-| Pause immediately | `wintrail pause` — events are discarded, not buffered; `wintrail resume` to continue. Tray: *Pause*, *Pause for 15 min* (resumes by itself), *Resume* |
-| See it from the tray | *Open today's timeline* (a plain-text copy in `%TEMP%\wintrail`, deleted when the tray app exits or purges), *Export* |
-| Delete one recording | `wintrail purge <recording> --yes` |
-| Delete everything | `wintrail purge --yes` (all recordings, the data key, the hash key, the pause flag and the tray app's diagnostic log `tray.log` / `tray.log.1`; stop the recorder first). A pause in effect is **kept** (with its end, for a timed pause): deleting data never resumes recording. Tray: *Delete all data…* (stops, purges, starts a fresh recording — still paused if it was) |
-| Delete old events now | `wintrail prune [--retain-days <n>] [--max-size-mb <n>] [--value-retain-days <n>]` (the recorder also does this at start and daily) |
-| Stop value recording | `wintrail values --stop`; tray: *Record typed values* → *Stop recording values* (pausing or locking the screen also ends it) |
-| See context-pack feedback | `wintrail feedback` |
+| See exactly what was recorded | `truestep-record view` (the same text Claude sees), or `truestep-record export --out events.jsonl` |
+| Pause immediately | `truestep-record pause` — events are discarded, not buffered; `truestep-record resume` to continue. Tray: *Pause*, *Pause for 15 min* (resumes by itself), *Resume* |
+| See it from the tray | *Open today's timeline* (a plain-text copy in `%TEMP%\truestep-record`, deleted when the tray app exits or purges), *Export* |
+| Delete one recording | `truestep-record purge <recording> --yes` |
+| Delete everything | `truestep-record purge --yes` (all recordings, the data key, the hash key, the pause flag and the tray app's diagnostic log `tray.log` / `tray.log.1`; stop the recorder first). A pause in effect is **kept** (with its end, for a timed pause): deleting data never resumes recording. Tray: *Delete all data…* (stops, purges, starts a fresh recording — still paused if it was) |
+| Delete old events now | `truestep-record prune [--retain-days <n>] [--max-size-mb <n>] [--value-retain-days <n>]` (the recorder also does this at start and daily) |
+| Stop value recording | `truestep-record values --stop`; tray: *Record typed values* → *Stop recording values* (pausing or locking the screen also ends it) |
+| See context-pack feedback | `truestep-record feedback` |
 
 ## Local only
 
-* Recordings live in `%LOCALAPPDATA%\wintrail` (or `WINTRAIL_HOME`). wintrail has no network code and sends nothing.
-* `wintrail-mcp` answers only what the MCP client asks for, over stdio, from the local store. What you share with an AI
+* Recordings live in `%LOCALAPPDATA%\truestep-record` (or `TRUESTEP_RECORD_HOME`). truestep-record has no network code and sends nothing.
+* `truestep-record-mcp` answers only what the MCP client asks for, over stdio, from the local store. What you share with an AI
   model is decided by you and by the client you run. Optional channel push sends one-line notices (dialog opened,
   application not responding, recording state) only when you start the server with `--channels`.
 * Strings from the screen are quoted and sanitized before they are shown to a model, and the server instructs the model
@@ -462,13 +462,13 @@ Planned, not in this repository yet — do not rely on them:
 
 ## Tray app consent
 
-The tray app (`wintrail-tray`) shows, before anything is recorded, what is and is not recorded and which applications;
+The tray app (`truestep-record-tray`) shows, before anything is recorded, what is and is not recorded and which applications;
 recording starts only after you agree, and the answer is kept in `tray-settings.json` (a declined or unreadable answer
 means the dialog is shown again at the next start, and declining also removes "Start at sign-in"). Its icon is always
 visible while it runs, and shows whether it is recording, paused or partly blind.
 
 ## Recording other people
 
-wintrail is meant for recording your own work. If you consider using it on computers used by others (employees,
+truestep-record is meant for recording your own work. If you consider using it on computers used by others (employees,
 colleagues), you need their informed consent and must follow the law and rules that apply to you; this document is not
 legal advice.

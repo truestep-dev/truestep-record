@@ -32,7 +32,7 @@ async function refresh(): Promise<void> {
   const list = $('domains');
   list.replaceChildren(
     ...(s.policy.domains.length === 0
-      ? [Object.assign(document.createElement('li'), { textContent: 'none (allow web sites in wintrail: --allow-domain or the tray settings)' })]
+      ? [Object.assign(document.createElement('li'), { textContent: 'none (allow web sites in truestep-record: --allow-domain or the tray settings)' })]
       : s.policy.domains.map((d) => {
           const li = document.createElement('li');
           const ok = s.granted.includes(`*://${d}/*`);

@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:truestep:record:test:ocel20-json-structure",
+  "$comment": "Structural schema of the OCEL 2.0 JSON format, written for truestep-record (MIT) from the text of the OCEL 2.0 specification (section 8 'JSON Format', https://www.ocel-standard.org/specification/formats/json/). It is NOT the 'official' JSON schema: ocel-standard.org publishes none, and the copy commonly used ships with pm4py (AGPL-3.0), which we do not vendor into this MIT repository. Stricter than the format requires where truestep-record's own output is concerned (no unknown properties). Cross-references (types, object ids, attribute declarations and their types) are checked in OcelValidator.fs.",
+  "type": "object",
+  "required": ["objectTypes", "eventTypes", "objects", "events"],
+  "additionalProperties": false,
+  "properties": {
+    "objectTypes": { "type": "array", "items": { "$ref": "#/$defs/typeDecl" } },
+    "eventTypes": { "type": "array", "items": { "$ref": "#/$defs/typeDecl" } },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/$defs/nonEmpty" },
+          "type": { "$ref": "#/$defs/nonEmpty" },
+          "attributes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "time", "value"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "$ref": "#/$defs/nonEmpty" },
+                "time": { "$ref": "#/$defs/time" },
+                "value": { "$ref": "#/$defs/value" }
+              }
+            }
+          },
+          "relationships": { "$ref": "#/$defs/relationships" }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "time"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/$defs/nonEmpty" },
+          "type": { "$ref": "#/$defs/nonEmpty" },
+          "time": { "$ref": "#/$defs/time" },
+          "attributes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "value"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "$ref": "#/$defs/nonEmpty" },
+                "value": { "$ref": "#/$defs/value" }
+              }
+            }
+          },
+          "relationships": { "$ref": "#/$defs/relationships" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "nonEmpty": { "type": "string", "minLength": 1 },
+    "time": { "type": "string", "format": "date-time" },
+    "value": { "type": ["string", "number", "boolean"] },
+    "typeDecl": {
+      "type": "object",
+      "required": ["name", "attributes"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/nonEmpty" },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "type"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "$ref": "#/$defs/nonEmpty" },
+              "type": { "enum": ["string", "time", "integer", "float", "boolean"] }
+            }
+          }
+        }
+      }
+    },
+    "relationships": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["objectId", "qualifier"],
+        "additionalProperties": false,
+        "properties": {
+          "objectId": { "$ref": "#/$defs/nonEmpty" },
+          "qualifier": { "type": "string" }
+        }
+      }
+    }
+  }
+}

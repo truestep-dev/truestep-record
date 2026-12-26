@@ -119,7 +119,7 @@ test('a region shown by un-hiding its wrapper is reported', async () => {
 
 test('JS dialog notifications are throttled (the page can forge them)', async () => {
   sent.length = 0;
-  const fire = (detail: object) => d.dispatchEvent(new dom.window.CustomEvent('wintrail-dialog', { detail: JSON.stringify(detail) }));
+  const fire = (detail: object) => d.dispatchEvent(new dom.window.CustomEvent('truestep-record-dialog', { detail: JSON.stringify(detail) }));
   for (let i = 0; i < 5; i++) {
     fire({ type: 'confirm', phase: 'open', message: 'Delete?' });
     fire({ type: 'confirm', phase: 'close', result: false });

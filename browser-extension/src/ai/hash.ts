@@ -1,4 +1,4 @@
-// Keyed hashes of AI-chat facts, exactly as the recorder computes them (src/Wintrail.Browser/AiHash.cs; both run the
+// Keyed hashes of AI-chat facts, exactly as the recorder computes them (src/Truestep.Record.Browser/AiHash.cs; both run the
 // vectors in test/vectors/ai-hash.json): HMAC-SHA256 under the key the recorder sends in the policy, first 16 bytes as
 // lower-case hex. Without a key there is no hash at all — never an unkeyed one.
 

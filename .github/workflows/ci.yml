@@ -34,9 +34,9 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-
       # The net10.0-windows projects build here too (EnableWindowsTargeting in Directory.Build.props);
       # tests that need Windows are skipped ([WindowsFact] / OperatingSystem.IsWindows()).
-      - run: dotnet restore wintrail.slnx
-      - run: dotnet build wintrail.slnx --no-restore -c Release
-      - run: dotnet test wintrail.slnx --no-build -c Release
+      - run: dotnet restore truestep-record.slnx
+      - run: dotnet build truestep-record.slnx --no-restore -c Release
+      - run: dotnet test truestep-record.slnx --no-build -c Release
 
   dotnet-windows:
     name: .NET (Windows)
@@ -51,12 +51,12 @@ jobs:
           path: ~\.nuget\packages
           key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', 'Directory.Build.props', '**/*.csproj', '**/*.fsproj') }}
           restore-keys: nuget-${{ runner.os }}-
-      - run: dotnet restore wintrail.slnx
-      - run: dotnet build wintrail.slnx --no-restore -c Release
+      - run: dotnet restore truestep-record.slnx
+      - run: dotnet build truestep-record.slnx --no-restore -c Release
       # Runs the Windows-only tests as well ([WindowsFact]: UI Automation, input hooks, DPAPI, COM).
       # TODO: they have not been run on a hosted runner yet (non-interactive service session); drop
       # continue-on-error once the job is green.
-      - run: dotnet test wintrail.slnx --no-build -c Release
+      - run: dotnet test truestep-record.slnx --no-build -c Release
         continue-on-error: true
 
   browser-extension:

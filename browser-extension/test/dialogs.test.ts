@@ -17,7 +17,7 @@ g.document = dom.window.document;
 g.CustomEvent = dom.window.CustomEvent;
 
 const seen: { type: string; phase: string; message?: string; result?: boolean }[] = [];
-dom.window.document.addEventListener('wintrail-dialog', (e) => seen.push(JSON.parse(String((e as CustomEvent).detail))));
+dom.window.document.addEventListener('truestep-record-dialog', (e) => seen.push(JSON.parse(String((e as CustomEvent).detail))));
 
 await import('../src/dialogs-main.ts');
 const again: string = '../src/dialogs-main.ts?injected-again'; // registration + executeScript on an open page

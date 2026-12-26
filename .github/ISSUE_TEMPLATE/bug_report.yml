@@ -1,5 +1,5 @@
 name: Bug report
-description: Something wintrail recorded wrongly, missed, or that failed.
+description: Something truestep-record recorded wrongly, missed, or that failed.
 labels: [bug]
 body:
   - type: markdown
@@ -22,12 +22,12 @@ body:
     id: excerpt
     attributes:
       label: Timeline excerpt (optional)
-      description: A few lines of `wintrail view --since <seq>` around the problem, made anonymous.
+      description: A few lines of `truestep-record view --since <seq>` around the problem, made anonymous.
       render: text
   - type: input
     id: version
     attributes:
-      label: wintrail version or commit
+      label: truestep-record version or commit
     validations:
       required: true
   - type: input

@@ -2,7 +2,7 @@
 # from README.md "Publish"), zip them and the built browser extension, and attach both to a GitHub release.
 #
 # TODO before the first real release:
-#   - Code signing (Authenticode) of wintrail.exe, wintrail-tray.exe, wintrail-mcp.exe and wintrail-browser-host.exe
+#   - Code signing (Authenticode) of truestep-record.exe, truestep-record-tray.exe, truestep-record-mcp.exe and truestep-record-browser-host.exe
 #     (and possibly the zip); nothing is signed yet, so SmartScreen will warn.
 #   - Self-contained: users do not need an installed .NET runtime.
 #   - Release notes from CHANGELOG.md instead of --generate-notes.
@@ -46,8 +46,8 @@ jobs:
       - name: Publish (single-file, win-x64)
         shell: pwsh
         run: |
-          $out = "artifacts/wintrail-${{ steps.ver.outputs.version }}-win-x64"
-          foreach ($p in 'Wintrail.Cli', 'Wintrail.Mcp', 'Wintrail.Tray', 'Wintrail.BrowserHost') {
+          $out = "artifacts/truestep-record-${{ steps.ver.outputs.version }}-win-x64"
+          foreach ($p in 'Truestep.Record.Cli', 'Truestep.Record.Mcp', 'Truestep.Record.Tray', 'Truestep.Record.BrowserHost') {
             dotnet publish "src/$p" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true `
               -p:Version=${{ steps.ver.outputs.version }} -o $out
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -68,7 +68,7 @@ jobs:
           npm test
           npm run build
           Copy-Item ../LICENSE dist/
-          Compress-Archive -Path dist/* -DestinationPath "../artifacts/wintrail-browser-extension-${{ steps.ver.outputs.version }}.zip"
+          Compress-Archive -Path dist/* -DestinationPath "../artifacts/truestep-record-browser-extension-${{ steps.ver.outputs.version }}.zip"
 
       - name: Create release (draft)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -77,11 +77,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${{ github.ref_name }}" artifacts/*.zip --draft --prerelease --generate-notes `
-            --title "wintrail ${{ steps.ver.outputs.version }}"
+            --title "truestep-record ${{ steps.ver.outputs.version }}"
 
       - name: Keep the zips (manual runs)
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         uses: actions/upload-artifact@v4
         with:
-          name: wintrail-${{ steps.ver.outputs.version }}
+          name: truestep-record-${{ steps.ver.outputs.version }}
           path: artifacts/*.zip

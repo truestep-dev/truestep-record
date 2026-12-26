@@ -20,7 +20,7 @@ trim_trailing_whitespace = false
 dotnet_diagnostic.CA2000.severity = error
 # Ownership rule borrowed from IMemoryOwner<T>: a method that TAKES an owner consumes it (e.g. ComScope.Own(owner)).
 dotnet_code_quality.CA2000.dispose_ownership_transfer_at_method_call = true
-# Banned APIs (BannedSymbols.txt): raw RCW lifetime calls outside Wintrail.Com.
+# Banned APIs (BannedSymbols.txt): raw RCW lifetime calls outside Truestep.Record.Com.
 dotnet_diagnostic.RS0030.severity = error
 # Windows-only APIs are guarded at runtime (OperatingSystem.IsWindows) or live in net10.0-windows projects.
 dotnet_diagnostic.CA1416.severity = none

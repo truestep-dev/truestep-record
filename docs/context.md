@@ -1,22 +1,22 @@
 # Context pack ("ask an AI")
 
 Explaining "what I am doing right now" to an AI chat takes longer than the question itself. A **context pack** is a
-Markdown prompt that wintrail writes from the recording: you type only your goal ("fix this error"), and the pack
-adds what is in front of you, what you did in the last minutes and what wintrail could not see. You paste it into
+Markdown prompt that truestep-record writes from the recording: you type only your goal ("fix this error"), and the pack
+adds what is in front of you, what you did in the last minutes and what truestep-record could not see. You paste it into
 ChatGPT or any other chat, or an MCP client fetches it with the `context` tool.
 
 | Where | How |
 |---|---|
 | Tray app | *Ask an AI…*: goal, kind of request, minutes; *Create*; uncheck what to leave out; edit; *Copy* |
-| Command line | `wintrail context --goal "このエラーを解決したい" --template error [--minutes 15] [--lang ja] [--copy]` |
+| Command line | `truestep-record context --goal "このエラーを解決したい" --template error [--minutes 15] [--lang ja] [--copy]` |
 | MCP | `context(goal, template, minutes, exclude, budget, lang)` |
 
 The pack's language follows the Windows display language (Japanese for a Japanese UI, English otherwise), in the tray
 and the CLI alike; `--lang ja|en` chooses it in the CLI (the MCP tool takes `lang`). On an English Windows with a
 Japanese input method, pass `--lang ja`.
 
-The builder is `Wintrail.Render.Context` (F#, platform-independent, fixed by golden tests in
-`tests/Wintrail.Render.Tests/golden/context-*.md`).
+The builder is `Truestep.Record.Render.Context` (F#, platform-independent, fixed by golden tests in
+`tests/Truestep.Record.Render.Tests/golden/context-*.md`).
 
 ## What goes in
 
@@ -56,7 +56,7 @@ template.
 Every line is tagged:
 
 * `[観測]` / `[observed]` — a recorded fact (an event, a count, a duration computed from event times).
-* `[推定: 理由]` / `[inferred: reason]` — wintrail's guess, always with its reason, for example:
+* `[推定: 理由]` / `[inferred: reason]` — truestep-record's guess, always with its reason, for example:
   * an effect and its cause (`causedBy`): "the input just before, on the same element" / "an input in the same
     application within 2 s" / "an input within 2 s (time only)";
   * two applications used for the same task: the value entered in one has the length and keyed hash of what was
@@ -65,7 +65,7 @@ Every line is tagged:
 * `[ユーザー記入]` / `[user]` — what you typed or chose.
 
 `[#123]` are the `seq` numbers of the events a line rests on (ranges as `#5–#7`), so you — or the AI — can look them up
-with `wintrail view --since 122` or the MCP `events` tool.
+with `truestep-record view --since 122` or the MCP `events` tool.
 
 Screen text is quoted and escaped exactly as in the [text format](text-format.md#quoting-rules-prompt-injection-hygiene)
 (`Text.quote`): a window title cannot start a new line, a new section or a fake `[観測]` line.
@@ -88,7 +88,7 @@ Ids contain no screen text. Excluding a section id (`apps`) leaves out the whole
 out. The pack says how many items you left out, never which.
 
 * Tray: uncheck items or sections, then *Create again*.
-* CLI: `wintrail context --items` lists the ids; `--exclude apps,recent.3fa2c1d0`.
+* CLI: `truestep-record context --items` lists the ids; `--exclude apps,recent.3fa2c1d0`.
 * MCP: `exclude: "apps,recent.3fa2c1d0"`.
 
 ### Size
@@ -103,22 +103,22 @@ sections are gone, it is shortened instead — the outer levels of the window fi
 before what is nested in them), at least 15 elements, and a line says how many elements were left out — and only
 then are the other items dropped. When that freed more than needed, the items dropped last are taken back first
 (heaviest first), then the capture grows into what is left. You can still leave it out yourself. A window of
-wintrail itself is never read (the pack says so).
+truestep-record itself is never read (the pack says so).
 
 ## The window in front
 
-On request (tray: *Include the contents of the window in front*; CLI: `--capture-foreground`) wintrail reads the
+On request (tray: *Include the contents of the window in front*; CLI: `--capture-foreground`) truestep-record reads the
 UI structure of one window **at that moment**: control types, labels and automation ids, as an indented list.
 
 * **Which window.** In the tray, the window that was in front when you opened the tray menu (by the time you click
-  *Create*, the dialog itself is in front; wintrail's own windows are never read). In the CLI, the window just behind the terminal (the first visible, titled
+  *Create*, the dialog itself is in front; truestep-record's own windows are never read). In the CLI, the window just behind the terminal (the first visible, titled
   window in z-order that is not the terminal, the shell's taskbar or desktop, a tool window or a hidden one). The
   dialog and the CLI show which window it is (application and title, redacted like recorded titles).
 * **Which applications.** Only applications allowed for recording (tray: its settings; CLI: `--allow`, else the list
   the running recorder was started with — `recorder-policy.json`, written at every start and deleted when it stops;
   without a running recorder it is ignored — else the applications the
   recording holds events of). Never-recorded applications (password managers) are refused, and so is a window that
-  does not answer a 300 ms ping. The value deny list is the recorder's too (Outlook always, plus `wintrail record
+  does not answer a 300 ms ping. The value deny list is the recorder's too (Outlook always, plus `truestep-record record
   --value-deny`); a value-denied application is read as structure only, without values or content names, even
   while value recording is on.
 * **How.** The recorder's read-only rules: children-only UI Automation queries with element-scope cache requests, no
@@ -158,8 +158,8 @@ By default no value is kept as text (see [privacy.md](privacy.md)). When you wan
 amount that was rejected, the code you entered — turn on **time-boxed value recording**:
 
 * Tray: *Record typed values* → *for 5 / 15 / 30 minutes* (and *Stop recording values*).
-* CLI: `wintrail values --for 15` (for the running recorder), `wintrail values --stop`, `wintrail values` (status);
-  or `wintrail record --values-for 15` when starting a recording.
+* CLI: `truestep-record values --for 15` (for the running recorder), `truestep-record values --stop`, `truestep-record values` (status);
+  or `truestep-record record --values-for 15` when starting a recording.
 
 While it is on, the recorder reads values in the allowed applications and keeps them **as text** (encrypted in the
 store like every event), and a capture of the window in front includes values without asking again. It ends by
@@ -175,9 +175,9 @@ them. Value-bearing events of such a period are deleted after **7 days** (`--val
 
 ## Feedback
 
-When you edit the pack before copying it, or leave items out, wintrail keeps a small local note to improve the
+When you edit the pack before copying it, or leave items out, truestep-record keeps a small local note to improve the
 defaults later: the template, language and minutes, the ids you left out, whether and where you edited (character
 counts and the ids of the sections you changed), whether a capture was included, and your goal. **Never the pack's
 text or your edits.** It is stored only in the local store's `feedback` table, encrypted with the data key like
-events, pruned with the events' retention, and deleted by `wintrail purge`. `wintrail feedback` shows it. Nothing is
+events, pruned with the events' retention, and deleted by `truestep-record purge`. `truestep-record feedback` shows it. Nothing is
 sent anywhere.
