@@ -285,8 +285,9 @@ public class RetentionTests
             21 => r with { Verb = "values_off", SubjectRef = "v-a" },
             _ => r,
         }).ToList();
+        LegacyUntil(root, Sample.AddDays(-1)); // pin the flag before Sample instead of relying on the real clock
         s.Append("rec-n", rows);
-        // written after the flag existed (the store was created before Sample): untouched by the marker pass
+        // written after the flag existed: untouched by the marker pass
         Assert.Equal(0, s.Prune(new RetentionPolicy(30, 0, ValueRetainDays: 7), Sample.AddDays(8)).EventsDeleted);
         LegacyUntil(root, Sample.AddDays(1));
         var allow = new RetentionPolicy(30, 0, ValueRetainDays: 7) { AllowValuesApps = "SampleOrderApp.exe" };
